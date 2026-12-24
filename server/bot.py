@@ -13,6 +13,10 @@ import urllib.request
 from functools import lru_cache
 from pathlib import Path
 
+# ONNX Runtime (VAD, turn detection, Kokoro) reports to Microsoft unless this is
+# set before it is first imported.
+os.environ["ORT_DISABLE_TELEMETRY"] = "1"
+
 import numpy as np
 import soundfile as sf
 from dotenv import load_dotenv

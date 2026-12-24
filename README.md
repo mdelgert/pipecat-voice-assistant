@@ -84,7 +84,9 @@ models.
 
 The client uses its own small microphone manager (`client/src/media.js`) instead
 of the SDK's default, which downloads a script from Daily's servers. Python
-package telemetry from Hugging Face is turned off.
+package telemetry from Hugging Face is turned off, as is ONNX Runtime's, which
+otherwise reports to `mobile.events.data.microsoft.com` (`ORT_DISABLE_TELEMETRY=1`,
+set in `env.sh` and `bot.py`). v0.1.0 did not turn that off.
 
 There is no authentication. Keep it bound to localhost.
 
@@ -108,6 +110,7 @@ Real microphone and speaker delay was not measured.
 
 - A pause mid-sentence can split one request into two and confuse the reply.
 - Only a browser on the same computer can connect.
+- A sentence appears in the transcript once it has been spoken.
 - There is no microphone or speaker picker; the browser's defaults are used.
 - The transcript is not saved, and a new session starts a new conversation.
 - A session with no speech for 5 minutes (Pipecat's default idle timeout), muted

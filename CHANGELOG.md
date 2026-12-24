@@ -23,6 +23,12 @@ Minimal web UI on a fully local voice assistant.
   internet access to open.
 - Installing and updating now need Node.js and npm to build the client.
 
+### Fixed
+
+- ONNX Runtime telemetry is disabled. It is on by default and sends data to
+  Microsoft (`mobile.events.data.microsoft.com`), so **v0.1.0, and any install
+  still running it, is not fully local**.
+
 ### Upgrading from v0.1.0
 
 Run `./install.sh`, then `./start.sh`. From an existing checkout,
