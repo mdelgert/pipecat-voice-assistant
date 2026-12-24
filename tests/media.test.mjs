@@ -81,6 +81,7 @@ test("a lost device is not replaced unasked", async () => {
   state.tracks[0].dispatchEvent(new Event("ended"));
   await settle();
   assert.equal(state.calls, 1);
+  assert.equal(live(state), 0);
   assert.equal(seen.at(-1), "lost");
   assert.equal(mic.isMicEnabled, false);
 });

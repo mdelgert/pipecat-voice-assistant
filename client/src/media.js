@@ -103,6 +103,7 @@ export class MicManager {
       if (this.#track !== track) return;
       this.#enabled = false;
       this.#track = null;
+      track.stop();
       this.#onTrackStopped(track, "audio");
       this.onMic("lost");
     });

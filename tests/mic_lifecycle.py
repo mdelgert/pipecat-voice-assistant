@@ -26,6 +26,7 @@ HOOK = """
   window.__calls = 0;
   window.__tracks = [];
   const devices = navigator.mediaDevices;
+  if (!devices) return;  // about:blank
   const open = devices.getUserMedia.bind(devices);
   devices.getUserMedia = async (c) => {
     window.__calls++;
