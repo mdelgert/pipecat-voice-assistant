@@ -20,8 +20,6 @@
 
 ### Changed since the first T3 mode screen
 
-### Changed since the first T3 mode screen
-
 - T3 mode's screen is now a waveform, the conversation's title, **Mute**,
   **Reconnect** and **Settings**: no transcript or text box. Events moved to
   Settings → Diagnostics. Local mode's screen is unchanged.
