@@ -9,6 +9,9 @@ dependencies = [
     # CUDA runtime for faster-whisper (CTranslate2), kept inside the venv.
     "nvidia-cublas-cu12",
     "nvidia-cudnn-cu12>=9",
+    # The T3 mode's client; both already come with pipecat-ai.
+    "httpx",
+    "websockets",
 ]
 
 [dependency-groups]

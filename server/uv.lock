@@ -2845,9 +2845,11 @@ name = "pipecat-quickstart"
 version = "0.1.0"
 source = { virtual = "." }
 dependencies = [
+    { name = "httpx" },
     { name = "nvidia-cublas-cu12" },
     { name = "nvidia-cudnn-cu12" },
     { name = "pipecat-ai", extra = ["kokoro", "openai", "runner", "webrtc", "whisper"] },
+    { name = "websockets" },
 ]
 
 [package.dev-dependencies]
@@ -2859,9 +2861,11 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "httpx" },
     { name = "nvidia-cublas-cu12" },
     { name = "nvidia-cudnn-cu12", specifier = ">=9" },
     { name = "pipecat-ai", extras = ["kokoro", "openai", "runner", "silero", "webrtc", "whisper"], specifier = ">=1.19.0" },
+    { name = "websockets" },
 ]
 
 [package.metadata.requires-dev]

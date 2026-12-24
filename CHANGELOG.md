@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Optional [T3 mode](README.md#t3-mode) (`VOICE_MODE=t3`): talk to a dedicated
+  thread in the local T3 Code server, with streamed spoken replies and barge-in.
+  The default local mode is unchanged.
+
 ## v0.2.0 (2026-12-24)
 
 Minimal web UI on a fully local voice assistant.

@@ -1,0 +1,520 @@
+"""Talk to one dedicated thread on the T3 Code server running on this computer.
+
+Uses T3's native WebSocket RPC (orchestration protocol 2), the only local route
+found that streams a reply while it is being written; `/mcp` and `t3 thread`
+return finished text. T3 releases text a paragraph at a time, so the thread is
+asked to write one sentence per paragraph.
+
+The bearer token is issued with `t3 auth session issue` with two scopes, is kept
+in memory only. Never log it, or the ticket in the WebSocket URL.
+
+uvicorn can be killed before any exit hook runs, so the ids (not the tokens) of
+issued sessions are written to logs/t3-sessions; stop.sh and the next start
+revoke them.
+"""
+
+import asyncio
+import json
+import os
+import shutil
+import subprocess
+import time
+import uuid
+from pathlib import Path
+from urllib.parse import urlsplit
+
+import httpx
+import websockets
+from loguru import logger
+
+STATE_DIR = Path(
+    os.getenv("T3_STATE_DIR")
+    or Path(os.getenv("XDG_STATE_HOME") or Path.home() / ".local/state") / "pipecat-voice-assistant"
+)
+THREAD_FILE = STATE_DIR / "t3-thread.json"
+# One per checkout, like logs/bot.pid, so instances don't revoke each other's.
+SESSIONS_FILE = Path(__file__).resolve().parent.parent / "logs" / "t3-sessions"
+
+TERMINAL = {"completed", "interrupted", "failed", "cancelled", "rolled_back"}
+
+# Claude Code enforces deny rules even when its permission prompts are skipped,
+# which T3 cannot be relied on to prevent. A voice thread needs no tools.
+DENY_TOOLS = (
+    "Agent Artifact ArtifactComments ArtifactData AskUserQuestion Bash CronCreate CronDelete "
+    "CronList Edit EnterPlanMode EnterWorktree ExitPlanMode ExitWorktree Glob Grep LSP ListAgents "
+    "ListMcpResourcesTool Monitor NotebookEdit PowerShell PublishPlugin PushNotification Read "
+    "ReadMcpResourceDirTool ReadMcpResourceTool RemoteTrigger ReportFindings SavePlugin "
+    "ScheduleWakeup SendMessage SendUserFile ShareOnboardingGuide Skill Task TaskOutput TaskStop "
+    "ToolSearch WebFetch WebSearch Workflow Write mcp__*"
+).split()
+
+PRIMER = (
+    "This thread is used by a voice assistant on my computer. My messages are transcribed from "
+    "speech, so expect small transcription mistakes, and your replies are read aloud by a speech "
+    "synthesizer while you write them. For the whole conversation: use plain spoken sentences "
+    "with no markdown, lists, headings, code or emojis; keep answers to one to three short "
+    "sentences unless I ask for more; and put a blank line after every sentence so that each "
+    "sentence is its own paragraph. Reply to this message with just: Ready."
+)
+
+
+class T3Error(Exception):
+    """A problem talking to T3, with a message that is safe to log."""
+
+
+def _new_id(kind: str) -> str:
+    return f"{kind}:pipecat-voice:{uuid.uuid4()}"
+
+
+def _splice(text: str, offset: int, chunk: str) -> str:
+    """Apply a text delta. T3 counts offsets in UTF-16 units, as JavaScript does."""
+    head = text.encode("utf-16-le")[: offset * 2].decode("utf-16-le", "ignore")
+    return head + chunk
+
+
+class T3Client:
+    """One connection, one dedicated thread, one reply at a time."""
+
+    def __init__(self):
+        self.url = os.getenv("T3_URL", "http://127.0.0.1:3773").rstrip("/")
+        if urlsplit(self.url).hostname not in ("127.0.0.1", "localhost", "::1"):
+            raise SystemExit("T3_URL must be a loopback address")
+        self.model = os.getenv("T3_MODEL", "claude-sonnet-5-6")
+        self.allow_tools = os.getenv("T3_ALLOW_TOOLS") == "1"
+        self.thread_id: str | None = None
+        self._token: str | None = None
+        self._token_expires = 0.0
+        self._ws = None
+        self._reader: asyncio.Task | None = None
+        self._requests: dict[str, asyncio.Queue] = {}
+        self._count = 0
+        self._subscription: str | None = None
+        self._changed = asyncio.Event()
+        self._synced = asyncio.Event()
+        self._messages: dict[str, dict] = {}
+        self._runs: dict[str, dict] = {}  # run id -> run
+        self._pending_requests: set[str] = set()
+        self._connecting = asyncio.Lock()
+        self._reopening = asyncio.Lock()
+        self._turn = asyncio.Lock()
+        self._cancelling: set[asyncio.Task] = set()
+
+    # ---------- authentication ----------
+
+    def _cli(self, *args: str) -> str:
+        t3 = shutil.which("t3")
+        if not t3:
+            raise T3Error("the t3 command is not on PATH")
+        result = subprocess.run(
+            [t3, "auth", "session", *args], capture_output=True, text=True, timeout=60
+        )
+        if result.returncode:
+            raise T3Error(f"t3 auth session {args[0]} failed with exit code {result.returncode}")
+        return result.stdout
+
+    def _issue_token(self) -> None:
+        out = self._cli(
+            "issue",
+            "--scope",
+            "orchestration:read",
+            "--scope",
+            "orchestration:operate",
+            "--ttl",
+            "12h",
+            "--label",
+            "pipecat-voice",
+            "--json",
+        )
+        try:
+            session = json.loads(out[out.index("{") :])
+            self._token = session["token"]
+            SESSIONS_FILE.parent.mkdir(exist_ok=True)
+            with SESSIONS_FILE.open("a") as file:
+                file.write(session["sessionId"] + "\n")
+        except (ValueError, KeyError):
+            raise T3Error("could not read the session t3 issued") from None
+        self._token_expires = time.monotonic() + 11 * 3600
+
+    def revoke_old_sessions(self) -> None:
+        """Revoke sessions left by an earlier run that was stopped without stop.sh."""
+        try:
+            sessions = SESSIONS_FILE.read_text().split()
+        except OSError:
+            return
+        for session in sessions:
+            try:
+                self._cli("revoke", session)
+            except (T3Error, OSError, subprocess.TimeoutExpired):
+                logger.warning(f"Could not revoke T3 session {session}; it expires within 12 hours")
+        SESSIONS_FILE.unlink()
+
+    async def _ticket(self) -> str:
+        for attempt in (1, 2):
+            if not self._token or time.monotonic() > self._token_expires:
+                await asyncio.to_thread(self._issue_token)
+            async with httpx.AsyncClient(trust_env=False, timeout=10) as http:
+                response = await http.post(
+                    f"{self.url}/api/auth/websocket-ticket",
+                    headers={
+                        "authorization": f"Bearer {self._token}",
+                        "x-t3-orchestration-protocol": "2",
+                    },
+                )
+            if response.status_code == 401 and attempt == 1:
+                self._token = None
+                continue
+            if response.status_code != 200:
+                raise T3Error(f"T3 refused the connection (HTTP {response.status_code})")
+            return response.json()["ticket"]
+
+    # ---------- RPC ----------
+
+    @property
+    def connected(self) -> bool:
+        return self._reader is not None and not self._reader.done()
+
+    async def _open(self) -> None:
+        if self.connected:
+            return
+        ticket = await self._ticket()
+        url = f"{self.url.replace('http', 'ws', 1)}/ws?orchestrationProtocol=2&wsTicket={ticket}"
+        try:
+            self._ws = await websockets.connect(url, max_size=None, proxy=None, open_timeout=10)
+        except Exception as error:
+            # The exception text can contain the URL, and so the ticket.
+            raise T3Error(f"T3 WebSocket failed: {type(error).__name__}") from None
+        self._requests = {}
+        self._synced.clear()
+        self._reader = asyncio.create_task(self._read(self._ws))
+
+    async def _read(self, ws) -> None:
+        try:
+            async for raw in ws:
+                data = json.loads(raw)
+                for message in data if isinstance(data, list) else [data]:
+                    await self._receive(ws, message)
+        except websockets.ConnectionClosed:
+            pass
+        except Exception as error:
+            logger.error(f"T3 connection dropped: {type(error).__name__}")
+        finally:
+            for queue in self._requests.values():
+                queue.put_nowait(("closed", None))
+            self._changed.set()
+            await ws.close()
+
+    async def _receive(self, ws, message: dict) -> None:
+        tag, request = message.get("_tag"), str(message.get("requestId"))
+        if tag == "Chunk":
+            await ws.send(json.dumps({"_tag": "Ack", "requestId": message["requestId"]}))
+            queue = self._requests.get(request)
+            for value in message["values"]:
+                if queue:
+                    queue.put_nowait(("value", value))
+                elif request == self._subscription:
+                    self._apply(value)
+        elif tag == "Exit" and request in self._requests:
+            self._requests[request].put_nowait(("exit", message["exit"]))
+        elif tag == "Exit" and request == self._subscription:
+            # The thread subscription ended; reconnect to get it back.
+            await ws.close()
+        elif tag == "Ping":
+            await ws.send(json.dumps({"_tag": "Pong"}))
+
+    async def _send_request(self, request: str, tag: str, payload: dict) -> None:
+        frame = {"_tag": "Request", "id": request, "tag": tag, "payload": payload, "headers": []}
+        try:
+            await self._ws.send(json.dumps(frame))
+        except websockets.ConnectionClosed:
+            raise ConnectionError from None
+
+    async def _call(self, tag: str, payload: dict, first_value: bool = False):
+        """One RPC: its result, or for a stream its first value."""
+        self._count += 1
+        request = str(self._count)
+        queue = self._requests[request] = asyncio.Queue()
+        try:
+            await self._send_request(request, tag, payload)
+            kind, value = await asyncio.wait_for(queue.get(), 30)
+            if kind == "closed":
+                raise ConnectionError
+            if kind == "value":
+                if first_value:
+                    await self._ws.send(json.dumps({"_tag": "Interrupt", "requestId": request}))
+                return value
+            if value.get("_tag") != "Success":
+                raise T3Error(f"T3 rejected {tag}: {json.dumps(value)[:300]}")
+            return value.get("value")
+        finally:
+            self._requests.pop(request, None)
+
+    async def _dispatch(self, command: dict):
+        return await self._call("orchestration.dispatchCommand", command)
+
+    # ---------- thread state ----------
+
+    def _apply(self, value: dict) -> None:
+        kind = value.get("kind")
+        if kind == "snapshot":
+            projection = value["projection"]
+            self._messages = {m["id"]: m for m in projection.get("messages", [])}
+            self._runs = {r["id"]: r for r in projection.get("runs", [])}
+        elif kind == "synchronized":
+            self._synced.set()
+        elif kind == "text-delta" and value.get("target") == "message":
+            message = self._messages.get(value["id"])
+            if message:
+                message["text"] = _splice(message["text"], value["offset"], value["chunk"])
+        elif kind == "event":
+            event, payload = value["event"]["type"], value["event"].get("payload") or {}
+            if event == "message.updated":
+                self._messages[payload["id"]] = payload
+            elif event.startswith("run.") and "userMessageId" in payload:
+                self._runs[payload["id"]] = payload
+            elif event.startswith("runtime-request."):
+                if payload.get("status") == "pending":
+                    self._pending_requests.add(payload["id"])
+                else:
+                    self._pending_requests.discard(payload.get("id"))
+        self._changed.set()
+
+    async def _subscribe(self) -> None:
+        self._synced.clear()
+        self._count += 1
+        self._subscription = str(self._count)
+        await self._send_request(
+            self._subscription,
+            "orchestration.subscribeThread",
+            {
+                "threadId": self.thread_id,
+                "acceptTextDeltas": True,
+                "acceptBoundedSnapshot": True,
+                "requestCompletionMarker": True,
+            },
+        )
+        await asyncio.wait_for(self._synced.wait(), 20)
+
+    def _run_for(self, message_id: str) -> dict | None:
+        return next((r for r in self._runs.values() if r.get("userMessageId") == message_id), None)
+
+    async def _wait_change(self, timeout: float) -> None:
+        self._changed.clear()
+        try:
+            await asyncio.wait_for(self._changed.wait(), timeout)
+        except TimeoutError:
+            pass
+
+    # ---------- the dedicated thread ----------
+
+    async def connect(self) -> None:
+        """Connect and subscribe to the voice thread, creating it the first time."""
+        async with self._connecting:
+            if self.connected and self._synced.is_set():
+                return
+            try:
+                await self._open()
+                shell = await self._call("orchestration.subscribeShell", {}, first_value=True)
+                snapshot = shell.get("snapshot", shell)
+                saved = self._saved_thread()
+                thread = next((t for t in snapshot["threads"] if t["id"] == saved), None)
+                if thread and not thread.get("archivedAt") and not thread.get("deletedAt"):
+                    self.thread_id = saved
+                    await self._subscribe()
+                else:
+                    await self._create_thread(snapshot["projects"])
+            except (ConnectionError, TimeoutError, httpx.HTTPError) as error:
+                await self._drop()
+                raise T3Error(f"T3 is unreachable: {type(error).__name__}") from None
+            except BaseException:
+                await self._drop()
+                raise
+
+    async def _drop(self) -> None:
+        self._synced.clear()
+        if self._ws:
+            await self._ws.close()
+
+    def _saved_thread(self) -> str | None:
+        try:
+            saved = json.loads(THREAD_FILE.read_text())
+            self._restrict(Path(saved["folder"]))
+            return saved["threadId"]
+        except (OSError, ValueError, KeyError):
+            return None
+
+    def _restrict(self, folder: Path) -> None:
+        """Deny the voice thread's agent its tools, unless the user opted in."""
+        settings = folder / ".claude" / "settings.json"
+        if not folder.is_dir():
+            return
+        if self.allow_tools:
+            settings.unlink(missing_ok=True)
+            return
+        settings.parent.mkdir(exist_ok=True)
+        settings.write_text(json.dumps({"permissions": {"deny": DENY_TOOLS}}, indent=1))
+
+    async def _create_thread(self, projects: list[dict]) -> None:
+        # A "No project" thread gets its own new, empty folder.
+        scratch = next(
+            (p for p in projects if str(p.get("workspaceRoot", "")).endswith("/scratch")), None
+        )
+        if not scratch:
+            raise T3Error("T3 has no scratch project; create one scratch thread in T3 first")
+        self.thread_id = _new_id("thread")
+        launched = await self._call(
+            "orchestration.launchThread",
+            {
+                "commandId": _new_id("command"),
+                "creationSource": "web",
+                "threadId": self.thread_id,
+                "projectId": scratch["id"],
+                "title": "Voice assistant",
+                "modelSelection": {"instanceId": "claudeAgent", "model": self.model},
+                "runtimeMode": "approval-required",
+                "interactionMode": "default",
+                "workspaceStrategy": {"type": "root"},
+            },
+        )
+        folder = launched["projection"]["thread"].get("worktreePath")
+        if not folder:
+            raise T3Error("T3 did not give the voice thread its own folder")
+        self._restrict(Path(folder))
+        await self._subscribe()
+        async for _ in self._turn_text(PRIMER):
+            pass
+        STATE_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
+        THREAD_FILE.write_text(json.dumps({"threadId": self.thread_id, "folder": folder}))
+        logger.info(f"Created T3 voice thread {self.thread_id} in {folder}")
+
+    # ---------- turns ----------
+
+    async def reply(self, text: str):
+        """Send what the user said; yield the reply's text as T3 releases it.
+
+        Closing or cancelling the generator early interrupts the T3 turn.
+        """
+        async with self._turn:
+            while self._cancelling:
+                await asyncio.wait(self._cancelling)
+            await self.connect()
+            async for chunk in self._turn_text(text):
+                yield chunk
+
+    async def _send(self, command: dict) -> None:
+        # The same commandId on a retry is recognised by T3, so a turn cannot
+        # be sent twice even if the connection dropped before T3 answered.
+        for attempt in (1, 2, 3):
+            try:
+                await self._dispatch(command)
+                return
+            except (ConnectionError, TimeoutError):
+                if attempt == 3:
+                    raise T3Error("lost the connection to T3 while sending") from None
+                await self._reconnect()
+
+    async def _reconnect(self) -> None:
+        async with self._reopening:
+            if self.connected and self._synced.is_set():
+                return  # someone else already did
+            for delay in (0, 1, 2, 4, 8):
+                await asyncio.sleep(delay)
+                try:
+                    await self._drop()
+                    await self._open()
+                    await self._subscribe()
+                    logger.info("Reconnected to T3")
+                    return
+                except (T3Error, ConnectionError, TimeoutError, httpx.HTTPError) as error:
+                    logger.warning(f"T3 reconnect failed: {type(error).__name__}")
+            raise T3Error("could not reconnect to T3")
+
+    async def _turn_text(self, text: str):
+        message_id = _new_id("message")
+        command = {
+            "type": "message.dispatch",
+            "commandId": _new_id("command"),
+            "threadId": self.thread_id,
+            "messageId": message_id,
+            "text": text,
+            "attachments": [],
+            "dispatchMode": {"type": "queue_after_active"},
+            "createdBy": "user",
+            "creationSource": "web",
+        }
+        # A task, so that an interruption can't abandon a half-made send.
+        sending = asyncio.create_task(self._send(command))
+        finished = False
+        yielded: dict[str, int] = {}
+        warned = False
+        idle_since = time.monotonic()
+        try:
+            await asyncio.shield(sending)
+            while True:
+                run = self._run_for(message_id)
+                if run:
+                    for message in list(self._messages.values()):
+                        if message.get("role") != "assistant" or message.get("runId") != run["id"]:
+                            continue
+                        done = yielded.get(message["id"], 0)
+                        if len(message["text"]) > done:
+                            yielded[message["id"]] = len(message["text"])
+                            idle_since = time.monotonic()
+                            yield message["text"][done:]
+                    if run["status"] in TERMINAL:
+                        finished = True
+                        if run["status"] == "failed":
+                            raise T3Error("the T3 turn failed")
+                        return
+                if self._pending_requests and not warned:
+                    warned = True
+                    yield "T3 is waiting for your approval or answer. Please respond in T3.\n\n"
+                if not self.connected:
+                    await self._reconnect()
+                    continue
+                if time.monotonic() - idle_since > 120:
+                    raise T3Error("T3 sent nothing for two minutes")
+                await self._wait_change(1)
+        finally:
+            if not finished:
+                task = asyncio.create_task(self._cancel(message_id, sending))
+                self._cancelling.add(task)
+                task.add_done_callback(self._cancelling.discard)
+
+    async def _cancel(self, message_id: str, sending: asyncio.Task) -> None:
+        """Stop the T3 turn that answers message_id, and wait until it has stopped."""
+        started = time.monotonic()
+        try:
+            await sending
+        except T3Error:
+            pass  # it may still have arrived, so look for the run anyway
+        asked = None
+        while time.monotonic() - started < 15:
+            run = self._run_for(message_id)
+            if run and run["status"] in TERMINAL:
+                logger.info(
+                    f"T3 turn {run['status']} {time.monotonic() - started:.2f}s after barge-in"
+                )
+                return
+            queued = bool(run) and run["status"] == "queued"
+            if run and asked != queued:  # once, and again if a queued run starts
+                asked = queued
+                command = {
+                    "type": "queued-run.cancel" if queued else "run.interrupt",
+                    "commandId": _new_id("command"),
+                    "threadId": self.thread_id,
+                    "runId": run["id"],
+                }
+                if not queued:
+                    command["reason"] = "voice interruption"
+                try:
+                    await self._dispatch(command)
+                except (T3Error, ConnectionError, TimeoutError) as error:
+                    logger.warning(f"T3 cancel failed: {type(error).__name__}")
+                    asked = None
+            if not self.connected:
+                try:
+                    await self._reconnect()
+                except T3Error:
+                    break
+            await self._wait_change(0.5)
+        logger.error("Could not confirm that the T3 turn stopped; check the voice thread in T3")

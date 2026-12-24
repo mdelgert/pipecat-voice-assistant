@@ -13,3 +13,10 @@ else
   echo "Not running (stale pid file)"
 fi
 rm -f "$PIDFILE"
+# Revoke the T3 tokens this instance issued (T3 mode only).
+if [[ -f $ROOT/logs/t3-sessions ]]; then
+  while read -r session; do
+    t3 auth session revoke "$session" >/dev/null || echo "Could not revoke T3 session $session"
+  done <"$ROOT/logs/t3-sessions"
+  rm -f "$ROOT/logs/t3-sessions"
+fi

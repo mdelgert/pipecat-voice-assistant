@@ -1,6 +1,7 @@
-"""Fully local Pipecat voice agent (official web quickstart, local services).
+"""Pipecat voice agent (official web quickstart, local speech services).
 
 Pipeline: SmallWebRTC -> Silero VAD / Smart Turn -> Whisper -> Ollama -> Kokoro.
+With VOICE_MODE=t3 a thread in the local T3 Code server answers instead of Ollama.
 Start it with ../start.sh, which sets the cache and CUDA library paths.
 """
 
@@ -28,6 +29,7 @@ from loguru import logger
 from pipecat.frames.frames import (
     LLMRunFrame,
     MetricsFrame,
+    TTSSpeakFrame,
     TTSUpdateSettingsFrame,
     UninterruptibleFrame,
 )
@@ -47,7 +49,17 @@ from pipecat.transcriptions.language import Language
 from pipecat.transports.base_transport import BaseTransport, TransportParams
 from pipecat.workers.runner import WorkerRunner
 
+from t3_client import T3Client, T3Error
+from t3_voice import T3VoiceProcessor
+
 load_dotenv(override=True)
+
+MODE = os.getenv("VOICE_MODE", "local")
+if MODE not in ("local", "t3"):
+    raise SystemExit("VOICE_MODE must be local or t3")
+T3 = T3Client() if MODE == "t3" else None  # shared by every session
+if T3:
+    T3.revoke_old_sessions()
 
 ROOT = Path(__file__).resolve().parent.parent
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://127.0.0.1:11434")
@@ -140,21 +152,24 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
     """Run the voice bot for one session."""
     body = runner_args.body if isinstance(runner_args.body, dict) else {}
     voice = body.get("voice") if body.get("voice") in VOICES else DEFAULT_VOICE
-    logger.info(f"Starting bot with voice {voice}")
-    warmup = asyncio.create_task(asyncio.to_thread(warm_llm))
+    logger.info(f"Starting bot with voice {voice} ({MODE} mode)")
+    warmup = asyncio.create_task(T3.connect() if T3 else asyncio.to_thread(warm_llm))
 
     stt = SharedWhisperSTTService(
         settings=WhisperSTTService.Settings(model=WHISPER_MODEL, language="en"),
     )
-    llm = OLLamaLLMService(
-        base_url=f"{OLLAMA_URL}/v1",
-        settings=OLLamaLLMService.Settings(
-            model=OLLAMA_MODEL,
-            system_instruction=SYSTEM_PROMPT,
-            # Qwen 3.5 thinks by default, which delays speech by many seconds.
-            extra={"reasoning_effort": "none"},
-        ),
-    )
+    if T3:
+        llm = T3VoiceProcessor(T3)
+    else:
+        llm = OLLamaLLMService(
+            base_url=f"{OLLAMA_URL}/v1",
+            settings=OLLamaLLMService.Settings(
+                model=OLLAMA_MODEL,
+                system_instruction=SYSTEM_PROMPT,
+                # Qwen 3.5 thinks by default, which delays speech by many seconds.
+                extra={"reasoning_effort": "none"},
+            ),
+        )
     tts = SharedKokoroTTSService(settings=voice_settings(voice))
 
     context = LLMContext()
@@ -195,6 +210,17 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
 
     @worker.rtvi.event_handler("on_client_ready")
     async def on_client_ready(rtvi):
+        if T3:
+            # Greet at once, without spending a T3 turn; speak again only on failure.
+            greeting = TTSSpeakFrame("Ready to talk with T3.", append_to_context=False)
+            await worker.queue_frames([greeting])
+            try:
+                await warmup
+            except T3Error as error:
+                logger.error(f"T3: {error}")
+                failure = TTSSpeakFrame("I can't reach T3 right now.", append_to_context=False)
+                await worker.queue_frames([failure])
+            return
         await warmup
         context.add_message({"role": "user", "content": "Greet me in one short sentence."})
         await worker.queue_frames([LLMRunFrame()])

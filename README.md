@@ -35,6 +35,70 @@ pulls `qwen3.5:4b`, creates `server/.venv` from `uv.lock`, and downloads about
 
 There is no autostart.
 
+## T3 mode
+
+`VOICE_MODE=t3` swaps the local model for a thread in the
+[T3 Code](https://t3.codes) server on this computer. Speech recognition and
+synthesis stay local, Qwen and Ollama are not used, and the same page is served.
+
+```bash
+VOICE_MODE=t3 PORT=7862 ./start.sh   # then open http://localhost:7862
+./stop.sh                            # also revokes the token
+```
+
+It needs T3 Code running with the `t3` command on `PATH`, at least one earlier
+"No project" thread, and the Claude provider. No setup or token pasting: the bot
+issues its own session with `t3 auth session issue`.
+
+**The model is not local.** What you say (as text) and the replies go to the
+thread's model provider, and are kept in T3's history. If T3 Connect is on, you
+can read the thread from your other devices through T3's relay. The bot itself
+talks only to `127.0.0.1`.
+
+| Part | How it works |
+|---|---|
+| Transport | T3's WebSocket `/ws`, orchestration protocol 2, `orchestration.subscribeThread` with text deltas |
+| Streaming | T3 releases text a paragraph at a time (at most about every 0.8 s), so the thread is asked to put each sentence in its own paragraph |
+| Interruption | Stops playback and sends `run.interrupt` for the running turn |
+| History | One "Voice assistant" thread, reused across restarts; its id is in `~/.local/state/pipecat-voice-assistant/t3-thread.json`. Delete that file for a new thread |
+| Credential | Scopes `orchestration:read` and `orchestration:operate`, 12 h lifetime, held in memory, revoked by `stop.sh`. These scopes can operate any thread, not just this one |
+| Retries | A resend reuses the command id, so a dropped connection doesn't repeat a turn |
+
+**The voice thread has no tools.** The thread is created in approval-required
+mode, but do not rely on that: a provider configured with
+`--dangerously-skip-permissions` runs commands without asking, and a misheard
+sentence would be one of those commands. The bot therefore writes Claude Code
+deny rules for every tool into the thread's folder. `T3_ALLOW_TOOLS=1` removes
+them, at your own risk. The rules cover the tools known when this was written; a
+tool added later by Claude Code would not be denied.
+
+| Variable | Default |
+|---|---|
+| `T3_MODEL` | `claude-sonnet-5-6` (applies when the thread is created; change it in T3 afterwards) |
+| `T3_URL` | `http://127.0.0.1:3773` (loopback only) |
+| `T3_STATE_DIR` | `~/.local/state/pipecat-voice-assistant` |
+| `T3_ALLOW_TOOLS` | unset |
+
+Measured on one run each, synthesized speech in headless Chrome: end of speech to
+audible reply 1.2–2.3 s for short questions, 3.4–3.8 s for a story request that
+was split in two; bot silent 0.4–0.55 s after the user started talking; T3 turn
+reported interrupted 0.3–0.5 s after that.
+
+Limitations:
+
+- The protocol is T3's internal one, tested with T3 Code 0.1.17. An update can
+  break it.
+- With T3's response streaming set to `turn` instead of `paragraph`, nothing is
+  spoken until the whole reply is ready.
+- An interrupted reply may continue on screen in T3 a little past what you heard.
+- A pause mid-sentence can send T3 two messages, the first one interrupted.
+- The thread starts with a visible message asking for short spoken replies. If
+  T3 compacts a long history, the model may drift from that style.
+- Questions or approval requests can't be answered by voice; answer them in T3.
+
+`./tests/run.sh` and `./tests/run.sh ui` work against a T3 mode instance too, and
+add test messages to the voice thread.
+
 ## Web client
 
 The page connects as soon as it loads. A circle and one line of text show what
@@ -73,7 +137,7 @@ different context length changes GPU memory use. The bot asks Ollama to keep the
 model loaded for 10 minutes when a session starts. `start.sh` expects Ollama on
 `127.0.0.1:11434`.
 
-**MCP.** There is no MCP or tool-calling integration in this version.
+**MCP.** There is no MCP or tool-calling integration in the local mode.
 
 ## Network and privacy
 
@@ -89,6 +153,9 @@ otherwise reports to `mobile.events.data.microsoft.com` (`ORT_DISABLE_TELEMETRY=
 set in `env.sh` and `bot.py`). v0.1.0 did not turn that off.
 
 There is no authentication. Keep it bound to localhost.
+
+This section describes the default local mode; [T3 mode](#t3-mode) sends text to
+a cloud model.
 
 ## Measurements
 
