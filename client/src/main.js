@@ -196,7 +196,8 @@ function renderTools() {
   const pinned = !!tools.pinned;
   $("mode-chat").disabled = switching || pinned;
   $("mode-developer").disabled = switching || pinned || !developerAllowed;
-  $("modes").hidden = pinned;
+  // A pinned thread's tools are T3's business: never claim they are off.
+  $("modes").hidden = $("mode-status").hidden = pinned;
   $("mode-developer").title = developerAllowed
     ? ""
     : "Disabled on the server. Start it with T3_ALLOW_TOOLS=1 to allow this.";

@@ -253,7 +253,7 @@ footer {
 [data-kind="t3"] .actions { justify-content: center; }
 [data-kind="t3"] dialog#settings { width: min(34rem, calc(100% - 32px)); max-height: 88dvh; }
 #mode-slot { align-items: center; }
-#mode-slot #mode-status { display: inline; }
+#mode-slot #mode-status:not([hidden]) { display: inline; }
 .label-text { display: block; margin-top: 8px; }
 #diagnostics-settings { margin: 12px 0; }
 #diagnostics-settings summary { cursor: pointer; }

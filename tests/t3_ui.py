@@ -256,7 +256,8 @@ with sync_playwright() as p:
         page.screenshot(path=str(log.parent / "t3-pinned.png"))
         page.click("#settings-under")
         check("no Chat or Developer for a pinned thread",
-              page.is_hidden("#modes") and "full access" in page.inner_text("#mode-hint"))
+              page.is_hidden("#modes") and page.is_hidden("#mode-status")
+              and "full access" in page.inner_text("#mode-hint"))
         page.click("#settings .done")
         page.evaluate(SEND, {"mode": "developer", "confirmed": True})
         page.wait_for_timeout(3000)
