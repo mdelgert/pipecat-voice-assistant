@@ -265,26 +265,34 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
 
     sends: set[asyncio.Task] = set()
 
-    async def switch_mode(mode: str):
+    async def t3_do(action):
+        """Run a change to the T3 attachment, then report where it ended up."""
         try:
-            await T3.set_mode(mode)
+            await action
         except T3Error as error:
             logger.error(f"T3: {error}")
             T3.emit("error", message=str(error))
-            T3.emit(
-                "mode", mode=T3.mode, developerAllowed=T3.developer_allowed, title=T3.title
-            )
+            T3.announce()
+
+    async def watch_attachment():
+        while True:
+            await asyncio.sleep(3)
+            await T3.check()
+
+    watcher = None
 
     @worker.rtvi.event_handler("on_client_ready")
     async def on_client_ready(rtvi):
         if T3:
+            nonlocal watcher
             T3.listeners.add(t3_listener)
+            watcher = watcher or asyncio.create_task(watch_attachment())
             # Greet at once, without spending a T3 turn; speak again only on failure.
             greeting = TTSSpeakFrame("Ready to talk with T3.", append_to_context=False)
             await worker.queue_frames([greeting])
             try:
                 await warmup
-                await switch_mode("chat")  # every connection starts without tools
+                await t3_do(T3.reset())  # the voice thread starts without tools
             except T3Error as error:
                 logger.error(f"T3: {error}")
                 T3.emit("error", message=str(error))
@@ -305,7 +313,26 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
                 return
             if mode in ("chat", "developer"):
                 await llm.broadcast_interruption()  # stop the reply in progress
-                await switch_mode(mode)
+                await t3_do(T3.set_mode(mode))
+            return
+        if message.type == "list-threads" and T3:
+            try:
+                threads = await T3.threads()
+            except T3Error as error:
+                T3.emit("error", message=str(error))
+                return
+            await rtvi.send_server_message({"type": "t3-threads", "threads": threads})
+            return
+        if message.type in ("set-target", "start-fresh") and T3:
+            thread_id = message.data.get("threadId")
+            if thread_id is not None and not isinstance(thread_id, str):
+                return
+            T3.release()  # the old turn keeps running
+            await llm.broadcast_interruption()  # but is heard no more
+            if message.type == "start-fresh":
+                await t3_do(T3.start_fresh())
+            else:
+                await t3_do(T3.attach(thread_id, message.data.get("confirmed") is True))
             return
         if message.type == "mic":
             if message.data.get("muted") is True:
@@ -332,14 +359,18 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
     @transport.event_handler("on_client_disconnected")
     async def on_client_disconnected(transport, client):
         logger.info("Client disconnected")
+        if T3 and T3.pinned:
+            T3.release()  # closing the page doesn't stop another thread's turn
         await runner.cancel()
 
     try:
         await runner.run()
     finally:
         if T3:
+            if watcher:
+                watcher.cancel()
             T3.listeners.discard(t3_listener)
-            await switch_mode("chat")
+            await t3_do(T3.reset())
 
 
 async def bot(runner_args: RunnerArguments):
@@ -407,7 +438,7 @@ def add_web_routes(app) -> None:
 
     @app.get("/api/voices")
     async def voices():
-        return {"voices": VOICES, "default": DEFAULT_VOICE}
+        return {"voices": VOICES, "default": DEFAULT_VOICE, "mode": MODE}
 
     @app.get("/api/voices/{voice}/preview")
     async def preview(voice: str):

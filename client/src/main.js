@@ -31,6 +31,8 @@ const CONNECTION = {
 };
 
 const audio = $("bot-audio");
+let t3 = false; // T3 mode has its own screen: a waveform and no transcript
+let threads = []; // what the server says can be pinned
 let client = null;
 let phase = "ended"; // ended | connecting | ready
 let activity = "listening"; // listening | user | thinking | bot
@@ -101,8 +103,9 @@ function render() {
   $("mute").setAttribute("aria-pressed", String(muted));
   $("text").disabled = $("send").disabled = !ready;
   $("stop").disabled = !ready || (activity !== "bot" && activity !== "thinking");
-  $("end").querySelector(".label").textContent = phase === "ended" ? "Connect" : "End call";
-  $("end").title = phase === "ended" ? "Connect" : "End call";
+  const end = t3 ? "Reconnect" : phase === "ended" ? "Connect" : "End call";
+  $("end").querySelector(".label").textContent = end;
+  $("end").title = end;
   $("end").dataset.call = phase === "ended" ? "off" : "on";
   $("connection").textContent = CONNECTION[phase];
   $("connection").dataset.phase = phase;
@@ -118,8 +121,70 @@ function render() {
   wave.redraw();
 }
 
+// Which conversation speech goes to, and what it may do there.
+function renderTarget() {
+  if (!t3) return;
+  const known = !!tools && phase === "ready";
+  $("target").hidden = !known;
+  $("unavailable").hidden = !known || tools.available;
+  $("unconfirmed").hidden = !known || !tools.available || tools.confirmed;
+  if (!known) return void (document.body.dataset.target = "");
+  const { pinned, available, mode } = tools;
+  document.body.dataset.target = pinned ? "pinned" : "dedicated";
+  const dedicated = { chat: "Chat (no tools)", developer: "Developer (tools on)", unknown: "tools unconfirmed" };
+  $("target").textContent = !available
+    ? "Conversation unavailable"
+    : pinned
+      ? "Pinned · May have full access"
+      : `Dedicated · ${dedicated[mode]}`;
+  $("mode-hint").textContent = pinned
+    ? "Set by T3 for a pinned thread. It may have full access."
+    : "";
+  renderAttachment();
+}
+
+function renderAttachment() {
+  const current = tools?.pinned ?? "";
+  const options = [new Option("Dedicated voice thread (default)", "")];
+  options.push(...threads.map(({ id, label }) => new Option(label, id)));
+  if (current && !threads.some(({ id }) => id === current)) {
+    options.push(new Option($("title").textContent || "Unavailable conversation", current));
+  }
+  const follow = new Option("Follow T3 (not available yet)", "follow");
+  follow.disabled = true;
+  options.push(follow);
+  $("attachment").replaceChildren(...options);
+  $("attachment").value = current;
+  $("attachment").disabled = !tools || phase !== "ready" || switching;
+}
+
+function setTarget(threadId, confirmed = false) {
+  if (!client || phase !== "ready") return;
+  fail("");
+  switching = true;
+  log.add("target requested", { pinned: !!threadId });
+  client.sendClientMessage("set-target", { threadId: threadId || null, confirmed });
+  renderTools();
+}
+
+function confirmTarget(threadId, name) {
+  $("target-name").textContent = name;
+  $("target-confirm").returnValue = "";
+  $("target-confirm").onclose = () => {
+    if ($("target-confirm").returnValue === "ok") setTarget(threadId, true);
+    else renderAttachment();
+  };
+  $("target-confirm").showModal();
+}
+
+function openSettings() {
+  if (t3 && phase === "ready") client?.sendClientMessage("list-threads", {});
+  $("settings").showModal();
+}
+
 function renderTools() {
-  diagnose("Tool mode", tools && phase === "ready" ? tools.mode : "—");
+  renderTarget();
+  diagnose("Tool mode", tools && phase === "ready" && !tools.pinned ? tools.mode : "—");
   const shown = !!tools && phase === "ready";
   $("modes").hidden = !shown;
   $("mode-status").hidden = !shown;
@@ -128,8 +193,10 @@ function renderTools() {
   const { mode, developerAllowed } = tools;
   $("mode-chat").setAttribute("aria-pressed", String(mode === "chat"));
   $("mode-developer").setAttribute("aria-pressed", String(mode === "developer"));
-  $("mode-chat").disabled = switching;
-  $("mode-developer").disabled = switching || !developerAllowed;
+  const pinned = !!tools.pinned;
+  $("mode-chat").disabled = switching || pinned;
+  $("mode-developer").disabled = switching || pinned || !developerAllowed;
+  $("modes").hidden = pinned;
   $("mode-developer").title = developerAllowed
     ? ""
     : "Disabled on the server. Start it with T3_ALLOW_TOOLS=1 to allow this.";
@@ -149,12 +216,22 @@ function requestMode(mode) {
 
 function serverMessage(message) {
   if (message?.type === "t3-mode") {
-    tools = { mode: message.mode, developerAllowed: message.developerAllowed === true };
-    if (message.title) $("title").textContent = document.title = message.title;
+    tools = {
+      mode: message.mode,
+      developerAllowed: message.developerAllowed === true,
+      pinned: message.pinned ?? null,
+      available: message.available !== false,
+      confirmed: message.confirmed !== false,
+    };
+    $("title").textContent = document.title =
+      message.title || (tools.available ? "Voice assistant" : "No conversation");
     // "unknown" is also the step in the middle of a switch.
-    if (message.mode !== "unknown") switching = false;
-    log.add("tool mode", tools);
+    if (message.mode !== "unknown" || tools.pinned) switching = false;
+    log.add("tool mode", { mode: tools.mode, pinned: !!tools.pinned, available: tools.available });
     render();
+  } else if (message?.type === "t3-threads") {
+    threads = message.threads;
+    renderAttachment();
   } else if (message?.type === "t3-event") {
     log.add(message.name, message.data);
     if (message.name === "error") {
@@ -203,6 +280,7 @@ function addLine(who, text) {
   line.textContent = text;
   time.textContent = new Date().toLocaleTimeString();
   message.append(role, line, time);
+  if (t3) return line; // never shown
   keepBottom(() => {
     const box = $("transcript");
     box.append(message);
@@ -451,10 +529,32 @@ function voiceName(id) {
   return `${name[0].toUpperCase()}${name.slice(1)} (${accent} ${id[1] === "f" ? "female" : "male"})`;
 }
 
+// Rearrange the page once: attachment, mode and diagnostics live in Settings.
+function useT3Screen() {
+  t3 = true;
+  document.body.dataset.kind = "t3";
+  $("attachment-settings").hidden = $("diagnostics-settings").hidden = false;
+  $("settings-under").hidden = false;
+  // Reconnect is not hanging up: swap the phone for a circling arrow.
+  for (const icon of $("end").querySelectorAll("svg")) {
+    icon.innerHTML = '<path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/>';
+  }
+  $("wave-button").tabIndex = 0;
+  $("wave-button").title = "Stop speaking";
+  $("wave-button").setAttribute("aria-label", "Stop speaking");
+  $("mode-slot").append($("modes"), $("mode-status"));
+  $("diagnostics-settings").append($("events"));
+  $("diagnostics").open = true;
+  $("diagnostics-settings").ontoggle = () => {
+    if ($("diagnostics-settings").open === $("events").hidden) log.toggle();
+  };
+}
+
 async function loadVoices() {
   const select = $("voice");
   try {
-    const { voices, default: fallback } = await (await fetch("/api/voices")).json();
+    const { voices, default: fallback, mode } = await (await fetch("/api/voices")).json();
+    if (mode === "t3") useT3Screen();
     select.replaceChildren(...voices.map((id) => new Option(voiceName(id), id)));
     const saved = store.get();
     voice = voices.includes(saved) ? saved : fallback;
@@ -509,10 +609,30 @@ $("events-open").onclick = $("events-close").onclick = () =>
   $("events-open").setAttribute("aria-expanded", String(log.toggle()));
 $("composer").onsubmit = sendText;
 $("stop").onclick = stopSpeaking;
-$("settings-open").onclick = () => $("settings").showModal();
+$("settings-open").onclick = $("settings-under").onclick = $("attach-elsewhere").onclick = openSettings;
+$("wave-button").onclick = () => t3 && stopSpeaking();
+$("start-fresh").onclick = () => {
+  if (!client || phase !== "ready") return;
+  fail("");
+  switching = true;
+  client.sendClientMessage("start-fresh", {});
+  renderTools();
+};
+$("confirm-target").onclick = () => confirmTarget(tools.pinned, $("title").textContent);
+$("attachment").onchange = () => {
+  const choice = $("attachment");
+  if (!choice.value) setTarget(null);
+  else confirmTarget(choice.value, choice.selectedOptions[0].text);
+};
 $("settings").onclose = stopPreview;
 $("mute").onclick = () => setMuted(!muted);
-$("end").onclick = () => (phase === "ended" ? connect() : end());
+$("end").onclick = async () => {
+  if (t3) {
+    if (phase !== "ended") await end();
+    connect();
+  } else if (phase === "ended") connect();
+  else end();
+};
 $("notice-action").onclick = () => (micError ? retryMic() : play());
 addEventListener("pagehide", () => client?.disconnect());
 addEventListener("pageshow", (event) => event.persisted && connect());

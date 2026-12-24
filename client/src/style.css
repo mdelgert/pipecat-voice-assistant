@@ -223,9 +223,43 @@ footer {
 @media (max-width: 30rem) {
   .actions .pill .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .actions .pill { width: 34px; height: 34px; padding: 0; }
+  [data-kind="t3"] #settings-under { width: auto; padding-inline: 12px; }
   #mode-status { display: none; }
   .modes button { padding-inline: 8px; }
 }
+
+#wave-button { display: flex; border: 0; padding: 0; background: none; cursor: default; }
+#wave-button:hover:not(:disabled) { background: none; }
+
+/* T3 mode: the waveform, what it is attached to, and three buttons. */
+[data-kind="t3"] header {
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  border: 0;
+  padding-top: 20px;
+  text-align: center;
+}
+[data-kind="t3"] header > button, [data-kind="t3"] main { display: none; }
+[data-kind="t3"] #titles { margin: 0; flex: none; max-width: 100%; }
+[data-kind="t3"] #title { font-size: 1rem; }
+#target { color: var(--dim); font-size: 0.8rem; }
+[data-target="pinned"] #target { color: #fbbf24; font-weight: 600; }
+[data-tools="developer"][data-target="dedicated"] #target { color: var(--warn); font-weight: 600; }
+[data-kind="t3"] footer { flex: 1; min-height: 0; justify-content: center; gap: 14px; overflow-y: auto; }
+[data-kind="t3"] #wave-button { cursor: pointer; }
+[data-kind="t3"] #composer { border: 0; background: none; padding: 0; }
+[data-kind="t3"] #text, [data-kind="t3"] #send, [data-kind="t3"] #stop, [data-kind="t3"] .spacer { display: none; }
+[data-kind="t3"] .actions { justify-content: center; }
+[data-kind="t3"] dialog#settings { width: min(34rem, calc(100% - 32px)); max-height: 88dvh; }
+#mode-slot { align-items: center; }
+#mode-slot #mode-status { display: inline; }
+.label-text { display: block; margin-top: 8px; }
+#diagnostics-settings { margin: 12px 0; }
+#diagnostics-settings summary { cursor: pointer; }
+#diagnostics-settings #events { height: 16rem; min-height: 0; border: 1px solid var(--line); margin-top: 8px; }
+#diagnostics-settings #events-close { display: none; }
+#diagnostics-settings .events-bar h2 { margin-right: auto; }
 
 dialog {
   width: min(24rem, calc(100% - 32px));

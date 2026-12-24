@@ -31,7 +31,8 @@ pulls `qwen3.5:4b`, creates `server/.venv` from `uv.lock`, and downloads about
 | `tail -f logs/bot.log` | Watch transcripts, latency and errors |
 | `./tests/run.sh` | End-to-end voice test against the running bot (needs Google Chrome) |
 | `./tests/run.sh ui` | Test the web client: controls, voice setting, permission fallbacks |
-| `./tests/run.sh t3` | Test T3 mode's page: tool modes, mute, transcript, Events drawer |
+| `./tests/run.sh t3` | Test T3 mode: screen, modes, pinning (restarts the bot; use a throwaway `T3_STATE_DIR`) |
+| `server/.venv/bin/python tests/test_units.py` | Selection and spoken-text checks |
 | `./scripts/build_client.sh` | Rebuild the web client after editing `client/src/`; reload the page |
 
 There is no autostart.
@@ -61,18 +62,54 @@ talks only to `127.0.0.1`.
 | Transport | T3's WebSocket `/ws`, orchestration protocol 2, `orchestration.subscribeThread` with text deltas |
 | Streaming | T3 releases text a paragraph at a time (at most about every 0.8 s), so the thread is asked to put each sentence in its own paragraph |
 | Interruption | Stops playback and sends `run.interrupt` for the running turn |
-| History | One "Voice assistant" thread, reused across restarts; its id is in `~/.local/state/pipecat-voice-assistant/t3-thread.json`. Delete that file for a new thread |
+| History | A dedicated "Voice assistant" thread, reused across restarts; its id is in `~/.local/state/pipecat-voice-assistant/t3-thread.json`. Delete that file for a new thread |
 | Credential | Scopes `orchestration:read` and `orchestration:operate`, 12 h lifetime, held in memory, revoked by `stop.sh`. These scopes can operate any thread, not just this one |
 | Retries | A resend reuses the command id, so a dropped connection doesn't repeat a turn |
 
+### Which conversation
+
+The page shows one waveform, the attached conversation's title, and **Mute**,
+**Reconnect** and **Settings**. There is no transcript; read it in T3. Tap the
+waveform to stop the reply.
+
+| Settings → Conversation | What speech does |
+|---|---|
+| Dedicated voice thread (default) | The bot's own thread, in Chat or Developer mode |
+| A pinned thread | Is sent to that thread, which runs with **its own permissions**, possibly full access |
+
+Pinning asks for confirmation, once until the bot restarts. The bot only sends
+messages to a pinned thread and interrupts the turns it started itself: it never
+writes to that thread's folder, detaches its session or changes its settings.
+Chat and Developer don't apply to it. It gets no voice-style priming, so replies
+can be longer and start later.
+
+- The attachment survives **Reconnect** and restarts. After a restart, nothing is
+  sent until you confirm again.
+- Speech started before the attachment changed is not sent.
+- Switching stops the audio and leaves the old turn running. So does closing the
+  page while a thread is pinned.
+- A thread that is archived or deleted shows **Conversation unavailable**, with
+  **Attach elsewhere** or **Start fresh** (a new dedicated thread). Nothing is
+  redirected.
+
+Following whichever thread is selected in T3 is not available. T3 has no such
+setting to read; `tests/selection_probe.py` records the two signals that come
+close (`server/selection.py`) while you click around, to judge whether they are
+reliable enough:
+
+```bash
+server/.venv/bin/python tests/selection_probe.py   # Ctrl-C to stop
+```
+
+It is read-only and writes `logs/selection-probe.log`, which holds thread titles.
+
 ### Chat and Developer mode
 
-Every connection starts in **Chat**: the voice thread has no tools. The header
-shows what the server has confirmed: **Tools off**, **Tools on**, or
-**Tools unconfirmed** after a failed switch (nothing is assumed then; pick Chat
-again).
+These apply to the dedicated thread only, under **Settings → Mode**. Every
+connection starts in **Chat**: the thread has no tools. The line under the title
+shows what the server has confirmed.
 
-**Developer** gives the thread its normal tools. It is off unless the server was
+**Developer** gives the dedicated thread its normal tools. It is off unless the server was
 started with `T3_ALLOW_TOOLS=1`, and then still asks for confirmation each time:
 
 ```bash
@@ -126,10 +163,12 @@ Limitations:
   T3 compacts a long history, the model may drift from that style.
 - Questions or approval requests can't be answered by voice; answer them in T3.
 
-`./tests/run.sh` and `./tests/run.sh ui` work against a T3 mode instance too, and
-add test messages to the voice thread.
+`./tests/run.sh` works against a T3 mode instance too, and adds test messages to
+the voice thread. `./tests/run.sh ui` tests local mode's screen.
 
 ## Web client
+
+This describes local mode; [T3 mode](#which-conversation) has its own screen.
 
 The page connects as soon as it loads. The transcript fills the page; below it
 are three dots that move with the bot's voice, one line saying what is happening
@@ -145,8 +184,8 @@ only while you are at the bottom.
 | **Events** | A drawer with connection and device details and a log to filter, pause or clear. It keeps the last 500 entries, in the page only, with tokens redacted and no transcript text |
 | **Settings** | One of the English Kokoro voices, with a preview; stored in the browser. The mic is muted while a preview plays |
 
-In T3 mode the header also shows the thread's title and the
-[Chat / Developer](#chat-and-developer-mode) switch.
+In T3 mode the Events log and device details are under
+**Settings → Diagnostics**.
 
 If the microphone is blocked or missing, the page still connects and says how to
 fix it. If the browser holds back audio, clicking anywhere starts it.

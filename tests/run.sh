@@ -2,10 +2,10 @@
 # Tests against the running bot (needs Google Chrome).
 #   tests/run.sh      end-to-end voice test
 #   tests/run.sh ui   web client controls, voice setting and permission fallbacks
-#   tests/run.sh t3   T3 mode: tool modes, waveform, scrolling and Events panel
+#   tests/run.sh t3   T3 mode: waveform screen, modes, pinning (restarts the bot)
 set -euo pipefail
 source "$(dirname "$0")/../env.sh"
-export HF_HUB_OFFLINE=1
+export HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1
 cd "$ROOT"
 if [[ ${1:-} == ui ]]; then
   mkdir -p logs/e2e
@@ -17,7 +17,7 @@ if [[ ${1:-} == t3 ]]; then
   mkdir -p logs/e2e
   [[ -f logs/t3-mic.wav ]] || server/.venv/bin/python tests/make_audio.py logs/t3-mic.wav t3
   state="${T3_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/pipecat-voice-assistant}"
-  exec timeout 400 uvx --with playwright==1.66.1 python tests/t3_ui.py \
+  exec timeout 700 uvx --with playwright==1.66.1 --with httpx --with websockets --with loguru python tests/t3_ui.py \
     logs/t3-mic.wav logs/bot.log "http://localhost:$PORT/client/" "$state/t3-thread.json"
 fi
 [[ -f logs/mic.wav ]] || server/.venv/bin/python tests/make_audio.py logs/mic.wav

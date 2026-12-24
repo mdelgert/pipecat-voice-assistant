@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### Changed since the first T3 mode screen
+
+- T3 mode's screen is now a waveform, the conversation's title, **Mute**,
+  **Reconnect** and **Settings**: no transcript or text box. Events moved to
+  Settings → Diagnostics. Local mode's screen is unchanged.
+- A thread can be pinned, with confirmation. It keeps its own permissions; the
+  bot's tool rules and modes stay with its dedicated thread.
+- An archived or deleted conversation is reported, never replaced silently.
+- Code blocks split across a streamed reply are no longer read aloud.
+- `tests/selection_probe.py`, for judging whether following T3 is feasible.
+
 ### Added
 
 - Optional [T3 mode](README.md#t3-mode) (`VOICE_MODE=t3`): talk to a dedicated

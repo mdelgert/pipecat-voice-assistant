@@ -1,4 +1,4 @@
-"""Talk to one dedicated thread on the T3 Code server running on this computer.
+"""Talk to a thread on the T3 Code server running on this computer.
 
 Uses T3's native WebSocket RPC (orchestration protocol 2), the only local route
 found that streams a reply while it is being written; `/mcp` and `t3 thread`
@@ -34,11 +34,14 @@ import httpx
 import websockets
 from loguru import logger
 
+from selection import label, live, opened_at
+
 STATE_DIR = Path(
     os.getenv("T3_STATE_DIR")
     or Path(os.getenv("XDG_STATE_HOME") or Path.home() / ".local/state") / "pipecat-voice-assistant"
 )
-THREAD_FILE = STATE_DIR / "t3-thread.json"
+THREAD_FILE = STATE_DIR / "t3-thread.json"  # the dedicated voice thread
+ATTACH_FILE = STATE_DIR / "t3-attachment.json"  # present while another thread is pinned
 # One per checkout, like logs/bot.pid, so instances don't revoke each other's.
 SESSIONS_FILE = Path(__file__).resolve().parent.parent / "logs" / "t3-sessions"
 # Holds the thread's folder while its rules may be lifted, so stop.sh can restore them.
@@ -115,8 +118,19 @@ def _splice(text: str, offset: int, chunk: str) -> str:
     return head + chunk
 
 
+class T3Unsent(T3Error):
+    """Nothing was sent; the message is fit to be spoken."""
+
+
 class T3Client:
-    """One connection, one dedicated thread, one reply at a time."""
+    """One connection, one attached thread, one reply at a time.
+
+    The dedicated voice thread is the only one whose tool rules, session and
+    mode are ever touched. A pinned thread is only sent messages: it runs with
+    its own permissions.
+    """
+
+    scopes = ("orchestration:read", "orchestration:operate")
 
     def __init__(self):
         self.url = os.getenv("T3_URL", "http://127.0.0.1:3773").rstrip("/")
@@ -129,7 +143,11 @@ class T3Client:
         self.listeners: set = set()  # called with (event name, data)
         self._version = 0  # bumped whenever T3 tells us something
         self._reported: dict[str, str] = {}
-        self.thread_id: str | None = None
+        self.thread_id: str | None = None  # the attached thread, once known
+        self.pinned = self._saved(ATTACH_FILE)  # None: the dedicated thread
+        self.consented = False  # to sending speech to other threads, this run
+        self.available = True
+        self.generation = 0  # bumped when a reply must be left running
         self.title = ""  # "project / conversation", for the page's header
         self._token: str | None = None
         self._token_expires = 0.0
@@ -164,10 +182,7 @@ class T3Client:
     def _issue_token(self) -> None:
         out = self._cli(
             "issue",
-            "--scope",
-            "orchestration:read",
-            "--scope",
-            "orchestration:operate",
+            *(arg for scope in self.scopes for arg in ("--scope", scope)),
             "--ttl",
             "12h",
             "--label",
@@ -192,7 +207,19 @@ class T3Client:
     def _set_mode(self, mode: str) -> None:
         self.mode = mode
         logger.info(f"T3 tool mode: {mode}")
-        self.emit("mode", mode=mode, developerAllowed=self.developer_allowed, title=self.title)
+        self.announce()
+
+    def announce(self) -> None:
+        """Tell listeners which thread is attached and what it may do."""
+        self.emit(
+            "mode",
+            mode=self.mode,
+            developerAllowed=self.developer_allowed,
+            title=self.title,
+            pinned=self.pinned,
+            available=self.available,
+            confirmed=self.consented or not self.pinned,
+        )
 
     def clean_up(self) -> None:
         """After an earlier run that was stopped without stop.sh."""
@@ -387,25 +414,41 @@ class T3Client:
         except TimeoutError:
             pass
 
-    # ---------- the dedicated thread ----------
+    # ---------- the attached thread ----------
+
+    async def _shell(self) -> dict:
+        value = await self._call("orchestration.subscribeShell", {}, first_value=True)
+        return value.get("snapshot", value)
+
+    @staticmethod
+    def _find(shell: dict, thread_id: str | None) -> dict | None:
+        return next((t for t in live(shell["threads"]) if t["id"] == thread_id), None)
 
     async def connect(self) -> None:
-        """Connect and subscribe to the voice thread, creating it the first time."""
+        """Connect and subscribe to the attached thread.
+
+        The dedicated thread is created only when none has ever been saved. One
+        that is archived, deleted or missing leaves `available` False.
+        """
         async with self._connecting:
             if self.connected and self._synced.is_set():
                 return
             try:
                 await self._open()
-                shell = await self._call("orchestration.subscribeShell", {}, first_value=True)
-                snapshot = shell.get("snapshot", shell)
-                saved = self._saved_thread()
-                thread = next((t for t in snapshot["threads"] if t["id"] == saved), None)
-                if thread and not thread.get("archivedAt") and not thread.get("deletedAt"):
-                    self.thread_id = saved
-                    self._name(snapshot["projects"], thread["projectId"], thread["title"])
+                shell = await self._shell()
+                target = self.pinned or self._saved(THREAD_FILE)
+                thread = self._find(shell, target)
+                if thread:
+                    self.thread_id = target
+                    self.title = label(thread, shell["projects"])
                     await self._subscribe()
+                    self.available = True
+                elif target:
+                    self.thread_id, self.title, self.available = target, "", False
                 else:
-                    await self._create_thread(snapshot["projects"])
+                    await self._create_thread(shell["projects"])
+                    self.available = True
+                self.announce()
             except (ConnectionError, TimeoutError, httpx.HTTPError) as error:
                 await self._drop()
                 raise T3Error(f"T3 is unreachable: {type(error).__name__}") from None
@@ -418,20 +461,126 @@ class T3Client:
         if self._ws:
             await self._ws.close()
 
-    def _saved_thread(self) -> str | None:
+    @staticmethod
+    def _saved(path: Path) -> str | None:
         try:
-            return json.loads(THREAD_FILE.read_text())["threadId"]
+            return json.loads(path.read_text())["threadId"]
         except (OSError, ValueError, KeyError):
             return None
 
     def _folder(self) -> Path:
+        """The dedicated thread's folder: the only one rules are written to."""
         try:
-            saved = json.loads(THREAD_FILE.read_text())
-            if saved["threadId"] == self.thread_id:
-                return Path(saved["folder"])
+            return Path(json.loads(THREAD_FILE.read_text())["folder"])
         except (OSError, ValueError, KeyError):
-            pass
-        raise T3Error("the voice thread's folder is unknown")
+            raise T3Error("the voice thread's folder is unknown") from None
+
+    async def check(self) -> None:
+        """Notice that the attached thread was archived, deleted or renamed."""
+        if not self.connected or not self.thread_id:
+            return
+        try:
+            shell = await self._shell()
+        except (ConnectionError, TimeoutError, T3Error):
+            return
+        thread = self._find(shell, self.thread_id)
+        found = (bool(thread), label(thread, shell["projects"]) if thread else "")
+        if found != (self.available, self.title):
+            self.available, self.title = found
+            if not thread:
+                self._synced.clear()  # subscribe again if it comes back
+            self.announce()
+
+    async def threads(self) -> list[dict]:
+        """Threads that can be pinned, last opened first."""
+        await self.connect()
+        shell = await self._shell()
+        dedicated = self._saved(THREAD_FILE)
+        found = [
+            t
+            for t in live(shell["threads"])
+            if t["id"] != dedicated
+            and (t.get("lineage") or {}).get("relationshipToParent") != "subagent"
+        ]
+        found.sort(key=lambda t: str(opened_at(t) or ""), reverse=True)
+        return [{"id": t["id"], "label": label(t, shell["projects"])} for t in found[:50]]
+
+    @property
+    def target(self) -> tuple:
+        """What speech heard now is meant for."""
+        return (self.pinned, self.generation)
+
+    def release(self) -> None:
+        """Stop following the reply in progress but leave its T3 turn running."""
+        self.generation += 1
+
+    async def _leave(self) -> None:
+        """Unsubscribe, and take back Developer mode without stopping anything.
+
+        Added rules bind a live session at once.
+        """
+        while self._cancelling:
+            await asyncio.wait(self._cancelling)
+        if self.mode != "chat" and THREAD_FILE.exists():
+            deny_all(self._folder())
+            self.mode = "unknown"
+        if self.connected and self._subscription:
+            await self._ws.send(
+                json.dumps({"_tag": "Interrupt", "requestId": self._subscription})
+            )
+        self._subscription = None
+        self._synced.clear()
+        self._messages, self._runs, self._pending_requests = {}, {}, set()
+        self.thread_id, self.title, self.available = None, "", True
+
+    async def attach(self, thread_id: str | None, confirmed: bool = False) -> None:
+        """Pin another thread, or with None return to the dedicated one."""
+        if thread_id == self._saved(THREAD_FILE):
+            thread_id = None
+        if thread_id and not (confirmed or self.consented):
+            raise T3Error("confirm before attaching to a thread with its own permissions")
+        self.release()
+        async with self._turn:
+            if thread_id:
+                await self.connect()
+                if thread_id not in {t["id"] for t in await self.threads()}:
+                    raise T3Error("that conversation is unavailable")
+                self.consented = True
+            await self._leave()
+            self.pinned = thread_id
+            if thread_id:
+                STATE_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
+                ATTACH_FILE.write_text(json.dumps({"threadId": thread_id}))
+            else:
+                ATTACH_FILE.unlink(missing_ok=True)
+            await self.connect()
+            if not thread_id and self.available and self.mode != "chat":
+                await self._switch("chat")
+
+    async def start_fresh(self) -> None:
+        """A new dedicated thread, in Chat mode. The old one is left as it is."""
+        self.release()
+        async with self._turn:
+            await self._leave()
+            self.pinned = None
+            ATTACH_FILE.unlink(missing_ok=True)
+            THREAD_FILE.unlink(missing_ok=True)
+            DEVELOPER_FILE.unlink(missing_ok=True)
+            await self.connect()
+            await self._switch("chat")
+
+    async def reset(self) -> None:
+        """What a new or closed connection does: the dedicated thread is in Chat."""
+        if not self.pinned:
+            await self.set_mode("chat")
+            return
+        async with self._turn:
+            if self.mode != "chat" and THREAD_FILE.exists():
+                deny_all(self._folder())  # nothing is stopped; applies at once
+                self.mode = "unknown"
+            await self.connect()
+        await self.check()
+        self.announce()
 
     # ---------- tool modes ----------
 
@@ -439,6 +588,8 @@ class T3Client:
         """Switch between "chat" and "developer"; raise unless it is confirmed."""
         if mode not in ("chat", "developer"):
             raise T3Error("unknown mode")
+        if self.pinned:
+            raise T3Error("Chat and Developer apply to the dedicated thread only")
         if mode == "developer" and not self.developer_allowed:
             raise T3Error("developer mode is disabled on the server (T3_ALLOW_TOOLS)")
         async with self._turn:
@@ -455,6 +606,8 @@ class T3Client:
             while self._cancelling:
                 await asyncio.wait(self._cancelling)
             await self.connect()
+            if self.pinned or not self.available:
+                raise T3Error("the voice thread is unavailable")
             folder = self._folder()
             await self._stop_runs()
             settings = folder / ".claude" / "settings.json"
@@ -527,10 +680,6 @@ class T3Client:
             await asyncio.sleep(0.5)
         raise T3Error("T3 did not detach the thread's session")
 
-    def _name(self, projects: list[dict], project_id: str, thread_title: str) -> None:
-        project = next((p.get("title") for p in projects if p["id"] == project_id), None)
-        self.title = " / ".join(part for part in (project, thread_title) if part)
-
     async def _create_thread(self, projects: list[dict]) -> None:
         # A "No project" thread gets its own new, empty folder.
         scratch = next(
@@ -557,7 +706,7 @@ class T3Client:
         if not folder:
             raise T3Error("T3 did not give the voice thread its own folder")
         deny_all(Path(folder))
-        self._name(projects, scratch["id"], "Voice assistant")
+        self.title = label({"projectId": scratch["id"], "title": "Voice assistant"}, projects)
         await self._subscribe()
         async for _ in self._turn_text(PRIMER):
             pass
@@ -567,16 +716,25 @@ class T3Client:
 
     # ---------- turns ----------
 
-    async def reply(self, text: str):
+    async def reply(self, text: str, target: tuple | None = None):
         """Send what the user said; yield the reply's text as T3 releases it.
 
-        Closing or cancelling the generator early interrupts the T3 turn.
+        `target` is what `self.target` was when the user started speaking.
+        Closing or cancelling the generator early interrupts the T3 turn, unless
+        release() was called.
         """
         async with self._turn:
             while self._cancelling:
                 await asyncio.wait(self._cancelling)
+            if target and target != self.target:
+                raise T3Unsent("The conversation changed, so I didn't send that.")
             await self.connect()
-            if self.mode == "unknown":
+            await self.check()
+            if not self.available:
+                raise T3Unsent("That conversation is unavailable, so I didn't send that.")
+            if self.pinned and not self.consented:
+                raise T3Unsent("Confirm the attached conversation first. I didn't send that.")
+            if not self.pinned and self.mode != "chat" and self.mode != "developer":
                 await self._switch("chat")  # never send a turn with unconfirmed tools
             async for chunk in self._turn_text(text):
                 yield chunk
@@ -631,6 +789,7 @@ class T3Client:
         # A task, so that an interruption can't abandon a half-made send.
         sending = asyncio.create_task(self._send(command))
         finished = False
+        generation = self.generation
         yielded: dict[str, int] = {}
         warned = False
         idle_since, version = time.monotonic(), self._version
@@ -639,6 +798,8 @@ class T3Client:
         try:
             await asyncio.shield(sending)
             while True:
+                if generation != self.generation:
+                    return  # the user moved on; the turn carries on in T3
                 run = self._run_for(message_id)
                 if run:
                     for message in list(self._messages.values()):
@@ -666,10 +827,11 @@ class T3Client:
                 if version != self._version:
                     idle_since, version = time.monotonic(), self._version
                 if time.monotonic() - idle_since > 120:
+                    finished = bool(self.pinned)  # not ours to stop for being slow
                     raise T3Error("T3 sent nothing for two minutes")
                 await self._wait_change(1)
         finally:
-            if not finished:
+            if not finished and generation == self.generation:
                 task = asyncio.create_task(self._cancel(message_id, sending))
                 self._cancelling.add(task)
                 task.add_done_callback(self._cancelling.discard)
