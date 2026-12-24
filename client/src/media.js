@@ -5,8 +5,9 @@ const ERRORS = { NotAllowedError: "permissions", NotFoundError: "not-found", Not
 
 /**
  * Microphone-only media manager for SmallWebRTCTransport: plain getUserMedia.
- * A blocked or missing mic never fails the connection; it is reported through
- * onMicError and can be retried with client.enableMic(true).
+ * The mic is opened only by client.enableMic(true), which the page calls from a
+ * click and nowhere else: connecting never opens it. A blocked, missing or lost
+ * mic is reported through onMic.
  */
 export class MicManager {
   supportsScreenShare = false;
@@ -19,7 +20,7 @@ export class MicManager {
 
   #track = null;
   #pending = null;
-  #enabled = true;
+  #enabled = false;
   #generation = 0;
   #callbacks = {};
   #onTrack = () => {};
@@ -47,14 +48,15 @@ export class MicManager {
   }
 
   initialize() {
-    return this.#enabled ? this.#acquire() : Promise.resolve();
+    return Promise.resolve();
   }
 
   connect() {
-    return this.initialize();
+    return Promise.resolve();
   }
 
   async disconnect() {
+    this.#enabled = false;
     this.#generation++; // discard a permission prompt that is answered later
     this.#pending = null;
     this.#track?.stop();
@@ -96,11 +98,13 @@ export class MicManager {
     }
     const [track] = stream.getAudioTracks();
     if (generation !== this.#generation || !this.#enabled) return track.stop();
-    // Unplugged or revoked: drop it and try the next default device.
+    // Unplugged or revoked: stop there. Another device is never opened unasked.
     track.addEventListener("ended", () => {
       if (this.#track !== track) return;
+      this.#enabled = false;
       this.#track = null;
-      this.#acquire();
+      this.#onTrackStopped(track, "audio");
+      this.onMic("lost");
     });
     this.#track = track;
     this.selectedMic = { deviceId: track.getSettings().deviceId, label: track.label };

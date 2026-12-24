@@ -91,10 +91,11 @@ def state(page):
 
 def quiet(page, timeout=90000):
     """The reply has finished playing."""
-    wait(page, "() => document.body.dataset.state !== 'listening'", 15000)
-    ok = wait(page, "() => document.body.dataset.state === 'listening'", timeout)
+    idle = "['listening', 'muted'].includes(document.body.dataset.state)"
+    wait(page, f"() => !({idle})", 15000)
+    ok = wait(page, f"() => {idle}", timeout)
     page.wait_for_timeout(3000)
-    return ok and wait(page, "() => document.body.dataset.state === 'listening'", timeout)
+    return ok and wait(page, f"() => {idle}", timeout)
 
 
 def type_text(page, text):
@@ -187,16 +188,15 @@ with sync_playwright() as p:
     check("main screen shows its parts", shown(page, *parts) == list(parts), str(shown(page, *parts)))
     gone = shown(page, "transcript", "text", "send", "stop", "events", "events-open", "modes")
     check("no transcript, text box or drawer", not gone, str(gone))
-    check("labels", page.inner_text("#end") == "Reconnect"
+    check("labels", page.inner_text("#end") == "Disconnect" and page.inner_text("#mute") == "Start talking"
           and page.inner_text("#target") == "Dedicated · Chat (no tools)")
 
-    # Mute before the first spoken request is due, and stay muted past it.
-    page.click("#mute")
+    # Nothing is captured until Start talking, past where the first request would be.
     page.wait_for_timeout(1000)
     first = mic(page)
     page.wait_for_timeout(16000)
     later = mic(page)
-    check("mute releases the microphone", first["live"] == 0 and not first["sending"], str(first))
+    check("the mic is off on load", first["live"] == 0 and not first["sending"], str(first))
     check("no audio sent while muted", later["packets"] == first["packets"], f"{first} {later}")
     blobs, tallest, _ = page.evaluate(WAVE)
     check("waveform is three dots when idle", blobs == 3 and tallest <= 32, f"({blobs}, {tallest}px)")
@@ -234,7 +234,8 @@ with sync_playwright() as p:
         check("developer: tool ran", bool(probes()))
         remove_probes()
         page.click("#end")
-        check("Reconnect returns to Chat", confirmed(page, "chat") and rules())
+        page.click("#end")
+        check("Disconnect and Connect return to Chat", confirmed(page, "chat") and rules())
     else:
         page.evaluate(SEND, {"mode": "developer", "confirmed": True})
         page.wait_for_timeout(5000)
@@ -272,9 +273,12 @@ with sync_playwright() as p:
         check("speech goes to the pinned thread", other.said() == ["Reply with just the word hello."],
               str(other.said()))
         page.click("#end")
-        check("Reconnect keeps the attachment", attached(page, "pinned")
-              and page.is_hidden("#unconfirmed"))
-        page.click("#mute")
+        page.click("#end")
+        check("reconnecting keeps the attachment but asks again", attached(page, "pinned")
+              and wait(page, "() => !document.querySelector('#unconfirmed').hidden"))
+        page.click("#confirm-target")
+        page.click("#target-confirm button[value=ok]")
+        wait(page, "() => document.querySelector('#unconfirmed').hidden")
 
         type_text(page, "Tell me a story of about sixty sentences about a lighthouse.")
         wait(page, "() => document.body.dataset.state === 'bot'", 30000)
@@ -318,7 +322,6 @@ with sync_playwright() as p:
         page.goto(url)
         check("after a restart: still attached, not yet confirmed", attached(page, "pinned", 60000)
               and page.is_visible("#unconfirmed"))
-        page.click("#mute")
         page.wait_for_timeout(4000)
         sent = len(other.said())
         type_text(page, "This must not arrive.")

@@ -70,7 +70,7 @@ def open_page(context):
     page.add_init_script(HOOK)
     page.goto(url)
     wait(page, "() => document.body.dataset.target", 60000)
-    page.click("#mute")  # no speech: everything here is typed
+    # The mic is off, as on every load: everything here is typed.
     return page
 
 

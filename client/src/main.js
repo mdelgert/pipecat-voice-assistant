@@ -10,6 +10,7 @@ const MIC_HELP = {
   permissions: "Microphone is blocked. Allow it from the icon in the address bar, then try again.",
   "not-found": "No microphone found. Plug one in, then try again.",
   "in-use": "The microphone is busy in another application.",
+  lost: "The microphone was disconnected.",
   unknown: "The microphone could not be started.",
 };
 const LABELS = {
@@ -19,13 +20,11 @@ const LABELS = {
   user: "Hearing you",
   thinking: "Thinking…",
   bot: "Speaking",
-  muted: "Muted",
-  nomic: "No microphone",
+  muted: "Microphone off",
   ended: "Disconnected",
 };
 const CONNECTION = {
   connecting: "Connecting…",
-  permission: "Waiting for the microphone",
   ready: "Connected",
   ended: "Disconnected",
 };
@@ -36,12 +35,15 @@ let threads = []; // what the server says can be pinned
 let client = null;
 let phase = "ended"; // ended | connecting | ready
 let activity = "listening"; // listening | user | thinking | bot
-let muted = false;
+let muted = true; // only the Start talking button changes this to false
+let live = false; // the browser has handed over a microphone
+let offReason = null; // why it was turned off other than by Mute
+let lastHeard = 0;
+let idleSeconds = 180;
 let micError = null;
 let audioBlocked = false;
 let voice = null;
 let preview = null;
-let permission = null; // kept referenced so its onchange stays alive
 // Only what the server has confirmed; null until it says this is T3 mode.
 let tools = null; // { mode: "chat" | "developer" | "unknown", developerAllowed }
 let switching = false;
@@ -88,36 +90,45 @@ const store = {
   },
 };
 
+function offText() {
+  if (offReason === "idle") {
+    const quiet = idleSeconds >= 120 ? `${Math.round(idleSeconds / 60)} minutes` : `${idleSeconds} seconds`;
+    return `Microphone off after ${quiet} of quiet`;
+  }
+  if (offReason === "locked") return "Microphone off because the screen locked";
+  return "Microphone off";
+}
+
 function render() {
   let state = activity;
   if (phase !== "ready") state = phase;
-  else if (state === "listening" && micError) state = "nomic";
   else if (state === "listening" && muted) state = "muted";
+  else if (state === "listening" && !live) state = "permission";
   document.body.dataset.state = state;
-  $("status").textContent = LABELS[state];
+  document.body.dataset.mic = muted ? "off" : "on";
+  $("status").textContent = state === "muted" ? offText() : LABELS[state];
   const ready = phase === "ready";
-  $("mute").disabled = !ready || !!micError;
-  $("mute").querySelector(".label").textContent = muted ? "Unmute" : "Mute";
-  $("mute").title = muted ? "Unmute microphone" : "Mute microphone";
+  $("mute").disabled = !ready;
+  $("mute").querySelector(".label").textContent = muted ? "Start talking" : "Mute";
+  $("mute").title = muted ? "Turn the microphone on" : "Mute microphone";
   $("mute").setAttribute("aria-label", $("mute").title);
   $("mute").setAttribute("aria-pressed", String(muted));
   $("text").disabled = $("send").disabled = !ready;
   $("stop").disabled = !ready || (activity !== "bot" && activity !== "thinking");
-  const end = t3 ? "Reconnect" : phase === "ended" ? "Connect" : "End call";
+  const end = phase === "ended" ? "Connect" : "Disconnect";
   $("end").querySelector(".label").textContent = end;
   $("end").title = end;
   $("end").dataset.call = phase === "ended" ? "off" : "on";
   $("connection").textContent = CONNECTION[phase];
   $("connection").dataset.phase = phase;
-  if (muted && ready && activity === "listening") $("status").textContent = "Muted — microphone off";
-
   const help = micError ? MIC_HELP[micError] : audioBlocked ? "Your browser paused audio." : "";
   $("notice").hidden = !help;
   $("notice-text").textContent = help;
-  $("notice-action").textContent = micError ? "Try again" : "Enable sound";
+  $("notice-action").textContent = "Enable sound";
+  $("notice-action").hidden = !!micError; // Start talking is the way to try again
   renderTools();
   diagnose("Connection", CONNECTION[phase]);
-  diagnose("Microphone", micError ?? (muted ? "off (muted)" : ready ? "on" : "—"));
+  diagnose("Microphone", micError ?? (muted ? "off" : live ? "on" : "starting"));
   wave.redraw();
 }
 
@@ -225,7 +236,9 @@ function requestMode(mode) {
 }
 
 function serverMessage(message) {
-  if (message?.type === "t3-mode") {
+  if (message?.type === "mic-off") {
+    micOff(message.reason);
+  } else if (message?.type === "t3-mode") {
     tools = {
       mode: message.mode,
       developerAllowed: message.developerAllowed === true,
@@ -345,7 +358,9 @@ async function connect() {
   fail("");
   phase = "connecting";
   activity = "listening";
-  muted = false;
+  muted = true;
+  live = false;
+  offReason = null;
   micError = null;
   botLine = null;
   unspoken = [];
@@ -360,19 +375,23 @@ async function connect() {
   const manager = new MicManager({
     onMic: on((error) => {
       micError = error;
+      live = !error;
       log.add("microphone", { state: error ?? "ok" });
-      render();
+      if (error) micOff(null);
+      else render();
     }),
   });
 
   mine = new PipecatClient({
     transport: new SmallWebRTCTransport({ mediaManager: manager }),
-    enableMic: true,
+    enableMic: false,
     enableCam: false,
     callbacks: {
       onTransportStateChanged: on((state) => {
         diagnose("Transport", state);
         log.add("transport", { state });
+        // A dropped connection never comes back with the microphone on.
+        if (!muted && state !== "ready" && state !== "connected") micOff(null);
       }),
       onMicUpdated: on((device) => diagnose("Microphone device", device.label || "default")),
       onServerMessage: on(serverMessage),
@@ -388,11 +407,15 @@ async function connect() {
         diagnose("Session started", new Date().toLocaleTimeString());
         diagnose("Speaker", "browser default");
         phase = "ready";
+        micOff(null); // every connection starts with the microphone off
         // The preference may have changed while connecting.
         if (voice) mine.sendClientMessage("set-voice", { voice });
         render();
       }),
       onDisconnected: on(() => {
+        muted = true;
+        live = false;
+        manager.disconnect();
         client = null;
         phase = "ended";
         audio.srcObject = null;
@@ -429,16 +452,19 @@ async function connect() {
       }),
       onBotStartedSpeaking: on(() => {
         log.add("bot started speaking");
+        lastHeard = Date.now();
         activity = "bot";
         render();
       }),
       onBotStoppedSpeaking: on(() => {
         log.add("bot stopped speaking");
+        lastHeard = Date.now();
         if (activity === "bot") activity = "listening";
         render();
       }),
       onUserTranscript: on((data) => {
         if (!data.final) return;
+        if (data.text.trim()) lastHeard = Date.now();
         log.add("transcription", { characters: data.text.trim().length });
         botLine = null;
         addLine("user", data.text.trim());
@@ -454,21 +480,6 @@ async function connect() {
   });
   client = mine;
 
-  permission = await navigator.permissions?.query({ name: "microphone" }).catch(() => null);
-  if (client !== mine) return;
-  if (permission?.state === "prompt") {
-    phase = "permission";
-    render();
-  }
-  if (permission) {
-    permission.onchange = on(() => {
-      if (phase === "permission") phase = "connecting";
-      // Allowed later from the browser's site settings: start the mic.
-      if (permission.state === "granted" && micError) retryMic();
-      render();
-    });
-  }
-
   try {
     await mine.startBotAndConnect({
       endpoint: `${location.origin}/start`,
@@ -483,6 +494,7 @@ async function connect() {
 
 async function end() {
   const ending = client;
+  micOff(null); // release the device before anything else can fail
   client = null;
   phase = "ended";
   audio.srcObject = null;
@@ -496,24 +508,43 @@ async function end() {
   await ending?.disconnect().catch(() => {});
 }
 
-function retryMic() {
-  setMuted(false);
-}
-
-function setMuted(value) {
-  muted = value;
-  // Releases the mic, or takes it again; the call and its history stay.
-  client?.enableMic(!value);
-  if (phase === "ready") client?.sendClientMessage("mic", { muted: value });
-  log.add(value ? "muted" : "unmuted");
-  if (value && activity === "user") activity = "listening";
+// Called from the Start talking click and from nowhere else.
+function startTalking() {
+  if (phase !== "ready") return;
+  muted = false;
+  live = false;
+  offReason = null;
+  micError = null;
+  lastHeard = Date.now();
+  client.sendClientMessage("mic", { muted: false });
+  client.enableMic(true);
+  log.add("unmuted");
   render();
 }
+
+// Releases the microphone; the call and its history stay.
+function micOff(reason) {
+  const was = !muted;
+  muted = true;
+  live = false;
+  if (reason) offReason = reason;
+  client?.enableMic(false);
+  if (phase === "ready") client?.sendClientMessage("mic", { muted: true });
+  if (was) log.add("muted", { reason: reason ?? undefined });
+  if (activity === "user") activity = "listening";
+  render();
+}
+
+// The server enforces this too; this holds if it stops answering.
+setInterval(() => {
+  if (!muted && activity !== "bot" && Date.now() - lastHeard >= idleSeconds * 1000) micOff("idle");
+}, 1000);
 
 function stopSpeaking() {
   if (phase !== "ready") return;
   cutOff();
   botLine = null;
+  lastHeard = Date.now();
   log.add("stop speaking");
   client.sendClientMessage("stop-speaking", {});
   activity = "listening";
@@ -524,6 +555,7 @@ function sendText(event) {
   event.preventDefault();
   const text = $("text").value.trim();
   if (!text || phase !== "ready") return;
+  lastHeard = Date.now();
   cutOff(); // a typed message interrupts, like speaking does
   botLine = null;
   addLine("user", text);
@@ -548,10 +580,6 @@ function useT3Screen() {
   document.body.dataset.kind = "t3";
   $("attachment-settings").hidden = $("diagnostics-settings").hidden = false;
   $("settings-under").hidden = false;
-  // Reconnect is not hanging up: swap the phone for a circling arrow.
-  for (const icon of $("end").querySelectorAll("svg")) {
-    icon.innerHTML = '<path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/>';
-  }
   $("wave-button").tabIndex = 0;
   $("wave-button").title = "Stop speaking";
   $("wave-button").setAttribute("aria-label", "Stop speaking");
@@ -566,7 +594,9 @@ function useT3Screen() {
 async function loadVoices() {
   const select = $("voice");
   try {
-    const { voices, default: fallback, mode } = await (await fetch("/api/voices")).json();
+    const info = await (await fetch("/api/voices")).json();
+    const { voices, default: fallback, mode } = info;
+    idleSeconds = info.idleSeconds ?? idleSeconds;
     if (mode === "t3") useT3Screen();
     select.replaceChildren(...voices.map((id) => new Option(voiceName(id), id)));
     const saved = store.get();
@@ -579,24 +609,18 @@ async function loadVoices() {
 
 function stopPreview() {
   if (!preview) return;
-  const { player, restore } = preview;
+  const { player } = preview;
   preview = null;
   player.pause();
-  restore();
   $("preview").textContent = "Preview";
 }
 
 function playPreview() {
   if (preview) return stopPreview();
-  // Mute the mic meanwhile so the assistant doesn't answer the preview.
-  const session = client;
-  const wasMuted = muted;
-  if (session && phase === "ready") setMuted(true);
+  // So the assistant doesn't answer the preview. It stays off afterwards.
+  if (!muted) micOff(null);
   const player = new Audio(`/api/voices/${encodeURIComponent($("voice").value)}/preview`);
-  preview = {
-    player,
-    restore: () => session && session === client && !wasMuted && setMuted(false),
-  };
+  preview = { player };
   $("preview").textContent = "Stop";
   player.onended = player.onerror = () => preview?.player === player && stopPreview();
   player.play().catch(() => preview?.player === player && stopPreview());
@@ -642,16 +666,11 @@ $("attachment").onchange = () => {
   else confirmTarget(choice.value, choice.value === "follow" ? FOLLOWED : choice.selectedOptions[0].text);
 };
 $("settings").onclose = stopPreview;
-$("mute").onclick = () => setMuted(!muted);
-$("end").onclick = async () => {
-  if (t3) {
-    if (phase !== "ended") await end();
-    connect();
-  } else if (phase === "ended") connect();
-  else end();
-};
-$("notice-action").onclick = () => (micError ? retryMic() : play());
-addEventListener("pagehide", () => client?.disconnect());
+$("mute").onclick = () => (muted ? startTalking() : micOff(null));
+$("end").onclick = () => (phase === "ended" ? connect() : end());
+$("notice-action").onclick = play;
+addEventListener("pagehide", () => end());
+document.addEventListener("freeze", () => micOff(null));
 addEventListener("pageshow", (event) => event.persisted && connect());
 
 await loadVoices();

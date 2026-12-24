@@ -152,7 +152,8 @@ class T3Client:
         # Why "Follow T3" can't say which conversation is meant; None when it can.
         self.uncertain: str | None = "looking" if self.follow else None
         self._candidate: tuple = (None, 0.0)  # what was last seen, and since when
-        self.consented = False  # to sending speech to other threads, this run
+        self.consented = False  # to sending speech to other threads, this mic session
+        self._lockdowns = 0
         self.available = True
         self.generation = 0  # bumped when a reply must be left running
         self.title = ""  # "project / conversation", for the page's header
@@ -519,6 +520,19 @@ class T3Client:
         """What speech heard now is meant for."""
         return (self.pinned, self.generation, self.uncertain is None)
 
+    def revoke_consent(self) -> None:
+        """Ask again before speech goes to a thread with its own permissions."""
+        if self.consented:
+            self.consented = False
+            self.announce()
+
+    def lock_down(self) -> None:
+        """Deny the voice thread's tools at once, without stopping anything."""
+        self._lockdowns += 1
+        if self.mode == "developer" and THREAD_FILE.exists():
+            deny_all(self._folder())
+            self._set_mode("unknown")
+
     def release(self) -> None:
         """Stop following the reply in progress but leave its T3 turn running."""
         self.generation += 1
@@ -668,6 +682,7 @@ class T3Client:
 
     async def _switch(self, mode: str) -> None:
         started = time.monotonic()
+        lockdowns = self._lockdowns
         self._set_mode("unknown")
         folder = None
         try:
@@ -694,6 +709,8 @@ class T3Client:
             if mode == "chat":
                 deny_all(folder)  # again, now that no old session can write
                 DEVELOPER_FILE.unlink(missing_ok=True)
+            if mode == "developer" and lockdowns != self._lockdowns:
+                raise T3Error("the microphone went off during the switch")
         except BaseException as error:
             if folder:
                 deny_all(folder)  # fail closed

@@ -85,7 +85,9 @@ with sync_playwright() as p:
     context, page, errors = open_page(browser, permissions=["microphone"])
     mark = log.stat().st_size
     page.goto(url)
-    check("connects without a click", state(page, "listening", "bot", "user", "thinking"))
+    check("connects without a click, mic off", state(page, "muted", "bot") and mic_track(page) is None)
+    page.wait_for_selector("#mute:not([disabled])")
+    page.click("#mute")
     check("no video elements", page.locator("video").count() == 0)
     check("default voice at start", "Starting bot with voice af_heart" in log_since(mark))
 
@@ -93,7 +95,7 @@ with sync_playwright() as p:
     options = page.eval_on_selector_all("#voice option", "o => o.map(x => x.value)")
     check("voice list", "am_michael" in options and all(v[0] in "ab" for v in options), len(options))
 
-    state(page, "listening")
+    state(page, "listening", "muted")
     mark = log.stat().st_size
     page.select_option("#voice", "am_michael")
     check("server applied the voice", "Voice set to am_michael" in log_since(mark))
@@ -105,9 +107,9 @@ with sync_playwright() as p:
     check("mic muted during preview", mic_track(page) is None)
     page.wait_for_function("() => document.querySelector('#preview').textContent === 'Preview'",
                            timeout=15000)
-    page.wait_for_function("() => window.__pcs.at(-1).getSenders()[0].track?.readyState === 'live'", timeout=5000)
-    check("mic restored after preview", mic_track(page)["enabled"] is True)
+    check("mic stays off after preview", mic_track(page) is None)
     page.click("#settings .done")
+    page.click("#mute")
 
     # The fake mic asks a question after the switch: that reply must use it.
     asked = time.time()
@@ -115,7 +117,7 @@ with sync_playwright() as p:
         "() => document.querySelectorAll('#transcript .user').length > 0", timeout=40000
     )
     state(page, "bot")
-    state(page, "listening", timeout=30000)
+    state(page, "listening", "muted", timeout=30000)
     audio = page.evaluate(
         """async () => {
           const read = (b) => new Promise((r) => { const f = new FileReader();
@@ -164,17 +166,17 @@ with sync_playwright() as p:
 
     mark = log.stat().st_size
     page.click("#end")
-    check("end", state(page, "ended") and page.inner_text("#end") == "Connect")
+    check("disconnect", state(page, "ended") and page.inner_text("#end") == "Connect")
     check("mic released", mic_track(page) is None)
     time.sleep(3)
     check("server saw the disconnect", "Client disconnected" in log_since(mark))
     mark = log.stat().st_size
     page.click("#end")
-    check("reconnect", state(page, "listening", "bot"))
+    check("reconnect, mic off", state(page, "muted", "bot") and mic_track(page) is None)
     check("saved voice used on reconnect", "with voice am_michael" in log_since(mark))
     mark = log.stat().st_size
     page.reload()
-    check("reconnects after reload", state(page, "listening", "bot"))
+    check("reconnects after reload, mic off", state(page, "muted", "bot") and mic_track(page) is None)
     check("voice persisted", "with voice am_michael" in log_since(mark)
           and page.input_value("#voice") == "am_michael")
     check("no console errors", not errors, errors)
@@ -195,9 +197,11 @@ with sync_playwright() as p:
     )
     context, page, errors = open_page(browser)
     page.goto(url)
-    check("connects without a mic", state(page, "nomic", "bot"))
+    page.wait_for_selector("#mute:not([disabled])")
+    page.click("#mute")
+    page.wait_for_selector("#notice", state="visible")
     check("explains how to allow it", "blocked" in page.inner_text("#notice-text"))
-    state(page, "nomic")
+    state(page, "muted")
     time.sleep(2)
     paused = page.evaluate("document.querySelector('#bot-audio').paused")
     page.click("#status")
@@ -205,6 +209,9 @@ with sync_playwright() as p:
     check("audio playing after a click",
           page.evaluate("!document.querySelector('#bot-audio').paused"), f"(paused before: {paused})")
     context.grant_permissions(["microphone"])
+    time.sleep(2)
+    check("permission alone does not start the mic", mic_track(page) is None)
+    page.click("#mute")
     try:
         page.wait_for_function(
             "() => window.__pcs.at(-1)?.getSenders()[0]?.track?.enabled === true", timeout=20000
@@ -212,7 +219,7 @@ with sync_playwright() as p:
         started = True
     except Exception:
         started = False
-    check("mic starts once allowed", started)
+    check("mic starts on the next click", started)
     check("notice cleared", not page.is_visible("#notice"))
     check("no page errors", not errors, errors)
     browser.close()
@@ -224,7 +231,9 @@ with sync_playwright() as p:
         "navigator.mediaDevices.getUserMedia = () => new Promise(() => {});"
     )
     page.goto(url)
-    check("asks for the mic", state(page, "permission", "nomic", timeout=8000))
+    page.wait_for_selector("#mute:not([disabled])")
+    page.click("#mute")
+    check("asks for the mic", state(page, "permission", timeout=8000))
     page.click("#end")
     check("can end while waiting", state(page, "ended"))
     browser.close()

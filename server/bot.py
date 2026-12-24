@@ -11,7 +11,7 @@ import json
 import os
 import time
 import urllib.request
-from functools import lru_cache
+from functools import cache
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -28,10 +28,14 @@ from faster_whisper import WhisperModel
 from kokoro_onnx import Kokoro
 from loguru import logger
 from pipecat.frames.frames import (
+    BotSpeakingFrame,
+    BotStartedSpeakingFrame,
+    BotStoppedSpeakingFrame,
     Frame,
     InputAudioRawFrame,
     LLMRunFrame,
     MetricsFrame,
+    TranscriptionFrame,
     TTSSpeakFrame,
     TTSUpdateSettingsFrame,
     UninterruptibleFrame,
@@ -53,10 +57,11 @@ from pipecat.transcriptions.language import Language
 from pipecat.transports.base_transport import BaseTransport, TransportParams
 from pipecat.workers.runner import WorkerRunner
 
+from mic import MicSession, idle_seconds, screen_locked
 from t3_client import T3Client, T3Error
 from t3_voice import T3VoiceProcessor
 
-load_dotenv(override=True)
+load_dotenv()  # the environment and the saved config win over server/.env
 
 MODE = os.getenv("VOICE_MODE", "local")
 if MODE not in ("local", "t3"):
@@ -73,6 +78,9 @@ WHISPER_MODEL = os.getenv("WHISPER_MODEL", "large-v3-turbo")
 KOKORO_VOICE = os.getenv("KOKORO_VOICE", "af_heart")
 KOKORO_DIR = ROOT / "models" / "kokoro"
 CLIENT_DIR = ROOT / "client" / "dist"
+IDLE_SECONDS = idle_seconds(os.getenv("VOICE_IDLE_SECONDS"))
+# Only one page may use the microphone; a newer one ends the older session.
+ACTIVE: set[WorkerRunner] = set()
 PREVIEW_TEXT = "Hi, this is how I sound. What would you like to talk about?"
 METRICS_FILE = ROOT / "logs" / "metrics.jsonl"
 
@@ -108,11 +116,11 @@ class SharedWhisperSTTService(WhisperSTTService):
 
 
 class MicGate(FrameProcessor):
-    """Drop microphone audio while the user has muted."""
+    """Drop microphone audio unless the user has turned the microphone on."""
 
     def __init__(self):
         super().__init__()
-        self.muted = False
+        self.muted = True  # until the client's Start talking
         self._rate = 16000
 
     async def process_frame(self, frame: Frame, direction: FrameDirection):
@@ -186,6 +194,21 @@ class MetricsFile(BaseObserver):
                 record(processor=metric.processor, kind=kind, seconds=round(metric.value, 4))
 
 
+class Activity(BaseObserver):
+    """Keep the microphone's idle timer fresh while anyone is speaking."""
+
+    def __init__(self, mic: MicSession):
+        super().__init__(observe_every_push=False)
+        self._mic = mic
+
+    async def on_push_frame(self, data: FramePushed):
+        frame = data.frame
+        if isinstance(frame, (BotStartedSpeakingFrame, BotSpeakingFrame, BotStoppedSpeakingFrame)):
+            self._mic.touch()
+        elif isinstance(frame, TranscriptionFrame) and frame.text.strip():
+            self._mic.touch()
+
+
 def record(**fields) -> None:
     METRICS_FILE.parent.mkdir(exist_ok=True)
     with METRICS_FILE.open("a") as file:
@@ -221,6 +244,7 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
     user_aggregator, assistant_aggregator = LLMContextAggregatorPair(context)
 
     gate = MicGate()
+    mic = MicSession(IDLE_SECONDS)
     pipeline = Pipeline(
         [
             transport.input(),
@@ -251,9 +275,12 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
         params=PipelineParams(enable_metrics=True, enable_usage_metrics=True),
         # A muted call is not an abandoned one. Closing the page ends the session.
         idle_timeout_secs=None,
-        observers=[latency, MetricsFile()],
+        observers=[latency, MetricsFile(), Activity(mic)],
     )
     runner = WorkerRunner(handle_sigint=runner_args.handle_sigint)
+    for previous in list(ACTIVE):
+        await previous.cancel()
+    ACTIVE.add(runner)
     await runner.add_workers(worker)
 
     def t3_listener(name, data):
@@ -295,12 +322,52 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
             except (T3Error, ConnectionError, TimeoutError) as error:
                 logger.warning(f"T3 watch: {type(error).__name__}: {error}")
 
-    watcher = None
+    async def silence():
+        """Close the gate and forget anything half-heard."""
+        mic.stop()
+        stt.discard_pending()
+        await user_aggregator.reset()
+        await gate.mute()
+
+    def withdraw():
+        """Nobody is known to be there: ask again, and take the tools back."""
+        if T3:
+            T3.revoke_consent()
+            T3.lock_down()
+
+    async def mic_off(reason: str):
+        logger.info(f"Microphone off: {reason}")
+        await silence()
+        withdraw()
+        await worker.rtvi.send_server_message({"type": "mic-off", "reason": reason})
+
+    async def guard_microphone():
+        locked = False
+        looks = 0
+        while True:
+            await asyncio.sleep(0.5)
+            looks += 1
+            try:
+                if looks % 4 == 0:
+                    was, locked = locked, await asyncio.to_thread(screen_locked) is True
+                    if locked and not was:
+                        await mic_off("locked")
+                if mic.idle_expired():
+                    await mic_off("idle")
+                elif mic.left_off():
+                    withdraw()
+            except Exception as error:  # the guard must outlive any one failure
+                logger.error(f"Microphone guard: {type(error).__name__}: {error}")
+                await silence()
+
+    watcher = guard = None
 
     @worker.rtvi.event_handler("on_client_ready")
     async def on_client_ready(rtvi):
+        nonlocal guard, watcher
+        guard = guard or asyncio.create_task(guard_microphone())
         if T3:
-            nonlocal watcher
+            T3.revoke_consent()  # a confirmation never carries to a new page
             T3.listeners.add(t3_listener)
             watcher = watcher or asyncio.create_task(watch_attachment())
             # Greet at once, without spending a T3 turn; speak again only on failure.
@@ -353,11 +420,12 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
                 await t3_do(T3.attach(thread_id, message.data.get("confirmed") is True))
             return
         if message.type == "mic":
-            if message.data.get("muted") is True:
-                stt.discard_pending()
-                await user_aggregator.reset()
-                await gate.mute()
+            if message.data.get("muted") is not False:
+                await silence()
+            elif await asyncio.to_thread(screen_locked) is True:
+                await mic_off("locked")
             else:
+                mic.start()
                 gate.muted = False
             return
         if message.type == "stop-speaking":
@@ -384,11 +452,16 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
     try:
         await runner.run()
     finally:
+        ACTIVE.discard(runner)
+        if guard:
+            guard.cancel()
         if T3:
             if watcher:
                 watcher.cancel()
             T3.listeners.discard(t3_listener)
-            await t3_do(T3.reset())
+            if not ACTIVE:  # a newer page has taken over otherwise
+                T3.revoke_consent()
+                await t3_do(T3.reset())
 
 
 async def bot(runner_args: RunnerArguments):
@@ -439,7 +512,7 @@ class LocalOnly:
         return origin is None or urlsplit(origin.decode("latin-1")).netloc == host
 
 
-@lru_cache(maxsize=None)
+@cache
 def preview_wav(voice: str, phonemes: str) -> bytes:
     samples, rate = _kokoro.create(phonemes, voice=voice, is_phonemes=True)
     buffer = io.BytesIO()
@@ -456,7 +529,12 @@ def add_web_routes(app) -> None:
 
     @app.get("/api/voices")
     async def voices():
-        return {"voices": VOICES, "default": DEFAULT_VOICE, "mode": MODE}
+        return {
+            "voices": VOICES,
+            "default": DEFAULT_VOICE,
+            "mode": MODE,
+            "idleSeconds": IDLE_SECONDS,
+        }
 
     @app.get("/api/voices/{voice}/preview")
     async def preview(voice: str):

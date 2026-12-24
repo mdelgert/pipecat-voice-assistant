@@ -60,16 +60,20 @@ button:disabled { opacity: 0.4; cursor: default; }
   overflow: hidden;
   clip-path: inset(50%);
 }
-#mute .off, #events-pause .off, #end .off,
-#mute[aria-pressed="true"] .on, #events-pause[aria-pressed="true"] .on,
+/* The mic button's icon shows what a click does: a mic to start, a slashed one to mute. */
+#mute .on, #events-pause .off, #end .off,
+#mute[aria-pressed="true"] .off, #events-pause[aria-pressed="true"] .on,
 #end[data-call="on"] .on { display: none; }
-#mute[aria-pressed="true"] .off, #events-pause[aria-pressed="true"] .off,
+#mute[aria-pressed="true"] .on, #events-pause[aria-pressed="true"] .off,
 #end[data-call="on"] .off { display: block; }
+#mute { padding-inline: 14px; font-weight: 600; }
+#mute[aria-pressed="true"],
+#mute[aria-pressed="true"]:hover:not(:disabled) { background: var(--primary); border-color: transparent; color: #fff; }
+/* While the microphone is on. */
+#mute[aria-pressed="false"] { background: var(--danger); border-color: transparent; color: #fff; }
 .primary { background: var(--primary); border-color: transparent; color: #fff; }
 .primary:hover:not(:disabled) { background: var(--primary); filter: brightness(1.12); }
 .danger,
-#mute[aria-pressed="true"],
-#mute[aria-pressed="true"]:hover,
 [data-tools="developer"] #mode-developer[aria-pressed="true"] {
   background: var(--danger);
   color: #fff;
@@ -223,6 +227,8 @@ footer {
 @media (max-width: 30rem) {
   .actions .pill .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .actions .pill { width: 34px; height: 34px; padding: 0; }
+  .actions #mute { width: auto; padding-inline: 14px; }
+  .actions #mute .label { position: static; width: auto; height: auto; overflow: visible; clip-path: none; }
   [data-kind="t3"] #settings-under { width: auto; padding-inline: 12px; }
   #mode-status { display: none; }
   .modes button { padding-inline: 8px; }

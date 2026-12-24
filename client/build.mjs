@@ -17,7 +17,9 @@ await build({
 });
 await cp("src/index.html", "dist/index.html");
 await cp("src/style.css", "dist/style.css");
-// T3 Code's own icon, from the copy installed on this computer; not redistributed here.
+// Our own plain icon, replaced by T3 Code's if it is installed on this computer
+// (which is not redistributed here).
+await cp("src/icon.png", "dist/t3.png");
 const t3 = `${homedir()}/.t3/runtime/versions`;
 const icons = await readdir(t3).catch(() => []);
 for (const version of icons.sort()) {

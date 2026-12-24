@@ -1,3 +1,8 @@
 #!/usr/bin/env bash
-# Stands in for hyprctl in tests/t3_follow.py: one T3 window with the title in $FAKE_T3_TITLE.
-printf '[{"class":"com.t3tools.T3Code","focusHistoryID":0,"title":"%s"}]\n' "$(cat "$FAKE_T3_TITLE" 2>/dev/null)"
+# Stands in for hyprctl in tests: one T3 window with the title in $FAKE_T3_TITLE, and
+# a session that is locked while the file $FAKE_LOCK exists.
+if [[ $* == *monitors* ]]; then
+  if [[ -n ${FAKE_LOCK:-} && -e $FAKE_LOCK ]]; then echo '[{"solitaryBlockedBy":["LOCK"]}]'; else echo '[{"solitaryBlockedBy":["WINDOWED"]}]'; fi
+else
+  printf '[{"class":"com.t3tools.T3Code","focusHistoryID":0,"title":"%s"}]\n' "$(cat "${FAKE_T3_TITLE:-/dev/null}" 2>/dev/null)"
+fi

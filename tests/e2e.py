@@ -84,10 +84,9 @@ with sync_playwright() as p:
     page.on("request", lambda r: hosts.add(r.url.split("/")[2] if "//" in r.url else r.url[:20]))
     page.add_init_script(HOOK)
     page.goto(url)
-    # No click: the page connects by itself.
-    page.wait_for_selector(
-        "body:not([data-state=connecting]):not([data-state=ended])", timeout=30000
-    )
+    # The page connects by itself; the mic takes a click.
+    page.wait_for_selector("#mute:not([disabled])", timeout=30000)
+    page.click("#mute")
     page.wait_for_timeout(int(sys.argv[4]) * 1000 if len(sys.argv) > 4 else 68000)
     page.screenshot(path=str(out / "client.png"))
     data = page.evaluate(
