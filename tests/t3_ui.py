@@ -209,13 +209,17 @@ with sync_playwright() as p:
           and not probes())
     check("no transcript is built", page.locator("#transcript article").count() == 0)
 
-    type_text(page, "Tell me a story of about ten sentences about a lighthouse.")
+    type_text(page, "Tell me a story of about sixty sentences about a lighthouse.")
     wait(page, "() => document.body.dataset.state === 'bot'", 30000)
     page.wait_for_timeout(1500)
     page.screenshot(path=str(log.parent / "t3-speaking.png"))
     page.click("#wave-button")
-    page.wait_for_timeout(2500)
-    check("tapping the waveform stops the reply", state(page) != "bot" and page.evaluate(WAVE)[1] <= 32)
+    page.wait_for_timeout(1000)
+    mark = log.stat().st_size
+    page.wait_for_timeout(5000)
+    said = "Generating TTS" in log.read_bytes()[mark:].decode(errors="replace")
+    check("tapping the waveform stops the reply for good",
+          not said and state(page) != "bot" and page.evaluate(WAVE)[1] <= 32)
 
     if allowed:
         page.click("#settings-under")

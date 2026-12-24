@@ -32,6 +32,7 @@ pulls `qwen3.5:4b`, creates `server/.venv` from `uv.lock`, and downloads about
 | `./tests/run.sh` | End-to-end voice test against the running bot (needs Google Chrome) |
 | `./tests/run.sh ui` | Test the web client: controls, voice setting, permission fallbacks |
 | `./tests/run.sh t3` | Test T3 mode: screen, modes, pinning (restarts the bot; use a throwaway `T3_STATE_DIR`) |
+| `T3_STATE_DIR=/tmp/x PORT=7866 ./tests/run.sh follow` | Test Follow T3 with a stand-in window title (from a checkout with no bot running) |
 | `server/.venv/bin/python tests/test_units.py` | Selection and spoken-text checks |
 | `./scripts/build_client.sh` | Rebuild the web client after editing `client/src/`; reload the page |
 
@@ -75,6 +76,7 @@ waveform to stop the reply.
 | Settings → Conversation | What speech does |
 |---|---|
 | Dedicated voice thread (default) | The bot's own thread, in Chat or Developer mode |
+| Follow T3 | Goes to the thread you have open in T3, with **its own permissions** |
 | A pinned thread | Is sent to that thread, which runs with **its own permissions**, possibly full access |
 
 Pinning asks for confirmation, once until the bot restarts. The bot only sends
@@ -92,10 +94,18 @@ can be longer and start later.
   **Attach elsewhere** or **Start fresh** (a new dedicated thread). Nothing is
   redirected.
 
-Following whichever thread is selected in T3 is not available. T3 has no such
-setting to read; `tests/selection_probe.py` records the two signals that come
-close (`server/selection.py`) while you click around, to judge whether they are
-reliable enough:
+**Follow T3** attaches to whichever thread you open in the T3 desktop app, with
+its own permissions (a subagent's thread counts as its parent). T3 has no
+"selected thread" to read, so the bot combines two signals: which thread was last
+opened, and the title of your most recently focused T3 window (from Hyprland, so
+it needs Hyprland). When they can't be reconciled the page says **Not sure where
+you are** and nothing is sent: on a new draft or settings page, when several
+threads could match, or with no T3 window (T3 in a browser). Speech begun while
+unsure, or before a switch, is not sent. You can't start a new thread by voice.
+
+Tested live with one T3 window; several windows and pop-outs were not. The
+signals are internal to T3 and an update could break them.
+`tests/selection_probe.py` logs them while you click around:
 
 ```bash
 server/.venv/bin/python tests/selection_probe.py   # Ctrl-C to stop

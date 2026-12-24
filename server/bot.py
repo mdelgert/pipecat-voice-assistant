@@ -265,6 +265,11 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
 
     sends: set[asyncio.Task] = set()
 
+    async def interrupt():
+        """Stop the reply. Sent from the step before the LLM, as barge-in is: a
+        processor's own broadcast would not cancel the reply it is reading."""
+        await user_aggregator.broadcast_interruption()
+
     async def t3_do(action):
         """Run a change to the T3 attachment, then report where it ended up."""
         try:
@@ -275,9 +280,20 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
             T3.announce()
 
     async def watch_attachment():
+        looks = 0
         while True:
-            await asyncio.sleep(3)
-            await T3.check()
+            await asyncio.sleep(0.5)
+            looks += 1
+            try:
+                move = await T3.follow_step() if T3.follow else None
+                if move:
+                    T3.release()  # the old turn keeps running
+                    await interrupt()  # but is heard no more
+                    await t3_do(T3.move(*move))
+                elif looks % 6 == 0:
+                    await T3.check()
+            except (T3Error, ConnectionError, TimeoutError) as error:
+                logger.warning(f"T3 watch: {type(error).__name__}: {error}")
 
     watcher = None
 
@@ -312,7 +328,7 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
             if mode == "developer" and message.data.get("confirmed") is not True:
                 return
             if mode in ("chat", "developer"):
-                await llm.broadcast_interruption()  # stop the reply in progress
+                await interrupt()  # stop the reply in progress
                 await t3_do(T3.set_mode(mode))
             return
         if message.type == "list-threads" and T3:
@@ -328,9 +344,11 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
             if thread_id is not None and not isinstance(thread_id, str):
                 return
             T3.release()  # the old turn keeps running
-            await llm.broadcast_interruption()  # but is heard no more
+            await interrupt()  # but is heard no more
             if message.type == "start-fresh":
                 await t3_do(T3.start_fresh())
+            elif message.data.get("follow") is True:
+                await t3_do(T3.follow_t3(message.data.get("confirmed") is True))
             else:
                 await t3_do(T3.attach(thread_id, message.data.get("confirmed") is True))
             return
@@ -343,7 +361,7 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
                 gate.muted = False
             return
         if message.type == "stop-speaking":
-            await llm.broadcast_interruption()
+            await interrupt()
             return
         if message.type != "set-voice":
             return

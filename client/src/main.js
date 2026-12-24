@@ -130,40 +130,49 @@ function renderTarget() {
   $("unconfirmed").hidden = !known || !tools.available || tools.confirmed;
   if (!known) return void (document.body.dataset.target = "");
   const { pinned, available, mode } = tools;
-  document.body.dataset.target = pinned ? "pinned" : "dedicated";
+  const { follow, uncertain } = tools;
+  document.body.dataset.target = uncertain ? "uncertain" : pinned ? "pinned" : "dedicated";
   const dedicated = { chat: "Chat (no tools)", developer: "Developer (tools on)", unknown: "tools unconfirmed" };
-  $("target").textContent = !available
+  const where = !available
     ? "Conversation unavailable"
     : pinned
-      ? "Pinned · May have full access"
+      ? `${follow ? "" : "Pinned · "}May have full access`
       : `Dedicated · ${dedicated[mode]}`;
+  $("target").textContent = !follow
+    ? where
+    : uncertain
+      ? "Following T3 · Not sure where you are, nothing is sent"
+      : `Following T3 · ${where}`;
   $("mode-hint").textContent = pinned
-    ? "Set by T3 for a pinned thread. It may have full access."
+    ? "Set by T3 for this thread. It may have full access."
     : "";
   renderAttachment();
 }
 
 function renderAttachment() {
-  const current = tools?.pinned ?? "";
+  const current = tools?.follow ? "follow" : (tools?.pinned ?? "");
   const options = [new Option("Dedicated voice thread (default)", "")];
   options.push(...threads.map(({ id, label }) => new Option(label, id)));
-  if (current && !threads.some(({ id }) => id === current)) {
+  if (current && current !== "follow" && !threads.some(({ id }) => id === current)) {
     options.push(new Option($("title").textContent || "Unavailable conversation", current));
   }
-  const follow = new Option("Follow T3 (not available yet)", "follow");
-  follow.disabled = true;
-  options.push(follow);
+  options.splice(1, 0, new Option("Follow T3 (whichever thread you open)", "follow"));
   $("attachment").replaceChildren(...options);
   $("attachment").value = current;
   $("attachment").disabled = !tools || phase !== "ready" || switching;
 }
 
+// threadId: a thread to pin, "follow", or nothing for the dedicated thread.
 function setTarget(threadId, confirmed = false) {
   if (!client || phase !== "ready") return;
   fail("");
   switching = true;
-  log.add("target requested", { pinned: !!threadId });
-  client.sendClientMessage("set-target", { threadId: threadId || null, confirmed });
+  const follow = threadId === "follow";
+  log.add("target requested", { follow, pinned: !follow && !!threadId });
+  client.sendClientMessage(
+    "set-target",
+    follow ? { follow, confirmed } : { threadId: threadId || null, confirmed }
+  );
   renderTools();
 }
 
@@ -223,12 +232,15 @@ function serverMessage(message) {
       pinned: message.pinned ?? null,
       available: message.available !== false,
       confirmed: message.confirmed !== false,
+      follow: message.follow === true,
+      uncertain: message.uncertain ?? null,
     };
     $("title").textContent = document.title =
       message.title || (tools.available ? "Voice assistant" : "No conversation");
     // "unknown" is also the step in the middle of a switch.
-    if (message.mode !== "unknown" || tools.pinned) switching = false;
-    log.add("tool mode", { mode: tools.mode, pinned: !!tools.pinned, available: tools.available });
+    if (message.mode !== "unknown" || tools.pinned || tools.follow) switching = false;
+    const { mode, follow, uncertain, available } = tools;
+    log.add("tool mode", { mode, follow, uncertain, pinned: !!tools.pinned, available });
     render();
   } else if (message?.type === "t3-threads") {
     threads = message.threads;
@@ -619,11 +631,15 @@ $("start-fresh").onclick = () => {
   client.sendClientMessage("start-fresh", {});
   renderTools();
 };
-$("confirm-target").onclick = () => confirmTarget(tools.pinned, $("title").textContent);
+const FOLLOWED = "Whichever thread you open in T3";
+$("confirm-target").onclick = () =>
+  tools.follow
+    ? confirmTarget("follow", FOLLOWED)
+    : confirmTarget(tools.pinned, $("title").textContent);
 $("attachment").onchange = () => {
   const choice = $("attachment");
   if (!choice.value) setTarget(null);
-  else confirmTarget(choice.value, choice.selectedOptions[0].text);
+  else confirmTarget(choice.value, choice.value === "follow" ? FOLLOWED : choice.selectedOptions[0].text);
 };
 $("settings").onclose = stopPreview;
 $("mute").onclick = () => setMuted(!muted);

@@ -1,4 +1,4 @@
-"""Guess which T3 thread the user is looking at. Not yet used by the bot.
+"""Guess which T3 thread the user is looking at, for "Follow T3".
 
 T3 has no "selected thread" to read. Two signals come close: each thread's
 `opens.openedAt` (stamped when a focused window opens it) and, on Hyprland, the
@@ -62,3 +62,14 @@ def reconcile(threads: list[dict], projects: list[dict], windows: list[dict]) ->
     if matches:
         return result(None, "several threads have the window's title")
     return result(None, "the window title matches no thread")
+
+
+def parent_of_subagent(thread_id: str, threads: list[dict]) -> str:
+    """A subagent's own thread is never followed; its parent is."""
+    by_id = {t["id"]: t for t in threads}
+    for _ in range(10):
+        lineage = (by_id.get(thread_id) or {}).get("lineage") or {}
+        if lineage.get("relationshipToParent") != "subagent" or not lineage.get("parentThreadId"):
+            break
+        thread_id = lineage["parentThreadId"]
+    return thread_id

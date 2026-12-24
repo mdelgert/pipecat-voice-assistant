@@ -11,7 +11,10 @@
   bot's tool rules and modes stay with its dedicated thread.
 - An archived or deleted conversation is reported, never replaced silently.
 - Code blocks split across a streamed reply are no longer read aloud.
-- `tests/selection_probe.py`, for judging whether following T3 is feasible.
+- **Follow T3**: speech goes to the thread open in the T3 desktop app, and to
+  none when that is unclear.
+- Fixed: stopping a reply that T3 was still writing only paused it.
+- `tests/selection_probe.py` and `tests/run.sh follow`.
 
 ### Added
 

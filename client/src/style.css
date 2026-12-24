@@ -244,7 +244,7 @@ footer {
 [data-kind="t3"] #titles { margin: 0; flex: none; max-width: 100%; }
 [data-kind="t3"] #title { font-size: 1rem; }
 #target { color: var(--dim); font-size: 0.8rem; }
-[data-target="pinned"] #target { color: #fbbf24; font-weight: 600; }
+[data-target="pinned"] #target, [data-target="uncertain"] #target { color: #fbbf24; font-weight: 600; }
 [data-tools="developer"][data-target="dedicated"] #target { color: var(--warn); font-weight: 600; }
 [data-kind="t3"] footer { flex: 1; min-height: 0; justify-content: center; gap: 14px; overflow-y: auto; }
 [data-kind="t3"] #wave-button { cursor: pointer; }

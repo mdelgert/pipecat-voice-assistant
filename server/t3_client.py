@@ -34,7 +34,7 @@ import httpx
 import websockets
 from loguru import logger
 
-from selection import label, live, opened_at
+from selection import label, live, opened_at, parent_of_subagent, reconcile, t3_windows
 
 STATE_DIR = Path(
     os.getenv("T3_STATE_DIR")
@@ -46,6 +46,9 @@ ATTACH_FILE = STATE_DIR / "t3-attachment.json"  # present while another thread i
 SESSIONS_FILE = Path(__file__).resolve().parent.parent / "logs" / "t3-sessions"
 # Holds the thread's folder while its rules may be lifted, so stop.sh can restore them.
 DEVELOPER_FILE = SESSIONS_FILE.with_name("t3-developer")
+# How long T3 and Hyprland must agree before "Follow T3" moves.
+SETTLE = 0.75
+UNSURE = "I'm not sure which conversation you're on, so I didn't send that."
 # Turn items that are part of the conversation rather than tool use.
 NOT_TOOLS = {"user_message", "assistant_message", "reasoning", "checkpoint", "compaction"}
 
@@ -145,6 +148,10 @@ class T3Client:
         self._reported: dict[str, str] = {}
         self.thread_id: str | None = None  # the attached thread, once known
         self.pinned = self._saved(ATTACH_FILE)  # None: the dedicated thread
+        self.follow = self._saved(ATTACH_FILE, "follow") is True
+        # Why "Follow T3" can't say which conversation is meant; None when it can.
+        self.uncertain: str | None = "looking" if self.follow else None
+        self._candidate: tuple = (None, 0.0)  # what was last seen, and since when
         self.consented = False  # to sending speech to other threads, this run
         self.available = True
         self.generation = 0  # bumped when a reply must be left running
@@ -218,7 +225,9 @@ class T3Client:
             title=self.title,
             pinned=self.pinned,
             available=self.available,
-            confirmed=self.consented or not self.pinned,
+            confirmed=self.consented or not (self.pinned or self.follow),
+            follow=self.follow,
+            uncertain=self.uncertain,
         )
 
     def clean_up(self) -> None:
@@ -462,9 +471,9 @@ class T3Client:
             await self._ws.close()
 
     @staticmethod
-    def _saved(path: Path) -> str | None:
+    def _saved(path: Path, key: str = "threadId"):
         try:
-            return json.loads(path.read_text())["threadId"]
+            return json.loads(path.read_text())[key]
         except (OSError, ValueError, KeyError):
             return None
 
@@ -508,7 +517,7 @@ class T3Client:
     @property
     def target(self) -> tuple:
         """What speech heard now is meant for."""
-        return (self.pinned, self.generation)
+        return (self.pinned, self.generation, self.uncertain is None)
 
     def release(self) -> None:
         """Stop following the reply in progress but leave its T3 turn running."""
@@ -546,23 +555,85 @@ class T3Client:
                 if thread_id not in {t["id"] for t in await self.threads()}:
                     raise T3Error("that conversation is unavailable")
                 self.consented = True
-            await self._leave()
-            self.pinned = thread_id
-            if thread_id:
-                STATE_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
-                ATTACH_FILE.write_text(json.dumps({"threadId": thread_id}))
-            else:
-                ATTACH_FILE.unlink(missing_ok=True)
+            self.follow, self.uncertain = False, None
+            self._save_attachment(thread_id and {"threadId": thread_id})
+            await self._go_to(thread_id)
+
+    @staticmethod
+    def _save_attachment(data: dict | None) -> None:
+        if data:
+            STATE_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
+            ATTACH_FILE.write_text(json.dumps(data))
+        else:
+            ATTACH_FILE.unlink(missing_ok=True)
+
+    async def _go_to(self, thread_id: str | None) -> None:
+        """Change the attached thread; None is the dedicated one. Hold _turn."""
+        await self._leave()
+        self.pinned = thread_id
+        await self.connect()
+        if not thread_id and self.available and self.mode != "chat":
+            await self._switch("chat")
+
+    # ---------- following T3 ----------
+
+    async def follow_t3(self, confirmed: bool = False) -> None:
+        """Attach to whichever thread is selected in T3, from now on."""
+        if not (confirmed or self.consented):
+            raise T3Error("confirm before following threads with their own permissions")
+        self.consented = True
+        self.follow, self.uncertain, self._candidate = True, "looking", (None, 0.0)
+        self._save_attachment({"follow": True})
+        self.announce()
+
+    async def _selected(self) -> tuple:
+        """(thread id or None, why) from what T3 and Hyprland say right now."""
+        if not self.connected:
             await self.connect()
-            if not thread_id and self.available and self.mode != "chat":
-                await self._switch("chat")
+        shell = await self._shell()
+        windows = await asyncio.to_thread(t3_windows)
+        guess = reconcile(shell["threads"], shell["projects"], windows)
+        if not guess["confirmed"]:
+            return None, guess["why"]
+        return parent_of_subagent(guess["threadId"], shell["threads"]), guess["why"]
+
+    async def follow_step(self) -> tuple | None:
+        """Look once. Returns (attachment,) when it is time to move there."""
+        selected, why = await self._selected()
+        now = time.monotonic()
+        if selected != self._candidate[0] or not self._candidate[1]:
+            self._candidate = (selected, now)
+        if not self.follow or now - self._candidate[1] < SETTLE:
+            return None
+        if selected is None:
+            if self.uncertain != why:
+                self.uncertain = why
+                logger.info(f"Follow T3: unsure, {why}")
+                self.announce()
+            return None
+        wanted = None if selected == self._saved(THREAD_FILE) else selected
+        if wanted != self.pinned:
+            return (wanted,)
+        if self.uncertain:
+            self.uncertain = None
+            self.announce()
+        return None
+
+    async def move(self, thread_id: str | None) -> None:
+        """Follow T3 to another thread. Call release() and stop the audio first."""
+        async with self._turn:
+            if not self.follow:
+                return
+            self.uncertain = None
+            await self._go_to(thread_id)
+            logger.info("Follow T3: moved")
 
     async def start_fresh(self) -> None:
         """A new dedicated thread, in Chat mode. The old one is left as it is."""
         self.release()
         async with self._turn:
             await self._leave()
-            self.pinned = None
+            self.pinned, self.follow, self.uncertain = None, False, None
             ATTACH_FILE.unlink(missing_ok=True)
             THREAD_FILE.unlink(missing_ok=True)
             DEVELOPER_FILE.unlink(missing_ok=True)
@@ -726,8 +797,14 @@ class T3Client:
         async with self._turn:
             while self._cancelling:
                 await asyncio.wait(self._cancelling)
-            if target and target != self.target:
+            if target and target[:2] != self.target[:2]:
                 raise T3Unsent("The conversation changed, so I didn't send that.")
+            if self.follow:
+                # Unsure when the speech began, or not looking at this thread now.
+                selected, _ = await self._selected()
+                attached = self.pinned or self._saved(THREAD_FILE)
+                if (target and not target[2]) or self.uncertain or selected != attached:
+                    raise T3Unsent(UNSURE)
             await self.connect()
             await self.check()
             if not self.available:

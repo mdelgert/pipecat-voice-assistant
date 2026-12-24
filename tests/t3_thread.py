@@ -18,7 +18,8 @@ t3_client.SESSIONS_FILE = Path(__file__).resolve().parent.parent / "logs" / "tes
 class Thread:
     """A blocking wrapper, for use next to Playwright's synchronous API."""
 
-    def __init__(self):
+    def __init__(self, title="Voice pin test"):
+        self.title = f"No project / {title}"  # as T3 titles its window
         self._loop = asyncio.new_event_loop()
         self._client = t3_client.T3Client()
         shell = self._run(self._start())
@@ -31,7 +32,7 @@ class Thread:
                 "creationSource": "web",
                 "threadId": self.id,
                 "projectId": scratch["id"],
-                "title": "Voice pin test",
+                "title": title,
                 "modelSelection": {"instanceId": "claudeAgent", "model": self._client.model},
                 "runtimeMode": "approval-required",
                 "interactionMode": "default",
