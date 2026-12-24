@@ -361,6 +361,7 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
                 await silence()
 
     watcher = guard = None
+    mic_requests = 0
 
     @worker.rtvi.event_handler("on_client_ready")
     async def on_client_ready(rtvi):
@@ -407,6 +408,8 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
             await rtvi.send_server_message({"type": "t3-threads", "threads": threads})
             return
         if message.type in ("set-target", "start-fresh") and T3:
+            if message.data.get("confirmed") is True:
+                mic.confirmed()
             thread_id = message.data.get("threadId")
             if thread_id is not None and not isinstance(thread_id, str):
                 return
@@ -420,11 +423,14 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
                 await t3_do(T3.attach(thread_id, message.data.get("confirmed") is True))
             return
         if message.type == "mic":
+            nonlocal mic_requests
+            mic_requests += 1
+            request = mic_requests
             if message.data.get("muted") is not False:
                 await silence()
             elif await asyncio.to_thread(screen_locked) is True:
                 await mic_off("locked")
-            else:
+            elif request == mic_requests:  # not muted again while looking
                 mic.start()
                 gate.muted = False
             return
