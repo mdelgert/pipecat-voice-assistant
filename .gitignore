@@ -1,0 +1,12 @@
+# Environments and secrets
+.venv/
+.env
+.env.*
+!.env.example
+
+# Model weights, caches and run logs
+models/
+logs/
+__pycache__/
+*.py[cod]
+.ruff_cache/
