@@ -243,6 +243,8 @@ try:
 finally:
     lock.unlink(missing_ok=True)
     bot("stop")
+    if T3:  # don't leave the next test attached to the archived thread
+        (Path(os.environ["T3_STATE_DIR"]) / "t3-attachment.json").unlink(missing_ok=True)
 
 print(f"{len(failures)} failed")
 sys.exit(bool(failures))
