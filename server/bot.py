@@ -13,6 +13,7 @@ import time
 import urllib.request
 from functools import lru_cache
 from pathlib import Path
+from urllib.parse import urlsplit
 
 # ONNX Runtime (VAD, turn detection, Kokoro) reports to Microsoft unless this is
 # set before it is first imported.
@@ -27,6 +28,8 @@ from faster_whisper import WhisperModel
 from kokoro_onnx import Kokoro
 from loguru import logger
 from pipecat.frames.frames import (
+    Frame,
+    InputAudioRawFrame,
     LLMRunFrame,
     MetricsFrame,
     TTSSpeakFrame,
@@ -40,6 +43,7 @@ from pipecat.pipeline.pipeline import Pipeline
 from pipecat.pipeline.worker import PipelineParams, PipelineWorker
 from pipecat.processors.aggregators.llm_context import LLMContext
 from pipecat.processors.aggregators.llm_response_universal import LLMContextAggregatorPair
+from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
 from pipecat.runner.types import RunnerArguments
 from pipecat.runner.utils import create_transport
 from pipecat.services.kokoro.tts import KokoroTTSService
@@ -59,6 +63,7 @@ if MODE not in ("local", "t3"):
     raise SystemExit("VOICE_MODE must be local or t3")
 T3 = T3Client() if MODE == "t3" else None  # shared by every session
 if T3:
+    T3.clean_up()
     T3.revoke_old_sessions()
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -87,8 +92,47 @@ list(_whisper.transcribe(np.zeros(16000, dtype=np.float32), language="en")[0])  
 class SharedWhisperSTTService(WhisperSTTService):
     """WhisperSTTService that reuses the process-wide model."""
 
+    _discard_up_to = 0
+
     def _load(self):
         self._model = _whisper
+
+    def discard_pending(self):
+        """Forget speech that hasn't been transcribed and passed on yet."""
+        self._speech_buffer.stop()
+        self._discard_up_to = self._segment_count
+
+    async def _push_segment_frames(self, audio: bytes):
+        if self._transcribing_segment > self._discard_up_to:
+            await super()._push_segment_frames(audio)
+
+
+class MicGate(FrameProcessor):
+    """Drop microphone audio while the user has muted."""
+
+    def __init__(self):
+        super().__init__()
+        self.muted = False
+        self._rate = 16000
+
+    async def process_frame(self, frame: Frame, direction: FrameDirection):
+        await super().process_frame(frame, direction)
+        if isinstance(frame, InputAudioRawFrame):
+            self._rate = frame.sample_rate
+            if self.muted:
+                return
+        await self.push_frame(frame, direction)
+
+    async def mute(self):
+        """Close the gate, then end any half-heard speech with a second of silence.
+
+        With the browser sending nothing, voice activity detection would
+        otherwise stay in mid-sentence and join it to what is said after unmuting.
+        """
+        self.muted = True
+        chunk = bytes(self._rate // 50 * 2)
+        for _ in range(50):
+            await self.push_frame(InputAudioRawFrame(chunk, self._rate, 1))
 
 
 _kokoro = Kokoro(str(KOKORO_DIR / "kokoro-v1.0.onnx"), str(KOKORO_DIR / "voices-v1.0.bin"))
@@ -176,9 +220,11 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
     # Defaults give Silero VAD, Smart Turn v3 end-of-turn and interruptions.
     user_aggregator, assistant_aggregator = LLMContextAggregatorPair(context)
 
+    gate = MicGate()
     pipeline = Pipeline(
         [
             transport.input(),
+            gate,
             stt,
             user_aggregator,
             llm,
@@ -203,21 +249,45 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
     worker = PipelineWorker(
         pipeline,
         params=PipelineParams(enable_metrics=True, enable_usage_metrics=True),
+        # A muted call is not an abandoned one. Closing the page ends the session.
+        idle_timeout_secs=None,
         observers=[latency, MetricsFile()],
     )
     runner = WorkerRunner(handle_sigint=runner_args.handle_sigint)
     await runner.add_workers(worker)
 
+    def t3_listener(name, data):
+        kind = "t3-mode" if name == "mode" else "t3-event"
+        payload = {"type": kind, **data} if name == "mode" else {"type": kind, "name": name, "data": data}
+        task = asyncio.create_task(worker.rtvi.send_server_message(payload))
+        sends.add(task)
+        task.add_done_callback(sends.discard)
+
+    sends: set[asyncio.Task] = set()
+
+    async def switch_mode(mode: str):
+        try:
+            await T3.set_mode(mode)
+        except T3Error as error:
+            logger.error(f"T3: {error}")
+            T3.emit("error", message=str(error))
+            T3.emit(
+                "mode", mode=T3.mode, developerAllowed=T3.developer_allowed, title=T3.title
+            )
+
     @worker.rtvi.event_handler("on_client_ready")
     async def on_client_ready(rtvi):
         if T3:
+            T3.listeners.add(t3_listener)
             # Greet at once, without spending a T3 turn; speak again only on failure.
             greeting = TTSSpeakFrame("Ready to talk with T3.", append_to_context=False)
             await worker.queue_frames([greeting])
             try:
                 await warmup
+                await switch_mode("chat")  # every connection starts without tools
             except T3Error as error:
                 logger.error(f"T3: {error}")
+                T3.emit("error", message=str(error))
                 failure = TTSSpeakFrame("I can't reach T3 right now.", append_to_context=False)
                 await worker.queue_frames([failure])
             return
@@ -227,7 +297,28 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
 
     @worker.rtvi.event_handler("on_client_message")
     async def on_client_message(rtvi, message):
-        if message.type != "set-voice" or not isinstance(message.data, dict):
+        if not isinstance(message.data, dict):
+            return
+        if message.type == "set-mode" and T3:
+            mode = message.data.get("mode")
+            if mode == "developer" and message.data.get("confirmed") is not True:
+                return
+            if mode in ("chat", "developer"):
+                await llm.broadcast_interruption()  # stop the reply in progress
+                await switch_mode(mode)
+            return
+        if message.type == "mic":
+            if message.data.get("muted") is True:
+                stt.discard_pending()
+                await user_aggregator.reset()
+                await gate.mute()
+            else:
+                gate.muted = False
+            return
+        if message.type == "stop-speaking":
+            await llm.broadcast_interruption()
+            return
+        if message.type != "set-voice":
             return
         voice = message.data.get("voice")
         if voice in VOICES:
@@ -243,7 +334,12 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
         logger.info("Client disconnected")
         await runner.cancel()
 
-    await runner.run()
+    try:
+        await runner.run()
+    finally:
+        if T3:
+            T3.listeners.discard(t3_listener)
+            await switch_mode("chat")
 
 
 async def bot(runner_args: RunnerArguments):
@@ -256,7 +352,11 @@ async def bot(runner_args: RunnerArguments):
 
 
 class LocalOnly:
-    """Forbid the page from loading or contacting anything but this server."""
+    """Keep the page to this server, and other websites away from it.
+
+    The runner allows any origin, so without this any page open in the browser
+    could start a voice session here.
+    """
 
     CSP = b"default-src 'self'; img-src 'self' data:; media-src 'self' blob:"
 
@@ -270,7 +370,24 @@ class LocalOnly:
                 message = {**message, "headers": headers}
             await send(message)
 
+        if scope["type"] in ("http", "websocket") and not self.same_origin(scope):
+            if scope["type"] == "http":
+                response = Response("Forbidden", status_code=403)
+                await response(scope, receive, send)
+            else:
+                await send({"type": "websocket.close", "code": 1008})
+            return
         await self.app(scope, receive, send_with_csp if scope["type"] == "http" else send)
+
+    @staticmethod
+    def same_origin(scope) -> bool:
+        headers = dict(scope["headers"])
+        host = headers.get(b"host", b"").decode("latin-1")
+        origin = headers.get(b"origin")
+        # The host check also defeats DNS rebinding.
+        if urlsplit(f"//{host}").hostname not in ("127.0.0.1", "localhost", "::1"):
+            return False
+        return origin is None or urlsplit(origin.decode("latin-1")).netloc == host
 
 
 @lru_cache(maxsize=None)

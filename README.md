@@ -31,6 +31,7 @@ pulls `qwen3.5:4b`, creates `server/.venv` from `uv.lock`, and downloads about
 | `tail -f logs/bot.log` | Watch transcripts, latency and errors |
 | `./tests/run.sh` | End-to-end voice test against the running bot (needs Google Chrome) |
 | `./tests/run.sh ui` | Test the web client: controls, voice setting, permission fallbacks |
+| `./tests/run.sh t3` | Test T3 mode's page: tool modes, mute, transcript, Events drawer |
 | `./scripts/build_client.sh` | Rebuild the web client after editing `client/src/`; reload the page |
 
 There is no autostart.
@@ -64,20 +65,49 @@ talks only to `127.0.0.1`.
 | Credential | Scopes `orchestration:read` and `orchestration:operate`, 12 h lifetime, held in memory, revoked by `stop.sh`. These scopes can operate any thread, not just this one |
 | Retries | A resend reuses the command id, so a dropped connection doesn't repeat a turn |
 
-**The voice thread has no tools.** The thread is created in approval-required
-mode, but do not rely on that: a provider configured with
+### Chat and Developer mode
+
+Every connection starts in **Chat**: the voice thread has no tools. The header
+shows what the server has confirmed: **Tools off**, **Tools on**, or
+**Tools unconfirmed** after a failed switch (nothing is assumed then; pick Chat
+again).
+
+**Developer** gives the thread its normal tools. It is off unless the server was
+started with `T3_ALLOW_TOOLS=1`, and then still asks for confirmation each time:
+
+```bash
+T3_ALLOW_TOOLS=1 VOICE_MODE=t3 PORT=7862 ./start.sh
+```
+
+(Before this version, `T3_ALLOW_TOOLS=1` turned tools on by itself. Now it only
+allows the switch.)
+
+**Treat Developer as full access to your account.** A provider configured with
 `--dangerously-skip-permissions` runs commands without asking, and a misheard
-sentence would be one of those commands. The bot therefore writes Claude Code
-deny rules for every tool into the thread's folder. `T3_ALLOW_TOOLS=1` removes
-them, at your own risk. The rules cover the tools known when this was written; a
-tool added later by Claude Code would not be denied.
+sentence would be one of those commands. For the same reason Chat does not rely
+on T3's approval mode: it writes Claude Code deny rules for every tool into the
+thread's folder. The rules cover the tools known when this was written; a tool
+added later by Claude Code would not be denied.
+
+- Switching stops the running turn and detaches the thread's provider session,
+  because a live session keeps the rules it has when rules are lifted. T3 resumes
+  the same conversation in a new process: thread and history are kept, and both
+  modes share them.
+- The mode belongs to the server, not the tab: Developer switched on in one tab
+  applies to every open tab, and each of them shows it.
+- The server returns to Chat when you end the call, reload, reconnect or close
+  the page, and on `./stop.sh`. Connecting from a second tab does too.
+- Something started in Developer (a background process, a changed file) stays.
+  Going back to Chat doesn't undo it.
+- If the bot is killed while in Developer, the thread keeps its tools until the
+  next `./start.sh` or `./stop.sh`.
 
 | Variable | Default |
 |---|---|
 | `T3_MODEL` | `claude-sonnet-5-6` (applies when the thread is created; change it in T3 afterwards) |
 | `T3_URL` | `http://127.0.0.1:3773` (loopback only) |
 | `T3_STATE_DIR` | `~/.local/state/pipecat-voice-assistant` |
-| `T3_ALLOW_TOOLS` | unset |
+| `T3_ALLOW_TOOLS` | unset (`1` allows Developer mode) |
 
 Measured on one run each, synthesized speech in headless Chrome: end of speech to
 audible reply 1.2–2.3 s for short questions, 3.4–3.8 s for a story request that
@@ -101,12 +131,22 @@ add test messages to the voice thread.
 
 ## Web client
 
-The page connects as soon as it loads. A circle and one line of text show what
-is happening (listening, hearing you, thinking, speaking). Below them are
-**Mute**, **End** / **Reconnect** and the transcript; an interrupted sentence
-ends in "…". **Settings** picks one of the English Kokoro voices, with a preview.
-The choice is stored in the browser and applies from the next reply. The mic is
-muted while a preview plays.
+The page connects as soon as it loads. The transcript fills the page; below it
+are three dots that move with the bot's voice, one line saying what is happening
+(listening, hearing you, thinking, speaking), and a box to type in instead of
+talking. An interrupted sentence ends in "…". The transcript follows new text
+only while you are at the bottom.
+
+| Control | Effect |
+|---|---|
+| Microphone | Mutes: the browser stops capturing, the server drops unfinished speech, and the call and history stay |
+| **End call** / **Connect** | Ends or starts the session |
+| **Stop speaking** | Interrupts the reply (in T3 mode, also the running turn) |
+| **Events** | A drawer with connection and device details and a log to filter, pause or clear. It keeps the last 500 entries, in the page only, with tokens redacted and no transcript text |
+| **Settings** | One of the English Kokoro voices, with a preview; stored in the browser. The mic is muted while a preview plays |
+
+In T3 mode the header also shows the thread's title and the
+[Chat / Developer](#chat-and-developer-mode) switch.
 
 If the microphone is blocked or missing, the page still connects and says how to
 fix it. If the browser holds back audio, clicking anywhere starts it.
@@ -152,7 +192,8 @@ package telemetry from Hugging Face is turned off, as is ONNX Runtime's, which
 otherwise reports to `mobile.events.data.microsoft.com` (`ORT_DISABLE_TELEMETRY=1`,
 set in `env.sh` and `bot.py`). v0.1.0 did not turn that off.
 
-There is no authentication. Keep it bound to localhost.
+There is no authentication. Keep it bound to localhost. Requests whose `Host` is
+not a loopback name, or that come from another site's page, are refused.
 
 This section describes the default local mode; [T3 mode](#t3-mode) sends text to
 a cloud model.
@@ -180,8 +221,7 @@ Real microphone and speaker delay was not measured.
 - A sentence appears in the transcript once it has been spoken.
 - There is no microphone or speaker picker; the browser's defaults are used.
 - The transcript is not saved, and a new session starts a new conversation.
-- A session with no speech for 5 minutes (Pipecat's default idle timeout), muted
-  or not, is ended by the server; click **Reconnect**.
+- A session stays open until you end it or close the page, even when idle.
 - A preview can be picked up by the assistant if the mic is unmuted during it.
 - Tested in Chrome only.
 - One Whisper model is shared by all tabs; it isn't meant for several users.

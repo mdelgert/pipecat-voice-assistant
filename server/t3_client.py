@@ -8,6 +8,12 @@ asked to write one sentence per paragraph.
 The bearer token is issued with `t3 auth session issue` with two scopes, is kept
 in memory only. Never log it, or the ticket in the WebSocket URL.
 
+The thread is in one of two tool modes. "chat" (the default) denies every tool;
+"developer" removes the rules, and is possible only if the server was started
+with T3_ALLOW_TOOLS=1. A new or removed rule set counts only once the provider
+session has been detached, so a mode is reported only after that. T3 resumes the
+same conversation in a new session on the next turn.
+
 uvicorn can be killed before any exit hook runs, so the ids (not the tokens) of
 issued sessions are written to logs/t3-sessions; stop.sh and the next start
 revoke them.
@@ -18,6 +24,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import time
 import uuid
 from pathlib import Path
@@ -34,6 +41,10 @@ STATE_DIR = Path(
 THREAD_FILE = STATE_DIR / "t3-thread.json"
 # One per checkout, like logs/bot.pid, so instances don't revoke each other's.
 SESSIONS_FILE = Path(__file__).resolve().parent.parent / "logs" / "t3-sessions"
+# Holds the thread's folder while its rules may be lifted, so stop.sh can restore them.
+DEVELOPER_FILE = SESSIONS_FILE.with_name("t3-developer")
+# Turn items that are part of the conversation rather than tool use.
+NOT_TOOLS = {"user_message", "assistant_message", "reasoning", "checkpoint", "compaction"}
 
 TERMINAL = {"completed", "interrupted", "failed", "cancelled", "rolled_back"}
 
@@ -58,6 +69,38 @@ PRIMER = (
 )
 
 
+def deny_all(folder: Path) -> None:
+    """Write the deny rules, and drop anything else in the folder that could run.
+
+    A live session obeys an added rule at once. Whatever a developer session left
+    in .claude (hooks, settings.local.json) or .mcp.json is removed. Raises if the
+    rules could not be written.
+    """
+    if not folder.is_dir():
+        raise T3Error("the voice thread's folder is missing")
+    config = folder / ".claude"
+    if config.is_symlink() or (config.exists() and not config.is_dir()):
+        config.unlink()
+    config.mkdir(exist_ok=True)
+    rules = json.dumps({"permissions": {"deny": DENY_TOOLS}}, indent=1)
+    temporary = config / "settings.json.new"
+    temporary.unlink(missing_ok=True)
+    temporary.write_text(rules)
+    temporary.replace(config / "settings.json")
+    # Only ever clear out a folder T3 made for a "No project" thread.
+    if folder.parent.name == "scratch":
+        for entry in config.iterdir():
+            if entry.name == "settings.json":
+                continue
+            if entry.is_dir() and not entry.is_symlink():
+                shutil.rmtree(entry)
+            else:
+                entry.unlink()
+        (folder / ".mcp.json").unlink(missing_ok=True)
+    if (config / "settings.json").read_text() != rules:
+        raise T3Error("the tool rules did not stick")
+
+
 class T3Error(Exception):
     """A problem talking to T3, with a message that is safe to log."""
 
@@ -80,8 +123,14 @@ class T3Client:
         if urlsplit(self.url).hostname not in ("127.0.0.1", "localhost", "::1"):
             raise SystemExit("T3_URL must be a loopback address")
         self.model = os.getenv("T3_MODEL", "claude-sonnet-5-6")
-        self.allow_tools = os.getenv("T3_ALLOW_TOOLS") == "1"
+        # The server-side master switch for developer mode.
+        self.developer_allowed = os.getenv("T3_ALLOW_TOOLS") == "1"
+        self.mode = "unknown"  # until a switch has been confirmed
+        self.listeners: set = set()  # called with (event name, data)
+        self._version = 0  # bumped whenever T3 tells us something
+        self._reported: dict[str, str] = {}
         self.thread_id: str | None = None
+        self.title = ""  # "project / conversation", for the page's header
         self._token: str | None = None
         self._token_expires = 0.0
         self._ws = None
@@ -134,6 +183,26 @@ class T3Client:
         except (ValueError, KeyError):
             raise T3Error("could not read the session t3 issued") from None
         self._token_expires = time.monotonic() + 11 * 3600
+
+    def emit(self, name: str, **data) -> None:
+        """Tell listeners what is happening. Never pass what anyone said."""
+        for listener in list(self.listeners):
+            listener(name, data)
+
+    def _set_mode(self, mode: str) -> None:
+        self.mode = mode
+        logger.info(f"T3 tool mode: {mode}")
+        self.emit("mode", mode=mode, developerAllowed=self.developer_allowed, title=self.title)
+
+    def clean_up(self) -> None:
+        """After an earlier run that was stopped without stop.sh."""
+        try:
+            deny_all(Path(DEVELOPER_FILE.read_text()))
+            DEVELOPER_FILE.unlink()
+        except FileNotFoundError:
+            pass
+        except (OSError, T3Error) as error:
+            logger.error(f"Could not restore the voice thread's tool rules: {error}")
 
     def revoke_old_sessions(self) -> None:
         """Revoke sessions left by an earlier run that was stopped without stop.sh."""
@@ -253,8 +322,16 @@ class T3Client:
 
     # ---------- thread state ----------
 
+    def _report(self, key: str, status: str, name: str, **data) -> None:
+        if self._reported.get(key) != status:
+            self._reported[key] = status
+            if len(self._reported) > 500:
+                self._reported.pop(next(iter(self._reported)))
+            self.emit(name, status=status, **data)
+
     def _apply(self, value: dict) -> None:
         kind = value.get("kind")
+        self._version += 1
         if kind == "snapshot":
             projection = value["projection"]
             self._messages = {m["id"]: m for m in projection.get("messages", [])}
@@ -271,6 +348,12 @@ class T3Client:
                 self._messages[payload["id"]] = payload
             elif event.startswith("run.") and "userMessageId" in payload:
                 self._runs[payload["id"]] = payload
+                self._report(payload["id"], payload["status"], "t3 run")
+            elif event == "turn-item.updated" and payload.get("type") not in NOT_TOOLS:
+                # The type and status only: arguments and output can hold anything.
+                self._report(
+                    payload["id"], str(payload.get("status")), "t3 tool", type=payload["type"]
+                )
             elif event.startswith("runtime-request."):
                 if payload.get("status") == "pending":
                     self._pending_requests.add(payload["id"])
@@ -319,6 +402,7 @@ class T3Client:
                 thread = next((t for t in snapshot["threads"] if t["id"] == saved), None)
                 if thread and not thread.get("archivedAt") and not thread.get("deletedAt"):
                     self.thread_id = saved
+                    self._name(snapshot["projects"], thread["projectId"], thread["title"])
                     await self._subscribe()
                 else:
                     await self._create_thread(snapshot["projects"])
@@ -336,22 +420,116 @@ class T3Client:
 
     def _saved_thread(self) -> str | None:
         try:
-            saved = json.loads(THREAD_FILE.read_text())
-            self._restrict(Path(saved["folder"]))
-            return saved["threadId"]
+            return json.loads(THREAD_FILE.read_text())["threadId"]
         except (OSError, ValueError, KeyError):
             return None
 
-    def _restrict(self, folder: Path) -> None:
-        """Deny the voice thread's agent its tools, unless the user opted in."""
-        settings = folder / ".claude" / "settings.json"
-        if not folder.is_dir():
-            return
-        if self.allow_tools:
-            settings.unlink(missing_ok=True)
-            return
-        settings.parent.mkdir(exist_ok=True)
-        settings.write_text(json.dumps({"permissions": {"deny": DENY_TOOLS}}, indent=1))
+    def _folder(self) -> Path:
+        try:
+            saved = json.loads(THREAD_FILE.read_text())
+            if saved["threadId"] == self.thread_id:
+                return Path(saved["folder"])
+        except (OSError, ValueError, KeyError):
+            pass
+        raise T3Error("the voice thread's folder is unknown")
+
+    # ---------- tool modes ----------
+
+    async def set_mode(self, mode: str) -> None:
+        """Switch between "chat" and "developer"; raise unless it is confirmed."""
+        if mode not in ("chat", "developer"):
+            raise T3Error("unknown mode")
+        if mode == "developer" and not self.developer_allowed:
+            raise T3Error("developer mode is disabled on the server (T3_ALLOW_TOOLS)")
+        async with self._turn:
+            await self._switch(mode)
+
+    async def _switch(self, mode: str) -> None:
+        started = time.monotonic()
+        self._set_mode("unknown")
+        folder = None
+        try:
+            if mode == "chat" and THREAD_FILE.exists():
+                # First, and without needing T3: fail closed.
+                deny_all(Path(json.loads(THREAD_FILE.read_text())["folder"]))
+            while self._cancelling:
+                await asyncio.wait(self._cancelling)
+            await self.connect()
+            folder = self._folder()
+            await self._stop_runs()
+            settings = folder / ".claude" / "settings.json"
+            if mode == "developer":
+                DEVELOPER_FILE.parent.mkdir(exist_ok=True)
+                DEVELOPER_FILE.write_text(str(folder))
+                settings.unlink(missing_ok=True)
+            else:
+                deny_all(folder)
+            await self._detach()
+            if mode == "developer" and settings.exists():
+                raise T3Error("the tool rules are still there")
+            if mode == "chat":
+                deny_all(folder)  # again, now that no old session can write
+                DEVELOPER_FILE.unlink(missing_ok=True)
+        except BaseException as error:
+            if folder:
+                deny_all(folder)  # fail closed
+            if isinstance(error, (ConnectionError, TimeoutError, OSError)):
+                raise T3Error(f"could not switch mode: {type(error).__name__}") from None
+            raise
+        self._set_mode(mode)
+        self.emit("timing", step="mode switch", seconds=round(time.monotonic() - started, 2))
+
+    async def _projection(self) -> dict:
+        value = await self._call(
+            "orchestration.subscribeThread",
+            {"threadId": self.thread_id, "acceptBoundedSnapshot": True},
+            first_value=True,
+        )
+        return value["projection"]
+
+    async def _stop_runs(self) -> None:
+        """Interrupt anything still running in the thread, whoever started it."""
+        for attempt in range(20):
+            active = [r for r in (await self._projection())["runs"] if r["status"] not in TERMINAL]
+            if not active:
+                return
+            for run in active:
+                queued = run["status"] == "queued"
+                command = {
+                    "type": "queued-run.cancel" if queued else "run.interrupt",
+                    "commandId": _new_id("command"),
+                    "threadId": self.thread_id,
+                    "runId": run["id"],
+                }
+                if attempt % 6 == 0:
+                    await self._dispatch(command)
+            await asyncio.sleep(0.5)
+        raise T3Error("a turn in the voice thread would not stop")
+
+    async def _detach(self) -> None:
+        """End the thread's provider session, so the next turn reads the rules afresh."""
+        for attempt in range(20):
+            sessions = (await self._projection())["providerSessions"]
+            live = [s for s in sessions if s.get("status") not in ("stopped", "detached")]
+            if not live:
+                return
+            if attempt % 6 == 0:
+                for session in live:
+                    await self._dispatch(
+                        {
+                            "type": "provider-session.detach",
+                            "commandId": _new_id("command"),
+                            "threadId": self.thread_id,
+                            "providerSessionId": session["id"],
+                            "reason": "voice tool mode change",
+                        }
+                    )
+            await asyncio.sleep(0.5)
+        raise T3Error("T3 did not detach the thread's session")
+
+    def _name(self, projects: list[dict], project_id: str, thread_title: str) -> None:
+        project = next((p.get("title") for p in projects if p["id"] == project_id), None)
+        self.title = " / ".join(part for part in (project, thread_title) if part)
 
     async def _create_thread(self, projects: list[dict]) -> None:
         # A "No project" thread gets its own new, empty folder.
@@ -378,7 +556,8 @@ class T3Client:
         folder = launched["projection"]["thread"].get("worktreePath")
         if not folder:
             raise T3Error("T3 did not give the voice thread its own folder")
-        self._restrict(Path(folder))
+        deny_all(Path(folder))
+        self._name(projects, scratch["id"], "Voice assistant")
         await self._subscribe()
         async for _ in self._turn_text(PRIMER):
             pass
@@ -397,6 +576,8 @@ class T3Client:
             while self._cancelling:
                 await asyncio.wait(self._cancelling)
             await self.connect()
+            if self.mode == "unknown":
+                await self._switch("chat")  # never send a turn with unconfirmed tools
             async for chunk in self._turn_text(text):
                 yield chunk
 
@@ -423,6 +604,12 @@ class T3Client:
                     await self._open()
                     await self._subscribe()
                     logger.info("Reconnected to T3")
+                    self.emit("t3 reconnected")
+                    if self.mode == "developer":
+                        # Back to chat: the rules apply at once, and the next
+                        # turn detaches the session before anything is sent.
+                        deny_all(self._folder())
+                        self._set_mode("unknown")
                     return
                 except (T3Error, ConnectionError, TimeoutError, httpx.HTTPError) as error:
                     logger.warning(f"T3 reconnect failed: {type(error).__name__}")
@@ -446,7 +633,9 @@ class T3Client:
         finished = False
         yielded: dict[str, int] = {}
         warned = False
-        idle_since = time.monotonic()
+        idle_since, version = time.monotonic(), self._version
+        started, first = time.monotonic(), True
+        self.emit("t3 send", characters=len(text))
         try:
             await asyncio.shield(sending)
             while True:
@@ -458,7 +647,10 @@ class T3Client:
                         done = yielded.get(message["id"], 0)
                         if len(message["text"]) > done:
                             yielded[message["id"]] = len(message["text"])
-                            idle_since = time.monotonic()
+                            if first:
+                                first = False
+                                seconds = round(time.monotonic() - started, 2)
+                                self.emit("timing", step="first text from T3", seconds=seconds)
                             yield message["text"][done:]
                     if run["status"] in TERMINAL:
                         finished = True
@@ -471,6 +663,8 @@ class T3Client:
                 if not self.connected:
                     await self._reconnect()
                     continue
+                if version != self._version:
+                    idle_since, version = time.monotonic(), self._version
                 if time.monotonic() - idle_since > 120:
                     raise T3Error("T3 sent nothing for two minutes")
                 await self._wait_change(1)
@@ -491,9 +685,9 @@ class T3Client:
         while time.monotonic() - started < 15:
             run = self._run_for(message_id)
             if run and run["status"] in TERMINAL:
-                logger.info(
-                    f"T3 turn {run['status']} {time.monotonic() - started:.2f}s after barge-in"
-                )
+                seconds = round(time.monotonic() - started, 2)
+                logger.info(f"T3 turn {run['status']} {seconds}s after barge-in")
+                self.emit("timing", step=f"turn {run['status']} after barge-in", seconds=seconds)
                 return
             queued = bool(run) and run["status"] == "queued"
             if run and asked != queued:  # once, and again if a queued run starts
@@ -518,3 +712,10 @@ class T3Client:
                     break
             await self._wait_change(0.5)
         logger.error("Could not confirm that the T3 turn stopped; check the voice thread in T3")
+
+
+if __name__ == "__main__":
+    # `t3_client.py lock`, for stop.sh: restore the deny rules without T3's help.
+    if sys.argv[1:] == ["lock"] and DEVELOPER_FILE.exists():
+        deny_all(Path(DEVELOPER_FILE.read_text()))
+        DEVELOPER_FILE.unlink()

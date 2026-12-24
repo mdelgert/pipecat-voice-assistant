@@ -60,7 +60,7 @@ def state(page, *wanted, timeout=20000):
 def mic_track(page):
     return page.evaluate(
         """() => { const t = window.__pcs.at(-1)?.getSenders()[0]?.track;
-                   return t ? {enabled: t.enabled, state: t.readyState} : null; }"""
+                   return t && t.readyState === 'live' ? {enabled: t.enabled, state: t.readyState} : null; }"""
     )
 
 
@@ -102,9 +102,10 @@ with sync_playwright() as p:
         page.click("#preview")
     reply = info.value
     check("preview is audio", reply.status == 200 and reply.headers["content-type"] == "audio/wav")
-    check("mic muted during preview", mic_track(page)["enabled"] is False)
+    check("mic muted during preview", mic_track(page) is None)
     page.wait_for_function("() => document.querySelector('#preview').textContent === 'Preview'",
                            timeout=15000)
+    page.wait_for_function("() => window.__pcs.at(-1).getSenders()[0].track?.readyState === 'live'", timeout=5000)
     check("mic restored after preview", mic_track(page)["enabled"] is True)
     page.click("#settings .done")
 
@@ -156,14 +157,15 @@ with sync_playwright() as p:
         check("reply uses the new voice", False, "no reply found in the recording")
 
     page.click("#mute")
-    check("mute", state(page, "muted") and mic_track(page)["enabled"] is False)
+    check("mute", state(page, "muted") and mic_track(page) is None)
     page.click("#mute")
-    check("unmute", state(page, "listening") and mic_track(page)["enabled"] is True)
+    page.wait_for_function("() => window.__pcs.at(-1).getSenders()[0].track?.readyState === 'live'", timeout=5000)
+    check("unmute", state(page, "listening", "user") and mic_track(page)["enabled"] is True)
 
     mark = log.stat().st_size
     page.click("#end")
-    check("end", state(page, "ended") and page.inner_text("#end") == "Reconnect")
-    check("mic released", mic_track(page) in (None, {"enabled": True, "state": "ended"}))
+    check("end", state(page, "ended") and page.inner_text("#end") == "Connect")
+    check("mic released", mic_track(page) is None)
     time.sleep(3)
     check("server saw the disconnect", "Client disconnected" in log_since(mark))
     mark = log.stat().st_size

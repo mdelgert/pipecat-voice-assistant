@@ -13,6 +13,11 @@ else
   echo "Not running (stale pid file)"
 fi
 rm -f "$PIDFILE"
+# If the voice thread was left in developer mode, deny its tools again.
+if [[ -f $ROOT/logs/t3-developer ]]; then
+  "$ROOT/server/.venv/bin/python" "$ROOT/server/t3_client.py" lock ||
+    echo "WARNING: the T3 voice thread may still have tools; see $ROOT/logs/t3-developer"
+fi
 # Revoke the T3 tokens this instance issued (T3 mode only).
 if [[ -f $ROOT/logs/t3-sessions ]]; then
   while read -r session; do

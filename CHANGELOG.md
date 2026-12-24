@@ -7,6 +7,20 @@
 - Optional [T3 mode](README.md#t3-mode) (`VOICE_MODE=t3`): talk to a dedicated
   thread in the local T3 Code server, with streamed spoken replies and barge-in.
   The default local mode is unchanged.
+- T3 mode: **Chat** (no tools, the default) and **Developer** modes. Developer
+  needs `T3_ALLOW_TOOLS=1` on the server and a confirmation, and ends with the
+  session. `T3_ALLOW_TOOLS=1` no longer turns tools on by itself.
+- Events drawer with diagnostics, filter, pause and clear.
+- Typing a message, and a **Stop speaking** button.
+- `tests/run.sh t3`.
+
+### Changed
+
+- Conversation-first dark layout in T3 Code's colors, with an audio waveform and
+  the Pipecat Playground's transcript layout.
+- Muting now also discards speech the server had not finished processing.
+- The server no longer ends a session after 5 idle minutes.
+- Requests with a non-loopback `Host` or another site's `Origin` are refused.
 
 ## v0.2.0 (2026-12-24)
 

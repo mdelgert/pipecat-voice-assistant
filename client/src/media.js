@@ -23,6 +23,7 @@ export class MicManager {
   #generation = 0;
   #callbacks = {};
   #onTrack = () => {};
+  #onTrackStopped = () => {};
 
   constructor({ onMic }) {
     this.onMic = onMic;
@@ -36,8 +37,9 @@ export class MicManager {
     this.#callbacks = options.callbacks ?? {};
   }
 
-  registerTrackCallbacks(onStarted) {
+  registerTrackCallbacks(onStarted, onStopped = () => {}) {
     this.#onTrack = onStarted;
+    this.#onTrackStopped = onStopped;
   }
 
   tracks() {
@@ -45,11 +47,11 @@ export class MicManager {
   }
 
   initialize() {
-    return this.#acquire();
+    return this.#enabled ? this.#acquire() : Promise.resolve();
   }
 
   connect() {
-    return this.#acquire();
+    return this.initialize();
   }
 
   async disconnect() {
@@ -59,16 +61,25 @@ export class MicManager {
     this.#track = null;
   }
 
+  // Muting releases the microphone: nothing is captured and nothing is sent.
   enableMic(enable) {
     this.#enabled = enable;
-    if (this.#track) this.#track.enabled = enable;
-    else if (enable) this.#acquire();
+    if (enable) return void this.#acquire();
+    this.#generation++; // drop a capture that is still being opened
+    this.#pending = null;
+    const track = this.#track;
+    this.#track = null;
+    if (!track) return;
+    track.stop();
+    this.#onTrackStopped(track, "audio");
   }
 
   #acquire() {
     if (this.#track) return Promise.resolve();
-    this.#pending ??= this.#open().finally(() => (this.#pending = null));
-    return this.#pending;
+    const pending = (this.#pending ??= this.#open().finally(() => {
+      if (this.#pending === pending) this.#pending = null;
+    }));
+    return pending;
   }
 
   async #open() {
@@ -84,8 +95,7 @@ export class MicManager {
       return;
     }
     const [track] = stream.getAudioTracks();
-    if (generation !== this.#generation) return track.stop();
-    track.enabled = this.#enabled;
+    if (generation !== this.#generation || !this.#enabled) return track.stop();
     // Unplugged or revoked: drop it and try the next default device.
     track.addEventListener("ended", () => {
       if (this.#track !== track) return;

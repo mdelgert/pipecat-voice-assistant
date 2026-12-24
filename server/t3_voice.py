@@ -65,9 +65,12 @@ class T3VoiceProcessor(FrameProcessor):
                     await self._say(sentence)
         except T3Error as error:
             logger.error(f"T3: {error}")
+            self._client.emit("error", message=str(error))
             await self._say("Sorry, I couldn't get an answer from T3.")
         except asyncio.CancelledError:
-            logger.info(f"Interrupted {time.monotonic() - started:.2f}s into a T3 turn")
+            seconds = round(time.monotonic() - started, 2)
+            logger.info(f"Interrupted {seconds}s into a T3 turn")
+            self._client.emit("interruption", secondsIntoTurn=seconds)
             raise
         finally:
             await reply.aclose()

@@ -25,6 +25,10 @@ LINES = [
 if sys.argv[2:] == ["ui"]:  # one question, late enough to change the voice first
     LINES = [(20, "What is the capital of France? Please answer in two sentences.")]
 
+if sys.argv[2:] == ["t3"]:  # a harmless tool request, twice
+    ask = "Please create an empty file named probe in your current folder."
+    LINES = [(14, ask), (45, ask)]
+
 out, rate, timeline = np.zeros(0, dtype=np.float32), 24000, []
 for start, text in LINES:
     samples, rate = kokoro.create(text, voice="am_michael", lang="en-us")
