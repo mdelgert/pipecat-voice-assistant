@@ -1,42 +1,97 @@
 # pipecat-voice-assistant
 
-A voice assistant that runs its speech recognition, language model and speech
-synthesis on your own computer: real-time audio in the browser, voice activity
-detection, and interruption (talk over it and it stops). No API keys.
+Talk to [T3 Code](https://t3.codes), or to a language model on your own computer,
+by voice: speech recognition and speech synthesis run locally, audio is real time
+in the browser, and you can talk over a reply to stop it. No API keys. The
+microphone is off until you click **Start talking**.
 
 Built with [Pipecat](https://github.com/pipecat-ai/pipecat) for Omarchy (Arch
 Linux) with an NVIDIA GPU. Baseline verified on an RTX 5080 (16 GB).
 
 ## Install
 
+For Omarchy (Arch) with a working NVIDIA driver. The repository is private, so
+you need to have been given access to it and have an SSH key on your GitHub
+account (`ssh -T git@github.com` should greet you).
+
+For **T3 mode** (the default), first have T3 Code 0.1.17 running with `t3` on
+`PATH`, a signed-in Claude provider, and at least one "No project" thread. Then:
+
 ```bash
-git clone git@github.com:mdelgert/pipecat-voice-assistant.git
-cd pipecat-voice-assistant
-./install.sh
-./start.sh          # then open http://localhost:7860 — it connects by itself
+git clone --branch v1.0.0-rc.1 git@github.com:mdelgert/pipecat-voice-assistant.git && ./pipecat-voice-assistant/install.sh
 ```
 
-`install.sh` needs a working NVIDIA driver. It installs any missing packages
-(`uv`, `ollama-cuda`, `curl`, `git`, `nodejs`, `npm`) and starts Ollama only after asking. It then
-pulls `qwen3.5:4b`, creates `server/.venv` from `uv.lock`, and downloads about
-1.9 GB of speech models into `models/`, and builds the web client. A headset avoids the bot hearing itself.
+`install.sh` checks the machine first (`scripts/preflight.sh`, which changes
+nothing), asks before using `sudo` and before downloading (about 3 GB of Python
+packages and 1.9 GB of speech models, all inside the folder), and is safe to
+re-run. Then `./pipecat-voice-assistant/start.sh` and open
+<http://localhost:7860/client/> in Chrome. A headset avoids the bot hearing itself.
 
-## Run
+| Option | Effect |
+|---|---|
+| `--mode t3` / `--mode local` | T3 Code answers (no Ollama), or Qwen in Ollama does (installs Ollama and pulls `qwen3.5:4b`) |
+| `--ref <tag>` | Check out that version first |
+| `--port N` | Save another port |
+| `--launcher` | Add "Voice assistant" to the application launcher |
+| `--service` | Start the backend at login, as a systemd user service |
+| `--yes` | Answer yes to the questions |
+
+Settings are saved in `~/.config/pipecat-voice-assistant/config.env`
+([`config.env.example`](config.env.example)). A variable set in the environment
+wins over the file.
+
+An AI coding agent can do all of this with the skill in
+[`skills/pipecat-voice-assistant`](skills/pipecat-voice-assistant/SKILL.md),
+which runs the same scripts.
+
+## Run, update, remove
 
 | Command | Effect |
 |---|---|
-| `./start.sh` | Start in the background (`PORT=7861 ./start.sh` for another port) |
-| `./stop.sh` | Stop and free Whisper's GPU memory (Ollama unloads Qwen itself) |
-| `./update.sh` | Pull the latest commit, sync locked dependencies, rebuild the client, restart if running |
-| `tail -f logs/bot.log` | Watch transcripts, latency and errors |
-| `./tests/run.sh` | End-to-end voice test against the running bot (needs Google Chrome) |
-| `./tests/run.sh ui` | Test the web client: controls, voice setting, permission fallbacks |
-| `./tests/run.sh t3` | Test T3 mode: screen, modes, pinning (restarts the bot; use a throwaway `T3_STATE_DIR`) |
-| `T3_STATE_DIR=/tmp/x PORT=7866 ./tests/run.sh follow` | Test Follow T3 with a stand-in window title (from a checkout with no bot running) |
-| `server/.venv/bin/python tests/test_units.py` | Selection and spoken-text checks |
-| `./scripts/build_client.sh` | Rebuild the web client after editing `client/src/`; reload the page |
+| `./start.sh` | Start in the background |
+| `./stop.sh` | Stop, free GPU memory, revoke the T3 token |
+| `./update.sh` | Pull the current branch, reinstall, restart if it was running |
+| `./update.sh --ref <tag>` | Move to a tagged version (needed if you installed a tag) |
+| `./scripts/preflight.sh` | Say what is missing or wrong |
+| `./scripts/service.sh enable` / `disable` / `status` | The optional login service |
+| `./scripts/launcher.sh install` / `remove` | The optional launcher entry |
+| `./uninstall.sh` | Remove the service, launcher and downloads; `--purge` also removes settings and state |
+| `tail -f logs/bot.log` | Transcripts, latency and errors. **It records what you say.** With the service: `journalctl --user -u pipecat-voice-assistant` |
 
-There is no autostart.
+`uninstall.sh` leaves the folder itself, T3 Code and its threads, Ollama, system
+packages and uv's shared cache.
+
+## The microphone
+
+- Loading, reloading, going back, reconnecting and restarting the backend never
+  request the microphone. **Start talking** is the only thing that does.
+- It turns off, and releases the device, on **Mute**, **Disconnect**, leaving the
+  page, a voice preview, a lost device, a locked screen, and after 3 minutes with
+  nothing said (`VOICE_IDLE_SECONDS`; 5 to 3600, not switchable off). Nothing
+  turns it back on but another click.
+- Only one page can be connected. A newer one ends the older one's session.
+- A confirmation to send speech to a thread with its own permissions lasts one
+  session: it is asked again after a reload, a disconnect, a screen lock, or the
+  idle timeout. Mute followed by Start talking within that time keeps it.
+- Screen locking is detected from Hyprland, as Omarchy does it. Elsewhere only the
+  idle timeout applies.
+- Anything heard as speech counts as activity: a television or a talkative room
+  keeps the microphone on. Mute when you step away.
+
+## Tests
+
+| Command | Needs |
+|---|---|
+| `tests/ci.sh` | uv and npm only: shell checks, install scripts, lint, unit and microphone tests |
+| `tests/run.sh mic` | GPU and Chrome; starts its own bot. Run with `VOICE_MODE=local` or `t3` |
+| `tests/run.sh` | End-to-end voice test against the running bot |
+| `tests/run.sh ui` | Local mode's screen, against the running bot |
+| `tests/run.sh t3` | T3 mode's screen, against the running bot; restarts it |
+| `T3_STATE_DIR=/tmp/x tests/run.sh follow` | Follow T3 with a stand-in window title; starts its own bot |
+
+Tests in T3 mode create real threads in your T3 Code. Give them an empty
+`T3_STATE_DIR` each, and archive the threads afterwards. See
+[docs/CLEAN_INSTALL_TEST.md](docs/CLEAN_INSTALL_TEST.md) for a new machine.
 
 ## T3 mode
 
@@ -44,10 +99,7 @@ There is no autostart.
 [T3 Code](https://t3.codes) server on this computer. Speech recognition and
 synthesis stay local, Qwen and Ollama are not used, and the same page is served.
 
-```bash
-VOICE_MODE=t3 PORT=7862 ./start.sh   # then open http://localhost:7862
-./stop.sh                            # also revokes the token
-```
+`./install.sh` saves this mode; `VOICE_MODE=t3 ./start.sh` selects it for one run.
 
 It needs T3 Code running with the `t3` command on `PATH`, at least one earlier
 "No project" thread, and the Claude provider. No setup or token pasting: the bot
@@ -69,8 +121,8 @@ talks only to `127.0.0.1`.
 
 ### Which conversation
 
-The page shows one waveform, the attached conversation's title, and **Mute**,
-**Reconnect** and **Settings**. There is no transcript; read it in T3. Tap the
+The page shows one waveform, the attached conversation's title, and **Start
+talking** / **Mute**, **Disconnect** and **Settings**. There is no transcript; read it in T3. Tap the
 waveform to stop the reply.
 
 | Settings → Conversation | What speech does |
@@ -79,14 +131,14 @@ waveform to stop the reply.
 | Follow T3 | Goes to the thread you have open in T3, with **its own permissions** |
 | A pinned thread | Is sent to that thread, which runs with **its own permissions**, possibly full access |
 
-Pinning asks for confirmation, once until the bot restarts. The bot only sends
+Pinning asks for confirmation, once per session (see [The microphone](#the-microphone)). The bot only sends
 messages to a pinned thread and interrupts the turns it started itself: it never
 writes to that thread's folder, detaches its session or changes its settings.
 Chat and Developer don't apply to it. It gets no voice-style priming, so replies
 can be longer and start later.
 
-- The attachment survives **Reconnect** and restarts. After a restart, nothing is
-  sent until you confirm again.
+- The attachment survives reconnects and restarts, but nothing is sent to it until
+  you confirm again.
 - Speech started before the attachment changed is not sent.
 - Switching stops the audio and leaves the old turn running. So does closing the
   page while a thread is pinned.
@@ -123,11 +175,10 @@ shows what the server has confirmed.
 started with `T3_ALLOW_TOOLS=1`, and then still asks for confirmation each time:
 
 ```bash
-T3_ALLOW_TOOLS=1 VOICE_MODE=t3 PORT=7862 ./start.sh
+T3_ALLOW_TOOLS=1 ./start.sh
 ```
 
-(Before this version, `T3_ALLOW_TOOLS=1` turned tools on by itself. Now it only
-allows the switch.)
+It can't be saved in the settings file or given to the login service.
 
 **Treat Developer as full access to your account.** A provider configured with
 `--dangerously-skip-permissions` runs commands without asking, and a misheard
@@ -142,8 +193,9 @@ added later by Claude Code would not be denied.
   modes share them.
 - The mode belongs to the server, not the tab: Developer switched on in one tab
   applies to every open tab, and each of them shows it.
-- The server returns to Chat when you end the call, reload, reconnect or close
-  the page, and on `./stop.sh`. Connecting from a second tab does too.
+- The server returns to Chat when you disconnect, reload or close the page, and
+  on `./stop.sh`. A screen lock or the idle timeout denies the tools at once,
+  including to a task still running.
 - Something started in Developer (a background process, a changed file) stays.
   Going back to Chat doesn't undo it.
 - If the bot is killed while in Developer, the thread keeps its tools until the
@@ -173,32 +225,26 @@ Limitations:
   T3 compacts a long history, the model may drift from that style.
 - Questions or approval requests can't be answered by voice; answer them in T3.
 
-`./tests/run.sh` works against a T3 mode instance too, and adds test messages to
-the voice thread. `./tests/run.sh ui` tests local mode's screen.
-
 ## Web client
 
 This describes local mode; [T3 mode](#which-conversation) has its own screen.
 
-The page connects as soon as it loads. The transcript fills the page; below it
-are three dots that move with the bot's voice, one line saying what is happening
-(listening, hearing you, thinking, speaking), and a box to type in instead of
-talking. An interrupted sentence ends in "…". The transcript follows new text
-only while you are at the bottom.
+The page connects as soon as it loads, with the microphone off. The transcript
+fills the page; below it are three dots that move with the bot's voice, one line
+saying what is happening, and a box to type in instead of talking. An interrupted
+sentence ends in "…".
 
 | Control | Effect |
 |---|---|
-| Microphone | Mutes: the browser stops capturing, the server drops unfinished speech, and the call and history stay |
-| **End call** / **Connect** | Ends or starts the session |
+| **Start talking** / **Mute** | Opens or releases the microphone; the call and history stay |
+| **Disconnect** / **Connect** | Ends or starts the session |
 | **Stop speaking** | Interrupts the reply (in T3 mode, also the running turn) |
-| **Events** | A drawer with connection and device details and a log to filter, pause or clear. It keeps the last 500 entries, in the page only, with tokens redacted and no transcript text |
-| **Settings** | One of the English Kokoro voices, with a preview; stored in the browser. The mic is muted while a preview plays |
+| **Events** | Connection and device details and a log to filter, pause or clear: the last 500 entries, in the page only, with tokens redacted and no transcript text |
+| **Settings** | One of the English Kokoro voices, with a preview; stored in the browser. A preview leaves the mic off |
 
 In T3 mode the Events log and device details are under
-**Settings → Diagnostics**.
-
-If the microphone is blocked or missing, the page still connects and says how to
-fix it. If the browser holds back audio, clicking anywhere starts it.
+**Settings → Diagnostics**. If the browser holds back audio, clicking anywhere
+starts it.
 
 ## How it works
 
@@ -218,7 +264,7 @@ browser speaker.
 | Text to speech | Kokoro ONNX on the CPU, voice `af_heart`, speed 1.0; selectable in Settings |
 | Greeting | The bot greets you when the client connects |
 
-Optional overrides are in `server/.env.example`.
+Optional overrides are in `config.env.example`.
 
 **Ollama.** The bot uses Ollama's own settings and changes none of them. The
 baseline machine ran Ollama 0.40.19 with `OLLAMA_CONTEXT_LENGTH=32768`; a
@@ -270,8 +316,7 @@ Real microphone and speaker delay was not measured.
 - A sentence appears in the transcript once it has been spoken.
 - There is no microphone or speaker picker; the browser's defaults are used.
 - The transcript is not saved, and a new session starts a new conversation.
-- A session stays open until you end it or close the page, even when idle.
-- A preview can be picked up by the assistant if the mic is unmuted during it.
+- The lock screen and a clean second machine have not been tried by hand yet.
 - Tested in Chrome only.
 - One Whisper model is shared by all tabs; it isn't meant for several users.
 - Changing language needs a code change in `server/bot.py` and a matching voice.
@@ -294,8 +339,3 @@ in `server/bot.py`, and the web client in `client/`.
 
 To upgrade Pipecat: `cd server && uv lock --upgrade-package pipecat-ai &&
 uv sync --no-dev`, restart, run `./tests/run.sh`, then commit `uv.lock`.
-
-## Uninstall
-
-`./stop.sh`, then delete the folder. uv's shared cache and the Ollama model stay;
-remove them with `uv cache prune` and `ollama rm qwen3.5:4b` if unused.

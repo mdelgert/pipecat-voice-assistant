@@ -1,6 +1,24 @@
 # Changelog
 
-## Unreleased
+## 1.0.0-rc.1 (candidate, not released)
+
+### Microphone safety
+
+- The microphone is off until **Start talking**: not on load, reload, Back,
+  reconnect or backend restart.
+- It releases on Mute, Disconnect, a voice preview, a lost device, a locked screen
+  and after 3 idle minutes, enforced by the page and the server.
+- Confirmations for threads with their own permissions last one session.
+- One connected page at a time.
+
+### Packaging
+
+- `install.sh` options: T3-only without Ollama (the default), local, version pin,
+  launcher, login service. Preflight, saved settings, `uninstall.sh`,
+  `update.sh --ref`.
+- A skill for AI coding agents, CI checks and a clean-machine test plan.
+
+### Changed since the first T3 mode screen
 
 ### Changed since the first T3 mode screen
 
