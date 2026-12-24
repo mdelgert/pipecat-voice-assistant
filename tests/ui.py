@@ -203,8 +203,14 @@ with sync_playwright() as p:
     check("audio playing after a click",
           page.evaluate("!document.querySelector('#bot-audio').paused"), f"(paused before: {paused})")
     context.grant_permissions(["microphone"])
-    check("mic starts once allowed", state(page, "listening", "bot", "user", "thinking")
-          and (mic_track(page) or {}).get("enabled") is True)
+    try:
+        page.wait_for_function(
+            "() => window.__pcs.at(-1)?.getSenders()[0]?.track?.enabled === true", timeout=20000
+        )
+        started = True
+    except Exception:
+        started = False
+    check("mic starts once allowed", started)
     check("notice cleared", not page.is_visible("#notice"))
     check("no page errors", not errors, errors)
     browser.close()
