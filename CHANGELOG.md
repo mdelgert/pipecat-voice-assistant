@@ -1,0 +1,42 @@
+# Changelog
+
+## v0.2.0 (2026-12-24)
+
+Minimal web UI on a fully local voice assistant.
+
+### Added
+
+- Own web client in `client/`, built on the Pipecat client SDK
+  (`@pipecat-ai/client-js` 1.20.0, `small-webrtc-transport` 1.12.1).
+- Connects on page load; still connects, and explains what to do, when the
+  microphone is blocked or missing or the browser holds back audio.
+- Voice activity status, mute, end/reconnect and a transcript that marks
+  interrupted sentences.
+- Settings with 28 English Kokoro voices, preview and a saved choice.
+- `tests/run.sh ui` checks the controls, voice selection and permission fallbacks.
+
+### Changed
+
+- Replaces the stock Pipecat client at `/client`; video, metrics and logs are
+  no longer shown.
+- The page loads and contacts only the local server, so it no longer needs
+  internet access to open.
+- Installing and updating now need Node.js and npm to build the client.
+
+### Upgrading from v0.1.0
+
+Run `./install.sh`, then `./start.sh`. From an existing checkout,
+`git pull` first: v0.1.0's `update.sh` does not build the client.
+
+### Not included
+
+MCP or tool calling, and cloud models.
+
+### Known limitations
+
+See [Known limitations](README.md#known-limitations). Tested only in Chrome with
+synthesized speech; a real microphone and speakers have not been measured.
+
+## v0.1.0
+
+Baseline: fully local Pipecat voice assistant with the stock Pipecat client.
