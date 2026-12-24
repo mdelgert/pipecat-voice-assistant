@@ -22,6 +22,8 @@ LINES = [
     (37, "Please tell me a long story about a lighthouse keeper, at least ten sentences."),
     (48, "Stop. What is two plus two?"),
 ]
+if sys.argv[2:] == ["ui"]:  # one question, late enough to change the voice first
+    LINES = [(20, "What is the capital of France? Please answer in two sentences.")]
 
 out, rate, timeline = np.zeros(0, dtype=np.float32), 24000, []
 for start, text in LINES:

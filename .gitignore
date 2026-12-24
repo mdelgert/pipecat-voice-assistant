@@ -10,3 +10,7 @@ logs/
 __pycache__/
 *.py[cod]
 .ruff_cache/
+
+# Web client dependencies and build output
+node_modules/
+client/dist/

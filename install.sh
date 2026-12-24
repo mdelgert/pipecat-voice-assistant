@@ -17,6 +17,7 @@ nvidia-smi >/dev/null 2>&1 || { echo "No working NVIDIA driver (nvidia-smi faile
 
 missing=()
 for pkg in uv curl git; do command -v "$pkg" >/dev/null || missing+=("$pkg"); done
+command -v npm >/dev/null || missing+=(nodejs npm)
 command -v ollama >/dev/null || missing+=(ollama-cuda)
 if ((${#missing[@]})); then
   echo "Missing system packages: ${missing[*]}"
@@ -39,4 +40,5 @@ fi
 
 (cd "$ROOT/server" && uv sync --frozen --no-dev)
 "$ROOT/scripts/fetch_models.sh"
+"$ROOT/scripts/build_client.sh"
 echo "Installed. Run $ROOT/start.sh"

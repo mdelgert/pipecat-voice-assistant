@@ -5,18 +5,28 @@ Start it with ../start.sh, which sets the cache and CUDA library paths.
 """
 
 import asyncio
+import io
 import json
 import os
 import time
 import urllib.request
+from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
+import soundfile as sf
 from dotenv import load_dotenv
+from fastapi import HTTPException, Response
+from fastapi.staticfiles import StaticFiles
 from faster_whisper import WhisperModel
 from kokoro_onnx import Kokoro
 from loguru import logger
-from pipecat.frames.frames import LLMRunFrame, MetricsFrame
+from pipecat.frames.frames import (
+    LLMRunFrame,
+    MetricsFrame,
+    TTSUpdateSettingsFrame,
+    UninterruptibleFrame,
+)
 from pipecat.metrics.metrics import ProcessingMetricsData, TTFBMetricsData
 from pipecat.observers.base_observer import BaseObserver, FramePushed
 from pipecat.observers.user_bot_latency_observer import UserBotLatencyObserver
@@ -29,6 +39,7 @@ from pipecat.runner.utils import create_transport
 from pipecat.services.kokoro.tts import KokoroTTSService
 from pipecat.services.ollama.llm import OLLamaLLMService
 from pipecat.services.whisper.stt import WhisperSTTService
+from pipecat.transcriptions.language import Language
 from pipecat.transports.base_transport import BaseTransport, TransportParams
 from pipecat.workers.runner import WorkerRunner
 
@@ -40,6 +51,8 @@ OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen3.5:4b")
 WHISPER_MODEL = os.getenv("WHISPER_MODEL", "large-v3-turbo")
 KOKORO_VOICE = os.getenv("KOKORO_VOICE", "af_heart")
 KOKORO_DIR = ROOT / "models" / "kokoro"
+CLIENT_DIR = ROOT / "client" / "dist"
+PREVIEW_TEXT = "Hi, this is how I sound. What would you like to talk about?"
 METRICS_FILE = ROOT / "logs" / "metrics.jsonl"
 
 SYSTEM_PROMPT = (
@@ -62,20 +75,30 @@ class SharedWhisperSTTService(WhisperSTTService):
         self._model = _whisper
 
 
-_kokoro: Kokoro | None = None
+_kokoro = Kokoro(str(KOKORO_DIR / "kokoro-v1.0.onnx"), str(KOKORO_DIR / "voices-v1.0.bin"))
+# Replies are in English, so offer only the American and British voices.
+VOICES = [v for v in _kokoro.get_voices() if v.startswith(("af_", "am_", "bf_", "bm_"))]
+DEFAULT_VOICE = KOKORO_VOICE if KOKORO_VOICE in VOICES else "af_heart"
+
+
+def voice_settings(voice: str) -> KokoroTTSService.Settings:
+    language = Language.EN_GB if voice.startswith("b") else Language.EN
+    return KokoroTTSService.Settings(voice=voice, language=language)
+
+
+class VoiceUpdateFrame(TTSUpdateSettingsFrame, UninterruptibleFrame):
+    """A voice change that survives an interruption happening around it."""
 
 
 class SharedKokoroTTSService(KokoroTTSService):
     """KokoroTTSService that reuses one ONNX session (CPU, so no extra VRAM)."""
 
     def __init__(self, **kwargs):
-        global _kokoro
         super().__init__(
             model_path=str(KOKORO_DIR / "kokoro-v1.0.onnx"),
             voices_path=str(KOKORO_DIR / "voices-v1.0.bin"),
             **kwargs,
         )
-        _kokoro = _kokoro or self._kokoro
         self._kokoro = _kokoro
 
 
@@ -111,7 +134,9 @@ def record(**fields) -> None:
 
 async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> None:
     """Run the voice bot for one session."""
-    logger.info("Starting bot")
+    body = runner_args.body if isinstance(runner_args.body, dict) else {}
+    voice = body.get("voice") if body.get("voice") in VOICES else DEFAULT_VOICE
+    logger.info(f"Starting bot with voice {voice}")
     warmup = asyncio.create_task(asyncio.to_thread(warm_llm))
 
     stt = SharedWhisperSTTService(
@@ -126,7 +151,7 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
             extra={"reasoning_effort": "none"},
         ),
     )
-    tts = SharedKokoroTTSService(settings=KokoroTTSService.Settings(voice=KOKORO_VOICE))
+    tts = SharedKokoroTTSService(settings=voice_settings(voice))
 
     context = LLMContext()
     # Defaults give Silero VAD, Smart Turn v3 end-of-turn and interruptions.
@@ -170,6 +195,15 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
         context.add_message({"role": "user", "content": "Greet me in one short sentence."})
         await worker.queue_frames([LLMRunFrame()])
 
+    @worker.rtvi.event_handler("on_client_message")
+    async def on_client_message(rtvi, message):
+        if message.type != "set-voice" or not isinstance(message.data, dict):
+            return
+        voice = message.data.get("voice")
+        if voice in VOICES:
+            logger.info(f"Voice set to {voice}")
+            await worker.queue_frames([VoiceUpdateFrame(delta=voice_settings(voice))])
+
     @transport.event_handler("on_client_connected")
     async def on_client_connected(transport, client):
         logger.info("Client connected")
@@ -192,64 +226,61 @@ async def bot(runner_args: RunnerArguments):
 
 
 class LocalOnly:
-    """Limit what the stock /client page may contact.
+    """Forbid the page from loading or contacting anything but this server."""
 
-    Out of the box it asks for Google's STUN server, reports to Sentry and loads
-    Daily's media-device script. The first two aren't needed on localhost: drop
-    the STUN request from /start and block other origins with a
-    Content-Security-Policy. The Daily script is required (the client doesn't
-    start without it), so its download hosts stay allowed.
-    """
-
-    DAILY = b"https://c.daily.co https://c.dailywebrtc.com https://c.dailywebrtc.net"
-    CSP = (
-        b"default-src 'self'; "
-        b"script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob: %(daily)s; "
-        b"style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; "
-        b"media-src 'self' blob:; worker-src 'self' blob:; connect-src 'self' %(daily)s"
-    ) % {b"daily": DAILY}
+    CSP = b"default-src 'self'; img-src 'self' data:; media-src 'self' blob:"
 
     def __init__(self, app):
         self.app = app
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] != "http":
-            return await self.app(scope, receive, send)
-
         async def send_with_csp(message):
             if message["type"] == "http.response.start":
                 headers = [*message["headers"], (b"content-security-policy", self.CSP)]
                 message = {**message, "headers": headers}
             await send(message)
 
-        if scope["method"] == "POST" and scope["path"] == "/start":
-            body, more = b"", True
-            while more:
-                message = await receive()
-                body += message.get("body", b"")
-                more = message.get("more_body", False)
-            try:
-                data = json.loads(body)
-                data.pop("enableDefaultIceServers", None)
-                body = json.dumps(data).encode()
-            except (ValueError, AttributeError):
-                pass
-            headers = [h for h in scope["headers"] if h[0] != b"content-length"]
-            scope = {**scope, "headers": [*headers, (b"content-length", str(len(body)).encode())]}
-            original, sent = receive, False
+        await self.app(scope, receive, send_with_csp if scope["type"] == "http" else send)
 
-            async def receive():
-                nonlocal sent
-                if sent:
-                    return await original()
-                sent = True
-                return {"type": "http.request", "body": body, "more_body": False}
 
-        await self.app(scope, receive, send_with_csp)
+@lru_cache(maxsize=None)
+def preview_wav(voice: str, phonemes: str) -> bytes:
+    samples, rate = _kokoro.create(phonemes, voice=voice, is_phonemes=True)
+    buffer = io.BytesIO()
+    sf.write(buffer, samples, rate, format="WAV", subtype="PCM_16")
+    return buffer.getvalue()
+
+
+def add_web_routes(app) -> None:
+    """Serve our web client and its voice API.
+
+    Must run before the Pipecat runner's main(): the first route that matches
+    wins, so our /client replaces the runner's prebuilt one.
+    """
+
+    @app.get("/api/voices")
+    async def voices():
+        return {"voices": VOICES, "default": DEFAULT_VOICE}
+
+    @app.get("/api/voices/{voice}/preview")
+    async def preview(voice: str):
+        if voice not in VOICES:
+            raise HTTPException(404)
+        # Phonemize on the event loop, like live replies (espeak isn't
+        # thread-safe); run the model off it so a preview doesn't stall audio.
+        lang = "en-gb" if voice.startswith("b") else "en-us"
+        phonemes = _kokoro.tokenizer.phonemize(PREVIEW_TEXT, lang)
+        audio = await asyncio.to_thread(preview_wav, voice, phonemes)
+        return Response(audio, media_type="audio/wav")
+
+    if not (CLIENT_DIR / "index.html").is_file():
+        raise SystemExit("Web client not built: cd client && npm ci && npm run build")
+    app.mount("/client", StaticFiles(directory=CLIENT_DIR, html=True))
 
 
 if __name__ == "__main__":
     from pipecat.runner.run import app, main
 
     app.add_middleware(LocalOnly)
+    add_web_routes(app)
     main()

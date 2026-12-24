@@ -1,4 +1,4 @@
-"""Drive the official /client page in a throwaway headless Chrome with a fake mic.
+"""Drive the /client page in a throwaway headless Chrome with a fake mic.
 
 Usage: uvx --with playwright==1.66.1 python tests/e2e.py MIC.wav OUTDIR [URL]
 Writes OUTDIR/bot.webm (what the browser received) and OUTDIR/browser.json.
@@ -18,7 +18,7 @@ out.mkdir(parents=True, exist_ok=True)
 # Watch the audio level of the sent (mic) and received (bot) tracks, record the bot.
 HOOK = """
 (() => {
-  const t = window.__t = {segments: {user: [], bot: []}, chunks: []};
+  const t = window.__t = {segments: {user: [], bot: []}, chunks: [], messages: []};
   const watch = (track, who) => {
     const ctx = new AudioContext(), an = ctx.createAnalyser();
     an.fftSize = 1024;
@@ -35,6 +35,11 @@ HOOK = """
   };
   const Native = window.RTCPeerConnection;
   window.RTCPeerConnection = class extends Native {
+    createDataChannel(...args) {
+      const dc = super.createDataChannel(...args);
+      dc.addEventListener('message', (e) => t.messages.push(e.data));
+      return dc;
+    }
     constructor(...args) {
       super(...args);
       window.__ice = args[0] && args[0].iceServers;
@@ -73,12 +78,16 @@ with sync_playwright() as p:
     )
     page = browser.new_context(permissions=["microphone"]).new_page()
     hosts = set()
+    errors = []
+    page.on("console", lambda m: m.type == "error" and errors.append(m.text))
+    page.on("pageerror", lambda e: errors.append(str(e)))
     page.on("request", lambda r: hosts.add(r.url.split("/")[2] if "//" in r.url else r.url[:20]))
     page.add_init_script(HOOK)
     page.goto(url)
-    page.get_by_text("initialized", exact=False).first.wait_for()
-    page.wait_for_timeout(1000)
-    page.get_by_role("button", name="Connect", exact=True).click()
+    # No click: the page connects by itself.
+    page.wait_for_selector(
+        "body:not([data-state=connecting]):not([data-state=ended])", timeout=30000
+    )
     page.wait_for_timeout(int(sys.argv[4]) * 1000 if len(sys.argv) > 4 else 68000)
     page.screenshot(path=str(out / "client.png"))
     data = page.evaluate(
@@ -88,11 +97,15 @@ with sync_playwright() as p:
           const blob = new Blob(t.chunks);
           const b64 = await new Promise((r) => { const f = new FileReader();
             f.onload = () => r(f.result.split(',')[1]); f.readAsDataURL(blob); });
-          return {segments: t.segments, ice: window.__ice, audio: b64};
+          return {segments: t.segments, ice: window.__ice, audio: b64,
+            transcript: [...document.querySelectorAll('#transcript p')]
+              .map((p) => `${p.className}: ${p.textContent}`),
+            messages: t.messages};
         }"""
     )
     (out / "bot.webm").write_bytes(base64.b64decode(data.pop("audio")))
     data["request_hosts"] = sorted(hosts)
+    data["console_errors"] = errors
     (out / "browser.json").write_text(json.dumps(data, indent=1))
-    print(json.dumps(data))
+    print(json.dumps(data["transcript"]))
     browser.close()

@@ -29,3 +29,7 @@ CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
 OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
+
+The web client bundles `@pipecat-ai/client-js` and
+`@pipecat-ai/small-webrtc-transport` (BSD 2-Clause, Daily) and their
+dependencies when it is built. The built files are not committed.

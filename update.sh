@@ -12,6 +12,7 @@ main() {
   ((running)) && ./stop.sh
   (cd server && uv sync --frozen --no-dev)
   ./scripts/fetch_models.sh
+  ./scripts/build_client.sh
   if ((running)); then ./start.sh; else echo "Updated. Run ./start.sh"; fi
 }
 

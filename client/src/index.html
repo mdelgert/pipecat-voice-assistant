@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Voice assistant</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="style.css" />
+    <script type="module" src="app.js"></script>
+  </head>
+  <body data-state="connecting">
+    <header>
+      <button id="settings-open" type="button" class="quiet">Settings</button>
+    </header>
+    <main>
+      <div class="orb" aria-hidden="true"></div>
+      <p id="status" role="status">Connecting…</p>
+      <div id="notice" class="notice" hidden>
+        <span id="notice-text"></span>
+        <button id="notice-action" type="button"></button>
+      </div>
+      <p id="error" class="notice error" role="alert" hidden></p>
+      <div class="controls">
+        <button id="mute" type="button" aria-pressed="false" disabled>Mute</button>
+        <button id="end" type="button">End</button>
+      </div>
+      <div id="transcript" role="log" aria-label="Transcript"></div>
+    </main>
+    <dialog id="settings">
+      <form method="dialog">
+        <label for="voice">Voice</label>
+        <div class="row">
+          <select id="voice"></select>
+          <button id="preview" type="button">Preview</button>
+        </div>
+        <p class="hint">A new voice applies from the next reply.</p>
+        <button class="done">Done</button>
+      </form>
+    </dialog>
+    <audio id="bot-audio" autoplay></audio>
+  </body>
+</html>

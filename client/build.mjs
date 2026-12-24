@@ -1,0 +1,18 @@
+import { build } from "esbuild";
+import { cp, mkdir, rm } from "node:fs/promises";
+
+await rm("dist", { recursive: true, force: true });
+await mkdir("dist");
+await build({
+  entryPoints: ["src/main.js"],
+  bundle: true,
+  minify: true,
+  format: "esm",
+  target: "es2022",
+  outfile: "dist/app.js",
+  // The transport's default media manager is Daily's, which downloads its code
+  // from c.daily.co. We pass our own (src/media.js), so leave daily-js out.
+  alias: { "@daily-co/daily-js": "./src/no-daily.js" },
+});
+await cp("src/index.html", "dist/index.html");
+await cp("src/style.css", "dist/style.css");
