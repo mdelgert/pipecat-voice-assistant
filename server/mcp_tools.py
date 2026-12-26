@@ -9,6 +9,7 @@ import asyncio
 import dataclasses
 import time
 
+import httpx
 from loguru import logger
 from mcp import StdioServerParameters
 from mcp.client.session_group import StreamableHttpParameters
@@ -34,6 +35,16 @@ def _client(server: Server) -> MCPClient:
     return MCPClient(
         server_params=params, tools_filter=server.tools, tools_arguments=server.arguments
     )
+
+
+async def _refused(server: Server) -> bool:
+    """Whether the server turns our credentials away. The SDK's error doesn't say."""
+    try:
+        async with httpx.AsyncClient(trust_env=False, timeout=5) as http:
+            response = await http.post(server.url, headers=server.request_headers(), json={})
+    except (httpx.HTTPError, ConfigError):
+        return False
+    return response.status_code in (401, 403)
 
 
 def _gate(server: Server, tool: FunctionSchema, confirmations: Confirmations, emit):
@@ -120,10 +131,8 @@ class McpTools:
             return server, [], str(error)
         except Exception as error:  # the text can hold URLs or headers
             logger.error(f"MCP {server.name}: {type(error).__name__}")
-            response = getattr(error, "response", None)
-            code = getattr(response, "status_code", None)
-            why = "sign-in refused" if code in (401, 403) else "could not connect"
-            return server, [], why
+            refused = server.url and await _refused(server)
+            return server, [], "sign-in refused" if refused else "could not connect"
 
     async def connect(self) -> list[FunctionSchema]:
         taken: set[str] = set()

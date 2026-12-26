@@ -100,7 +100,7 @@ async def main(folder: Path) -> None:
         assert set(tools) == {"list_notes", "read_note", "slow_report", "long_text",
                               "delete_note", "secret_admin"}  # fmt: skip
         assert status["notes"]["tools"] == 5 and not status["notes"]["problem"]
-        assert status["badtoken"]["tools"] == 0 and status["badtoken"]["problem"]
+        assert status["badtoken"]["tools"] == 0 and status["badtoken"]["problem"] == "sign-in refused", status
         assert status["down"]["tools"] == 0 and status["down"]["problem"]
         print("PASS  discovery; bad token and dead server only lose their own tools")
 

@@ -60,7 +60,7 @@ with tempfile.TemporaryDirectory() as temporary, sync_playwright() as p:
             page.wait_for_selector("#confirm[open]", timeout=60000)
             shown = page.inner_text("#confirm-arguments")
             check(f"{answer}: the question shows the tool and arguments",
-                  page.inner_text("#confirm-tool") == "delete_note" and "garage" in shown, shown)
+                  page.inner_text("#confirm-tool") == "delete_note" and "garage" in shown.lower(), " ".join(shown.split()))
             check(f"{answer}: nothing has run yet", deleted() == 0)
             check(f"{answer}: Allow can't be hit by a stray click",
                   page.is_disabled("#confirm-allow"))
