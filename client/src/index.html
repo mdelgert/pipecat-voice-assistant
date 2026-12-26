@@ -54,7 +54,8 @@
       <div class="tabs" role="tablist">
         <button type="button" role="tab" data-tab="voice" aria-selected="true">Voice</button>
         <button type="button" role="tab" data-tab="models" aria-selected="false">Models</button>
-        <button type="button" role="tab" data-tab="tool-servers" aria-selected="false">Tools</button>
+        <button type="button" role="tab" data-tab="tool-servers" aria-selected="false">MCP Servers</button>
+        <button type="button" role="tab" data-tab="instructions" aria-selected="false">Instructions</button>
         <button type="button" role="tab" data-tab="diagnostics" aria-selected="false">Diagnostics</button>
       </div>
 
@@ -65,6 +66,8 @@
           <button id="preview" type="button">Preview</button>
         </div>
         <p class="hint">A new voice applies from the next reply.</p>
+        <label class="check"><input id="mic-start" type="checkbox" /> Turn the microphone on when I open a chat</label>
+        <p class="hint">Off unless you tick it. Applies to this browser.</p>
       </section>
 
       <section id="tab-models" role="tabpanel" hidden>
@@ -79,8 +82,10 @@
         <label for="p-key">API key</label>
         <div class="row"><input id="p-key" type="password" autocomplete="off" /><button id="p-forget" type="button">Forget</button></div>
         <label class="check"><input id="p-off" type="checkbox" /> Sends data off this computer, even though its address is local</label>
+        <label class="check"><input id="p-enabled" type="checkbox" /> Offer in chats</label>
         <label class="check"><input id="p-default" type="checkbox" /> Use for new chats</label>
         <div class="row"><button id="p-save" type="button" class="primary">Save</button><button id="p-test" type="button">Save and test</button><button id="p-remove" type="button">Remove</button></div>
+        <div class="row"><button id="p-copy" type="button">Add another model from this provider</button></div>
         <p id="p-result" class="hint" role="status"></p>
         <p class="hint">Keys are stored on this computer in a file only you can read, and are never sent back to this page.</p>
       </section>
@@ -89,7 +94,18 @@
         <div id="t-list"></div>
         <div class="row"><input id="t-name" placeholder="Name" aria-label="New server name" maxlength="40" /><input id="t-url" type="url" placeholder="http://127.0.0.1:3000/mcp" aria-label="New server address" /><button id="t-add" type="button">Add</button></div>
         <p id="t-result" class="hint" role="status"></p>
-        <p class="hint">A tool is used only if you turn it on. Servers that run a command are defined in <code id="t-file"></code>.</p>
+        <p class="hint">Enter a server on this computer as http://127.0.0.1:port/mcp, or a remote one with https. A tool is used only if you turn it on. Servers that run a command are defined in <code id="t-file"></code>.</p>
+      </section>
+
+      <section id="tab-instructions" role="tabpanel" hidden>
+        <label for="i-list">Profile</label>
+        <select id="i-list"></select>
+        <label for="i-name">Name</label><input id="i-name" maxlength="60" />
+        <label for="i-text">What the assistant is told</label>
+        <textarea id="i-text" rows="8"></textarea>
+        <div class="row wrap"><button id="i-use" type="button" class="primary">Use this profile</button><button id="i-save" type="button">Save</button><button id="i-new" type="button">Save as new</button><button id="i-reset" type="button">Reset</button></div>
+        <p id="i-result" class="hint" role="status"></p>
+        <p class="hint">Always added, to keep tool results in their place: <span id="i-always"></span></p>
       </section>
 
       <section id="tab-diagnostics" role="tabpanel" hidden>
@@ -107,7 +123,7 @@
         <div id="events-list"></div>
       </section>
       </section>
-      <form method="dialog"><button class="done">Done</button></form>
+      <button id="settings-done" type="button" class="done">Done</button>
       <form id="sign-out" method="post" action="/logout" hidden><button>Sign out</button></form>
     </dialog>
 

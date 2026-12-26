@@ -58,7 +58,8 @@ PORT=7861 ./start.sh             # http://localhost:7861/client/
 ./stop.sh
 ```
 
-For T3, run `scripts/t3_token.sh issue` first (read-only; `--write` to test a
+To use T3, add [`docs/examples/mcp-t3.json`](examples/mcp-t3.json) to that file,
+run `scripts/t3_token.sh issue` first (read-only; `--write` to test a
 send) and `scripts/t3_token.sh revoke` afterwards. This build keeps its own chats
 and settings, which V1 ignores.
 
@@ -75,6 +76,7 @@ git merge --ff-only mcp-voice
 (cd server && uv sync --frozen --no-dev)
 scripts/build_client.sh
 cp -n mcp.example.json ~/.config/pipecat-voice-assistant/mcp.json
+# For T3: merge docs/examples/mcp-t3.json into mcp.json, then
 scripts/t3_token.sh issue        # or: issue --write
 systemd-run --user --unit=pipecat-v1-live --collect --service-type=oneshot \
   --remain-after-exit --working-directory="$PWD" "$PWD/start.sh"

@@ -6,6 +6,7 @@
 #   tests/run.sh ui     controls, voice setting and permission fallbacks
 #   tests/run.sh tools  a spoken delete needs a click
 #   tests/run.sh mic    microphone off unless clicked, idle, lock
+#   tests/run.sh settings closing safely, offered models, MCP sign-in, instructions
 #   tests/run.sh remote sign-in and voice from a phone-sized page over an HTTPS proxy
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -52,6 +53,10 @@ case ${1:-} in
     ./start.sh >/dev/null
     timeout 240 uvx --with playwright==1.66.1 --with numpy python tests/ui.py \
       logs/ui-mic.wav logs/bot.log "$url" ;;
+  settings)
+    wav ui-mic.wav ui
+    ./start.sh >/dev/null
+    timeout 500 uvx --with playwright==1.66.1 python tests/settings_ui.py logs/ui-mic.wav "$url" ;;
   remote)
     wav ui-mic.wav ui
     export VOICE_HOSTS=voice.test

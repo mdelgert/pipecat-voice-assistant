@@ -41,10 +41,12 @@ from pipecat.workers.runner import WorkerRunner
 
 from auth import Auth
 from guard import Guard, is_loopback
+from instructions import Instructions
 from llm import llm_service, log_filter, warm_llm
 from mcp_config import Confirmations, load
 from mcp_tools import McpTools
 from mic import MicSession, idle_seconds, screen_locked
+from oauth import OAuth
 from settings import Providers, ToolServers, data_dir
 from speech import (
     DEFAULT_VOICE,
@@ -69,6 +71,8 @@ PROVIDERS = Providers()
 SERVERS = ToolServers()
 STORE = Store(data_dir() / "chats.db")
 AUTH = Auth()
+INSTRUCTIONS = Instructions()
+OAUTH = OAuth()
 # Only one page may use the microphone; a newer one ends the older session.
 ACTIVE: dict = {}  # the running session: its runner and how to end it
 
@@ -111,6 +115,8 @@ def record(**fields) -> None:
 
 def blocked_reason(provider, chat: dict | None, consent: str | None) -> str:
     """Why this session must not call the model, or ''."""
+    if not provider.enabled:
+        return f"{provider.name} is turned off. Choose another model, or turn it on in Settings."
     if provider.problem:
         return f"{provider.name}: {provider.problem.lower()}. Set it up in Settings."
     agreed = {consent, *(chat["shared"] if chat else [])}
@@ -135,7 +141,7 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
         STORE.use(chat["id"], provider.id, consent)
 
     stt = stt_service()
-    llm = llm_service(provider)
+    llm = llm_service(provider, INSTRUCTIONS.prompt())
     warmup = asyncio.create_task(warm_llm(llm, provider))
     tts = tts_service(voice)
 
@@ -215,7 +221,7 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
         else:  # a question for the page
             await notify(event)
 
-    tools = McpTools([], confirmations, emit)
+    tools = McpTools([], confirmations, emit, OAUTH)
 
     async def silence():
         """Close the gate and forget anything half-heard."""
@@ -256,7 +262,7 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
         servers, problems = load(SERVERS.path)
         for problem in problems:
             logger.error(f"MCP settings: {problem}")
-        tools = McpTools(servers, confirmations, emit)
+        tools = McpTools(servers, confirmations, emit, OAUTH)
         context.set_tools(ToolsSchema(standard_tools=await tools.connect()))
         problems = [{"name": "settings", "tools": 0, "problem": p} for p in problems]
         await notify({"type": "servers", "servers": tools.status + problems})
@@ -384,6 +390,6 @@ if __name__ == "__main__":
     if not is_loopback(listening_on(sys.argv)) and not AUTH.enabled:
         raise SystemExit("Listening on the network needs a password: scripts/password.sh set")
     app.add_middleware(Guard, auth=AUTH, on_sign_out=end_sessions)
-    add_api(app, STORE, PROVIDERS, SERVERS)
+    add_api(app, STORE, PROVIDERS, SERVERS, INSTRUCTIONS, OAUTH)
     add_page(app, CLIENT_DIR, VOICES, DEFAULT_VOICE, IDLE_SECONDS, preview, AUTH)
     main()

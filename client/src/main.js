@@ -12,6 +12,7 @@ const $ = (id) => document.getElementById(id);
 const VOICE_KEY = "voice-assistant.voice";
 const CHAT_KEY = "voice-assistant.chat";
 const SIDEBAR_KEY = "voice-assistant.sidebar";
+const MIC_START_KEY = "voice-assistant.mic-start"; // "on", or muted
 // Opened on the computer that runs the assistant, rather than from another device.
 const LOCAL_PAGE = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
 const MIC_HELP = {
@@ -100,6 +101,8 @@ let providerId = null;
 let blocked = ""; // why this session can't talk to a model
 let toolsReady = false; // a message typed before then would wait, or be lost
 let settingsDirty = false;
+let sessionSeen = false; // the server has said whether this session may talk
+let autoMic = false; // the setting asks for the microphone once this connection is up
 const transcript = createTranscript($("messages"), $("empty"));
 const provider = () => providers.providers.find((p) => p.id === providerId);
 
@@ -193,9 +196,11 @@ $("confirm").onclose = () => {
 
 function serverMessage(message) {
   if (message?.type === "session") {
+    sessionSeen = true;
     blocked = message.blocked;
     fail(blocked);
     render();
+    maybeStartMic();
   } else if (message?.type === "servers") {
     toolsReady = true;
     showServers(message.servers);
@@ -271,7 +276,7 @@ async function consent() {
 let attempt = 0; // only the newest request to connect goes through
 let starting = null; // the connection being made
 
-async function connect() {
+async function connect({ auto = false } = {}) {
   const mineAttempt = ++attempt;
   fail("");
   phase = "connecting";
@@ -281,6 +286,10 @@ async function connect() {
   offReason = null;
   micError = null;
   blocked = "";
+  sessionSeen = false;
+  // Only opening a chat or clicking Connect may use the setting: never a reconnect of our
+  // own, which could undo a microphone that was turned off.
+  autoMic = auto && stored.get(MIC_START_KEY) === "on";
   toolsReady = false;
   $("tools").hidden = true;
   render();
@@ -336,6 +345,7 @@ async function connect() {
         // The preference may have changed while connecting.
         if (voice) mine.sendClientMessage("set-voice", { voice });
         render();
+        maybeStartMic();
       }),
       onDisconnected: on(() => {
         muted = true;
@@ -477,12 +487,26 @@ function stopSpeaking() {
   render();
 }
 
+// Only for someone who ticked the setting, once per connection, on a visible page.
+function maybeStartMic() {
+  if (!autoMic || phase !== "ready" || !sessionSeen || blocked || document.hidden) return;
+  autoMic = false;
+  startTalking();
+}
+
 /* ---------- chats and models ---------- */
 
+// Only models that are set up and switched on can be picked.
+const offered = () => providers.providers.filter((p) => p.offered);
+
 function showProviders() {
+  if (!offered().some((p) => p.id === providerId)) {
+    providerId = offered().some((p) => p.id === providers.default) ? providers.default : offered()[0]?.id ?? providers.default;
+  }
   $("provider").replaceChildren(
-    ...providers.providers.map((p) => new Option(`${p.name}${p.model ? ` · ${p.model}` : ""}`, p.id))
+    ...offered().map((p) => new Option(`${p.name}${p.model ? ` · ${p.model}` : ""}`, p.id))
   );
+  if (!offered().length) $("provider").append(new Option("No model set up: see Settings", providerId));
   $("provider").value = providerId;
 }
 
@@ -497,7 +521,7 @@ async function openChat(id) {
   if (mine !== opening) return; // another chat was picked meanwhile
   chat = found?.id ?? null;
   shared = found?.shared ?? [];
-  const known = providers.providers.some((p) => p.id === found?.provider);
+  const known = offered().some((p) => p.id === found?.provider);
   providerId = known ? found.provider : providers.default;
   stored.set(CHAT_KEY, chat);
   $("title").textContent = found?.title ?? "New chat";
@@ -505,7 +529,7 @@ async function openChat(id) {
   history.select(chat);
   showProviders();
   if (matchMedia("(max-width: 760px)").matches) sidebar(false);
-  await connect();
+  await connect({ auto: true });
 }
 
 const history = createHistory({
@@ -574,6 +598,8 @@ $("voice").onchange = () => {
   if (phase === "ready") client?.sendClientMessage("set-voice", { voice });
 };
 $("preview").onclick = playPreview;
+$("mic-start").checked = stored.get(MIC_START_KEY) === "on";
+$("mic-start").onchange = () => stored.set(MIC_START_KEY, $("mic-start").checked ? "on" : null);
 for (const tab of document.querySelectorAll("[role=tab]")) {
   tab.onclick = () => {
     for (const other of document.querySelectorAll("[role=tab]")) {
@@ -585,10 +611,41 @@ for (const tab of document.querySelectorAll("[role=tab]")) {
   };
 }
 $("stop").onclick = $("wave-button").onclick = stopSpeaking;
-$("settings-open").onclick = async () => {
+async function openSettings(tab) {
   settingsDirty = false;
   $("settings").showModal();
+  if (tab) document.querySelector(`[role=tab][data-tab="${tab}"]`)?.click();
   await settings.open(providerId).catch((error) => fail(error.message));
+}
+$("settings-open").onclick = () => openSettings();
+
+// Done, Escape and a click outside all close it, and none drops an edit unasked.
+function closeSettings() {
+  if (settings.unsaved() && !confirm("Discard your unsaved changes?")) return;
+  $("settings").close();
+}
+const outside = (event) => {
+  const box = $("settings").getBoundingClientRect();
+  return event.target === $("settings") && (event.clientX < box.left || event.clientX > box.right ||
+    event.clientY < box.top || event.clientY > box.bottom);
+};
+let pressedOutside = false; // a text selection that ends outside is not a click there
+// Braces matter: a handler that returns false cancels the click, so no box could be ticked.
+$("settings").onpointerdown = (event) => {
+  pressedOutside = outside(event);
+};
+$("settings").onclick = (event) => {
+  if (pressedOutside && outside(event)) closeSettings();
+};
+$("settings-done").onclick = closeSettings;
+$("settings").onkeydown = (event) => {
+  if (event.key !== "Escape") return;
+  event.preventDefault();
+  closeSettings();
+};
+$("settings").oncancel = (event) => {
+  event.preventDefault();
+  closeSettings();
 };
 $("settings").onclose = async () => {
   stopPreview();
@@ -631,13 +688,14 @@ $("composer").onsubmit = (event) => {
   render();
 };
 $("mute").onclick = () => (muted ? startTalking() : micOff(null));
-$("end").onclick = () => (phase === "ended" ? connect() : end());
+$("end").onclick = () => (phase === "ended" ? connect({ auto: true }) : end());
 $("notice-action").onclick = play;
 addEventListener("pagehide", () => end());
 document.addEventListener("freeze", () => micOff(null));
 // A phone that locks or switches app must not keep listening.
 document.addEventListener("visibilitychange", () => {
   if (document.hidden && matchMedia("(pointer: coarse)").matches) micOff(null);
+  if (!document.hidden) maybeStartMic(); // a chat that connected out of sight
 });
 addEventListener("pageshow", (event) => event.persisted && connect());
 
@@ -651,3 +709,9 @@ try {
 }
 await history.load();
 await openChat(stored.get(CHAT_KEY));
+// Back from an MCP server's sign-in page.
+const wanted = new URLSearchParams(location.search).get("settings");
+if (wanted === "tool-servers") {
+  window.history.replaceState(null, "", location.pathname);
+  await openSettings(wanted);
+}

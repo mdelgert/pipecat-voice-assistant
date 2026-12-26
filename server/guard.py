@@ -163,7 +163,7 @@ class Guard:
         secure = scope.get("scheme") == "https" or headers.get(b"origin", b"").startswith(
             b"https://")
         response.set_cookie(self.cookie_name(headers), self.auth.sign_in(address, version),
-                            max_age=SESSION_SECONDS, httponly=True, samesite="strict",
+                            max_age=SESSION_SECONDS, httponly=True, samesite="lax",  # sent when a sign-in page sends the browser back
                             secure=secure)
         return response
 

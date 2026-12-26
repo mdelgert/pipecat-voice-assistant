@@ -3,13 +3,18 @@
 guard.py decides who gets this far. No GPU or model is needed to import this.
 """
 
+import hashlib
+import html
+
 from fastapi import HTTPException, Request, Response
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
+from guard import Guard
+from instructions import Instructions
 from llm import test_provider
 from mcp_config import ConfigError
-from mcp_tools import discover
+from mcp_tools import discover, probe
 
 
 async def _body(request: Request) -> dict:
@@ -24,7 +29,16 @@ async def _body(request: Request) -> dict:
     return body
 
 
-def add_api(app, store, providers, servers) -> None:
+def _session_id(request: Request) -> str:
+    """Which browser this is, so only the one that started a sign-in can finish it."""
+    headers = dict(request.scope["headers"])
+    jar = request.cookies.get(Guard.cookie_name(headers), "local")
+    return hashlib.sha256(jar.encode()).hexdigest()
+
+
+def add_api(app, store, providers, servers, instructions=None, oauth=None) -> None:
+    instructions = instructions or Instructions(providers.folder)
+
     @app.exception_handler(ConfigError)
     async def refused(request, error):
         return JSONResponse({"detail": str(error)}, status_code=400)
@@ -88,21 +102,93 @@ def add_api(app, store, providers, servers) -> None:
     async def list_servers():
         return {"servers": servers.list(), "file": str(servers.path)}
 
+    def address(name: str) -> str | None:
+        """The address its tokens are kept under, with any ${VAR} filled in."""
+        try:
+            return servers.server(name).url
+        except ConfigError:
+            return None
+
+    async def forget_oauth(name: str, url: str | None):
+        """Delete tokens this server stops using, unless another one shares them."""
+        shared = any(s["oauth"] and s["name"] != name and address(s["name"]) == url
+                     for s in servers.list())
+        if oauth and url and not shared:
+            await oauth.forget(url)
+
+    def uses_oauth(name: str) -> bool:
+        return any(s["name"] == name and s["oauth"] for s in servers.list())
+
     @app.put("/api/tools/{name}")
     async def save_server(name: str, request: Request):
-        servers.save(name, await _body(request))
+        fields = await _body(request)
+        old = address(name) if uses_oauth(name) else None
+        servers.save(name, fields)
+        if old and (not uses_oauth(name) or address(name) != old):
+            await forget_oauth(name, old)
         return await list_servers()
 
     @app.delete("/api/tools/{name}")
     async def remove_server(name: str):
+        old = address(name) if uses_oauth(name) else None
         servers.remove(name)
+        await forget_oauth(name, old)
         return await list_servers()
 
     @app.post("/api/tools/{name}/test")
     async def check_server(name: str, request: Request):
         await _body(request)
-        tools, problem = await discover(servers.server(name))
-        return {"tools": tools, "problem": problem}
+        server = servers.server(name)
+        status = await probe(server, oauth)
+        tools, problem = await discover(server, oauth)
+        if not problem and status["state"] == "command":
+            status = {"state": "connected", "detail": "Running on this computer"}
+        return {"tools": tools, "problem": problem, "status": status}
+
+    @app.get("/api/tools/{name}/status")
+    async def server_status(name: str):
+        try:
+            server = servers.server(name)
+        except ConfigError as error:
+            return {"status": {"state": "error", "detail": str(error)}}
+        return {"status": await probe(server, oauth)}
+
+    @app.post("/api/tools/{name}/signin")
+    async def sign_in(name: str, request: Request):
+        await _body(request)
+        server = servers.server(name)
+        origin = request.headers.get("origin")  # guard.py checked it names this page
+        if not oauth or not server.url or not origin:
+            raise ConfigError("This server has no sign-in page")
+        url = await oauth.start(server.url, origin, _session_id(request),
+                                {"server": name, "url": servers.entry(name)["url"]})
+        return {"url": url}
+
+    @app.get("/api/oauth/{issuer}/callback")
+    async def signed_in(issuer: str, request: Request):
+        try:
+            if not oauth:
+                raise ConfigError("Sign-in is not available")
+            data = await oauth.finish(str(request.url), _session_id(request))
+            servers.signed_in_with_oauth(data["server"], data["url"])
+        except ConfigError as error:
+            return HTMLResponse(f"<p>{html.escape(str(error))}</p>"
+                                "<p><a href='/client/'>Back to the assistant</a></p>", 400)
+        return RedirectResponse("/client/?settings=tool-servers", status_code=303)
+
+    @app.get("/api/instructions")
+    async def list_instructions():
+        return instructions.listing()
+
+    @app.put("/api/instructions/{key}")
+    async def save_instructions(key: str, request: Request):
+        instructions.save(key, await _body(request))
+        return instructions.listing()
+
+    @app.delete("/api/instructions/{key}")
+    async def reset_instructions(key: str):
+        instructions.reset(key)
+        return instructions.listing()
 
 
 def add_page(app, folder, voices: list[str], default: str, idle: int, preview, auth) -> None:

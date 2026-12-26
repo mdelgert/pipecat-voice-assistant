@@ -54,8 +54,8 @@ with sync_playwright() as p:
     page.click("button")
     page.wait_for_url(f"{BASE}/client/")
     cookie = context.cookies()[0]
-    check("the session cookie is Secure, HttpOnly and same-site only",
-          cookie["secure"] and cookie["httpOnly"] and cookie["sameSite"] == "Strict")
+    check("the session cookie is Secure, HttpOnly and same-site",
+          cookie["secure"] and cookie["httpOnly"] and cookie["sameSite"] == "Lax")
     check("the page is a secure context, so it may use a microphone",
           page.evaluate("isSecureContext"))
     page.wait_for_selector("#connection[data-phase=ready]", timeout=60000)

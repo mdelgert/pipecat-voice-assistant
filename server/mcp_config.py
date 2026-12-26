@@ -26,6 +26,10 @@ class ConfigError(Exception):
     """A problem in the settings, with a message that is safe to show."""
 
 
+class SignInUnreachable(ConfigError):
+    """The server's sign-in service did not answer, so whether we are signed in is unknown."""
+
+
 @dataclass
 class Server:
     name: str
@@ -35,6 +39,7 @@ class Server:
     env: dict[str, str] = field(default_factory=dict)
     headers: dict[str, str] = field(default_factory=dict)
     token_file: Path | None = None
+    oauth: bool = False  # signed in through the server's own sign-in page
     allow: list[str] = field(default_factory=list)
     confirm: list[str] = field(default_factory=list)
     parameters: dict[str, list[str]] = field(default_factory=dict)  # exposed to the model
@@ -102,6 +107,7 @@ def parse_server(name: str, entry: dict) -> Server:
         if parts.scheme == "http" and parts.hostname not in LOOPBACK:
             raise ConfigError(f"{name}: plain http is only for this computer")
         server.url = parts.geturl()
+        server.oauth = entry.get("auth") == "oauth"
         server.headers = {k: _expand(v, name) for k, v in entry.get("headers", {}).items()}
         if entry.get("bearerTokenFile"):
             server.token_file = Path(_expand(entry["bearerTokenFile"], name)).expanduser()

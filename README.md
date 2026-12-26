@@ -43,19 +43,25 @@ at login) and `--yes`.
 
 - **History** (left): your chats, newest first. New, rename (✎), delete (✕),
   and click one to carry on with it. ☰ hides the panel.
-- **Model** (top right): who answers in this chat. Each reply is labelled with
+- **Model** (top right): who answers in this chat, from the models you have set
+  up and left switched on. Each reply is labelled with
   its provider and model. Changing it keeps the conversation and your tools.
 - **Below the chat**: type and press Enter (Shift+Enter for a new line), or
   click **Start talking**. What you say appears as your message. **Stop** cuts a
   reply off. The violet bars move with the assistant's voice.
 - **Under a reply**, "tool calls" opens to show which tools ran, how long they
   took and the names of what was sent, never the values or results.
-- **Settings**: voice, model providers, tool servers and diagnostics.
+- **Settings**: voice and microphone, models, MCP servers, instructions and
+  diagnostics. Done, Esc or a click outside returns to your chat; unsaved edits
+  are asked about first.
 
 ## Models
 
 Choose in the header; set up in **Settings → Models**. **Save and test** lists the
-provider's models without sending anything you said.
+provider's models without sending anything you said. Providers you have not set up
+are listed as **Available to set up** and stay out of the header; untick **Offer in
+chats** to hide one you have. **Add another model from this provider** makes a
+second entry that shares its address and key.
 
 | Provider | Needs | Tested against |
 |---|---|---|
@@ -81,7 +87,8 @@ All in `~/.config/pipecat-voice-assistant/`, readable by you alone:
 |---|---|
 | `config.env` | `KEY=value` lines, below ([example](config.env.example)) |
 | `providers.json`, `secrets.json` | Providers from the page, and their keys |
-| `mcp.json`, `tokens/` | Tool servers and their tokens |
+| `mcp.json`, `tokens/`, `oauth/` | MCP servers and their sign-ins |
+| `instructions.json` | Your changes to the assistant's instructions |
 | `auth.json`, `sessions.json` | The sign-in, hashed, if you set one |
 
 Chats are in `~/.local/share/pipecat-voice-assistant/chats.db`. Keys and tokens
@@ -100,17 +107,28 @@ the page, and changing a provider's or server's address forgets them.
 
 The environment wins over the file.
 
-## Tools
+## MCP servers
 
-Without any server the assistant only talks. In **Settings → Tools**, add a
-server by address, paste its token if it needs one, **Test and list tools**, then
-set each tool you want to **Ask first** or **Run without asking** and **Save**.
-Everything starts off. Signing in means pasting a token: browser-based OAuth is
-not supported.
+Without any server the assistant only talks. In **Settings → MCP Servers**, add a
+server by address: `http://127.0.0.1:port/mcp` for one on this computer, `https`
+for any other. Its status says what it needs:
+
+| Status | What to do |
+|---|---|
+| Connected, no sign-in needed | Nothing |
+| Sign in needed: a token | Paste the token, then **Test and list tools** |
+| Sign in needed (OAuth) | **Sign in with OAuth**; the server's page sends you back |
+| Could not reach the address | Check the server is running and the address |
+
+Open a server to see the tools it offers, set the ones you want to **Ask first** or
+**Run without asking**, and **Save**. Everything starts off. OAuth tokens are kept
+in the `oauth/` folder beside your settings and renewed by themselves; **Sign out**
+deletes them. OAuth needs a server that lets clients register themselves, and has
+been tried against a test server only.
 
 The page writes `mcp.json`. A server that runs a local command can only be added
-there by hand, so that a web page can never decide what your computer runs. Start
-from [`mcp.example.json`](mcp.example.json), which has a clock and T3 Code:
+there by hand, so that a web page can never decide what your computer runs.
+[`mcp.example.json`](mcp.example.json) adds a clock:
 
 ```bash
 cp mcp.example.json ~/.config/pipecat-voice-assistant/mcp.json
@@ -147,10 +165,18 @@ Some servers need an older MCP library than others: the example runs the clock
 with `uvx --with "mcp<2"`. The first run downloads it, which can exceed the 15 s
 connection limit; reconnect after it has finished.
 
-### T3 Code
+## Instructions
 
-T3 is an ordinary entry. Sign in once, with T3 Code running and its `t3` command
-installed:
+**Settings → Instructions** shows what the assistant is told. Edit it, or pick a
+profile: General, Requirements gathering, Research or Execution. **Reset** restores
+a built-in one, and **Save as new** keeps your own. A short set of rules about tool
+results is always added. A change applies from the next connection.
+
+### Example: T3 Code
+
+T3 Code is one MCP server among any. To add it with sensible permissions, merge
+[`docs/examples/mcp-t3.json`](docs/examples/mcp-t3.json) into your `mcp.json`, then
+sign in once, with T3 Code running and its `t3` command installed:
 
 ```bash
 scripts/t3_token.sh issue           # read-only: list, search and read threads
@@ -182,11 +208,13 @@ scripts/password.sh set
 
 ## The microphone
 
-- Loading, reloading, going back, reconnecting and restarting the backend never
-  request the microphone. **Start talking** is the only thing that does.
+- It starts muted. Loading, reloading, reconnecting and restarting the backend do
+  not request the microphone unless you tick **Settings → Voice → Turn the
+  microphone on when I open a chat** (per browser, off by default). Then opening
+  the page or a chat, or clicking Connect, turns it on.
 - It turns off, and releases the device, on **Mute**, **Disconnect**, leaving the
   page, a voice preview, a lost device, a locked screen, and after 3 minutes with
-  nothing said. Nothing turns it back on but another click.
+  nothing said. Nothing turns it back on by itself.
 - Only one page can be connected. A newer one ends the older one's session.
 - Screen locking is detected from Hyprland. Elsewhere only the idle timeout applies.
 - Anything heard as speech counts as activity. Mute when you step away.
@@ -223,7 +251,8 @@ Browser microphone → WebRTC → VAD and end-of-turn → Whisper → language m
 | `server/llm.py` | Provider → model service, the prompt, connection test |
 | `server/transcript.py` | What gets recorded and streamed to the page |
 | `server/store.py` | Chats in SQLite |
-| `server/settings.py` | Providers, keys, tool servers |
+| `server/settings.py` | Providers, keys, MCP servers |
+| `server/instructions.py`, `oauth.py` | What the assistant is told; OAuth sign-in |
 | `server/web.py` | The API |
 | `server/guard.py`, `auth.py` | Who gets in: origin checks, sign-in, sessions |
 | `server/mcp_config.py`, `mcp_tools.py` | Tool rules, confirmation and limits |

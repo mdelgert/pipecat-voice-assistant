@@ -36,7 +36,10 @@ look for another source.
 
 ## Configure
 
-Models and tool servers: **Settings** in the page. Keys and tokens are for the
+Models, MCP servers and instructions: **Settings** in the page. For use from a
+phone or another computer, follow `docs/REMOTE_ACCESS.md`; the user chooses and
+types the password (`scripts/password.sh set`).
+ Keys and tokens are for the
 user to type there; never read `secrets.json` or `tokens/`, and never choose a
 remote model or agree to share a chat for them. The rest is
 `~/.config/pipecat-voice-assistant/config.env` (see `config.env.example`); a
@@ -55,6 +58,7 @@ after editing files: `./stop.sh && ./start.sh`. Never open `chats.db`.
 | Port in use | Another instance; `--port` or `PORT=` |
 | `sign-in refused` | The T3 token expired or was revoked |
 | `could not connect` | The server is not running, or its first download is still going |
+| `not signed in` | **Settings → MCP Servers** says whether it wants a token or OAuth |
 | `not signed in (no token file)` | `scripts/t3_token.sh issue` has not been run |
 | It answers without using a tool | The tool is not listed, or the model is too weak; `tests/llm_eval.py` |
 | Mic turns itself off | Idle timeout or screen lock; this is intended |

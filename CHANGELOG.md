@@ -8,6 +8,15 @@ A generic voice assistant with MCP tools. T3 Code is now one ordinary server.
   connection; a configurable listening address (this computer by default); HTTPS
   reverse proxy and Tailscale setup in `docs/REMOTE_ACCESS.md`. A phone releases
   its microphone when locked or switched away from.
+- **Settings:** close by clicking outside, with unsaved edits asked about. An
+  optional, off-by-default microphone on connect.
+- Only models that are set up and switched on are offered in chats; a provider can
+  have several.
+- **MCP Servers** (was Tools): each shows whether it needs no sign-in, a token or
+  OAuth; OAuth sign-in is new; offered tools are listed on opening. T3 Code is no
+  longer in `mcp.example.json` (see `docs/examples/mcp-t3.json`).
+- **Instructions:** view, edit and reset what the assistant is told, with profiles
+  for requirements gathering, research and execution.
 - One dark chat: type or talk, with a live transcript and the violet bars above
   the input. Royal blue accents.
 - Chats are saved locally in SQLite, with a collapsible history panel: new,

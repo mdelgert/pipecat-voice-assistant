@@ -37,8 +37,9 @@ if ((purge)); then
   [[ ! -f $state/t3-mcp.session ]] || "$ROOT/scripts/t3_token.sh" revoke
   rm -f -- "${VOICE_CONFIG:?}" "${config:?}/mcp.json" "${config:?}/providers.json" \
     "${config:?}/secrets.json" \
-    "${config:?}/auth.json" "${config:?}/sessions.json" "${data:?}/chats.db" "${data:?}/chats.db-wal" "${data:?}/chats.db-shm"
-  rm -rf -- "${config:?}/tokens"
+    "${config:?}/instructions.json" "${config:?}/auth.json" "${config:?}/sessions.json" \
+    "${data:?}/chats.db" "${data:?}/chats.db-wal" "${data:?}/chats.db-shm"
+  rm -rf -- "${config:?}/tokens" "${config:?}/oauth"
   rmdir -- "$config" "$state" "$data" 2>/dev/null
   echo "Removed settings and chat history."
 else

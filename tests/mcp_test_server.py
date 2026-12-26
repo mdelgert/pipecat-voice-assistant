@@ -91,5 +91,6 @@ if __name__ == "__main__":
         server.run("stdio")
     else:
         port = int(sys.argv[sys.argv.index("--port") + 1])
-        app = with_token(server.streamable_http_app(), os.environ["MCP_TEST_TOKEN"])
-        uvicorn.run(app, host="127.0.0.1", port=port, log_level="error")
+        app, token = server.streamable_http_app(), os.environ["MCP_TEST_TOKEN"]
+        app = with_token(app, token) if token else app
+        uvicorn.run(app, host="127.0.0.1", port=port, log_level="error")  # "": no sign-in

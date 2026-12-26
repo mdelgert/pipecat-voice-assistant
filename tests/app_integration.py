@@ -36,6 +36,7 @@ from pipecat.workers.runner import WorkerRunner  # noqa: E402
 
 from auth import ATTEMPTS, SESSION_SECONDS, Auth  # noqa: E402
 from guard import Guard  # noqa: E402
+from instructions import Instructions  # noqa: E402
 from llm import anthropic_base, llm_service, log_filter  # noqa: E402
 from mcp_config import ConfigError  # noqa: E402
 from settings import Providers, ToolServers  # noqa: E402
@@ -92,6 +93,8 @@ def check_settings(folder: Path):
             pass
     os.environ["LLM_BASE_URL"] = "http://127.0.0.1:5/v1"
     os.environ["LLM_API_KEY"] = "env-key"
+    assert providers.default() == "ollama", "no model: not offered to chats"
+    os.environ["LLM_MODEL"] = "m"
     assert providers.default() == "env" and providers.get("env").key == "env-key"
     assert not providers.save("env", {"base_url": "https://other.example/v1"}).key
     del os.environ["LLM_API_KEY"]
@@ -102,7 +105,7 @@ def check_settings(folder: Path):
         raise AssertionError("an environment variable was accepted from the page")
     except ConfigError:
         pass
-    del os.environ["LLM_BASE_URL"]
+    del os.environ["LLM_BASE_URL"], os.environ["LLM_MODEL"]
 
     servers = ToolServers(folder / "config" / "mcp.json")
     servers.save("a", {"url": "https://a.example/mcp", "token": "t0ken", "tools": {"r": "allow"}})
@@ -154,6 +157,59 @@ def check_api(folder: Path, port: int):
                                                "base_url": f"http://127.0.0.1:{port}"})
     assert client.post("/api/providers/claude2/test", json={}).json()["ok"]
     assert client.put("/api/providers/x", json={"base_url": "nope"}).status_code == 400
+    # A model that is not set up, or is switched off, is not offered and not called.
+    listed = {p["id"]: p for p in client.get("/api/providers").json()["providers"]}
+    assert listed["fake"]["offered"] and not listed["openai"]["offered"]
+    off = client.put("/api/providers/fake", json={"enabled": False}).json()
+    assert not next(p for p in off["providers"] if p["id"] == "fake")["offered"]
+    client.put("/api/providers/fake", json={"key": "test-key", "enabled": True})
+    # Another model at the same address borrows its key; never one at another address.
+    providers = Providers(folder / "api")
+    assert providers.save("twin", {**body, "key": "", "key_from": "fake"}).key == "test-key"
+    assert not providers.save("thief", {"base_url": "https://x.example", "model": "m",
+                                        "key_from": "fake"}).key
+
+    shown = client.get("/api/instructions").json()
+    assert [p["id"] for p in shown["profiles"]] == [
+        "default", "requirements", "research", "execution"]
+    client.put("/api/instructions/research", json={"text": "Only haiku.", "active": True})
+    mine = Instructions(folder / "api")
+    assert mine.prompt() == f"Only haiku.\n\n{shown['always']}", "the safety rules stay"
+    assert client.put("/api/instructions/default", json={"text": " "}).status_code == 400
+    assert client.put("/api/instructions/default", json={"text": "x" * 5000}).status_code == 400
+    client.delete("/api/instructions/research")
+    assert "Only haiku" not in mine.prompt()
+
+    client.put("/api/instructions/custom-1", json={"name": "Mine", "text": "x", "active": True})
+    client.delete("/api/instructions/custom-1")
+    client.put("/api/instructions/custom-1", json={"name": "Other", "text": "y"})
+    assert client.get("/api/instructions").json()["active"] == "default"
+
+    forgotten = []
+
+    class Tokens:
+        async def forget(self, url):
+            forgotten.append(url)
+
+    servers = ToolServers(folder / "oauth.json")
+    other = FastAPI()
+    add_api(other, store, Providers(folder / "api"), servers, oauth=Tokens())
+    second = TestClient(other, base_url="http://localhost:1")
+    address = "http://127.0.0.1:1/mcp"
+    for name in ("a", "b"):
+        second.put(f"/api/tools/{name}", json={"url": address})
+    servers.signed_in_with_oauth("a", address)
+    second.delete("/api/tools/b")
+    assert not forgotten, "removing a server that never signed in keeps the other's tokens"
+    second.put("/api/tools/a", json={"token": "pasted"})
+    assert forgotten == [address] and not servers.server("a").oauth
+
+    client.put("/api/tools/gone", json={"url": "http://127.0.0.1:1/mcp"})
+    assert client.get("/api/tools/gone/status").json()["status"]["state"] == "unreachable"
+    finish = client.get("/api/oauth/abc/callback?code=x&state=y")
+    assert finish.status_code == 400 and "Start it again" in finish.text or "not available" in (
+        finish.text)
+
     assert client.delete(f"/api/chats/{chat}").status_code == 200
     assert client.get(f"/api/chats/{chat}").status_code == 404
     print("PASS  the API is same-origin only, never returns a key, and tests providers")
@@ -234,7 +290,7 @@ def check_auth(folder: Path):
                          ).status_code == 403
     answer = stranger.post("/login", data=good)
     cookie = answer.headers["set-cookie"].lower()
-    assert answer.status_code == 303 and "httponly" in cookie and "samesite=strict" in cookie
+    assert answer.status_code == 303 and "httponly" in cookie and "samesite=lax" in cookie
     assert "secure" not in cookie
     assert stranger.get("/api/chats").status_code == 200
     token = stranger.cookies["voice_session_1"]

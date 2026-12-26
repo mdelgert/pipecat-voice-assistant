@@ -111,6 +111,12 @@ class Provider:
     model: str
     off_machine: bool
     key: str  # never leaves the server
+    enabled: bool = True
+
+    @property
+    def offered(self) -> bool:
+        """Set up and switched on, so chats may use it."""
+        return self.enabled and not self.problem
 
     @property
     def local(self) -> bool:
@@ -138,6 +144,7 @@ class Provider:
             "id": self.id, "name": self.name, "kind": self.kind, "base_url": self.base_url,
             "model": self.model, "off_machine": self.off_machine, "has_key": bool(self.key),
             "local": self.local, "origin": self.origin, "problem": self.problem,
+            "enabled": self.enabled, "offered": self.offered,
             "builtin": self.id in PRESETS or self.id == "env",
         }
 
@@ -190,15 +197,17 @@ class Providers:
                 id=key, name=str(entry.get("name") or key), kind=entry["kind"],
                 base_url=base_url, model=str(entry.get("model") or ""),
                 off_machine=bool(entry.get("off_machine")), key=secret,
+                enabled=entry.get("enabled") is not False,
             )
         return result
 
     def default(self) -> str:
         known = self.all()
         chosen = _read_json(self._file).get("default")
-        if chosen in known:
-            return chosen
-        return "env" if "env" in known else "ollama"
+        for key in (chosen, "env", "ollama", *known):
+            if key in known and known[key].offered:
+                return key
+        return "ollama"
 
     def get(self, key: str | None) -> Provider:
         known = self.all()
@@ -222,13 +231,18 @@ class Providers:
             if kind not in KINDS:
                 raise ConfigError("Unknown kind of provider")
             entry["kind"] = kind
-        if "off_machine" in fields:
-            entry["off_machine"] = bool(fields["off_machine"])
+        for name in ("off_machine", "enabled"):
+            if name in fields:
+                entry[name] = bool(fields[name])
         if "base_url" in fields or not old:
             entry["base_url"] = check_url(fields.get("base_url"))
         base_url = entry.get("base_url") or old.base_url
         secrets = _read_json(self._secrets)
         secret = fields.get("key")
+        # Another model from the same service: its key, but only to the same address.
+        source = known.get(fields.get("key_from"))
+        if not secret and source and source.key and source.origin == origin(base_url):
+            secret = source.key
         if secret:
             if not isinstance(secret, str) or len(secret) > 1000 or not secret.strip().isascii():
                 raise ConfigError("That does not look like a key")
@@ -298,6 +312,7 @@ class ToolServers:
                 "command": str(entry["command"]) if entry.get("command") else None,
                 "enabled": not entry.get("disabled"),
                 "tools": tools,
+                "oauth": entry.get("auth") == "oauth",
                 "has_token": bool(
                     token and Path(os.path.expandvars(token)).expanduser().is_file()
                 ) or bool(entry.get("headers")),
@@ -321,6 +336,7 @@ class ToolServers:
                     # Never send a sign-in to an address it was not given for.
                     entry.pop("headers", None)
                     entry.pop("bearerTokenFile", None)
+                    entry.pop("auth", None)
                     self._token_file(name).unlink(missing_ok=True)
                 entry["url"] = url
         elif new:
@@ -347,10 +363,24 @@ class ToolServers:
                 raise ConfigError("That does not look like a token")
             write_private(self._token_file(name), token.strip() + "\n")
             entry["bearerTokenFile"] = str(self._token_file(name))
+            entry.pop("auth", None)  # the pasted token replaces an OAuth sign-in
         elif fields.get("forget_token"):
+            entry.pop("auth", None)
             entry.pop("bearerTokenFile", None)
             entry.pop("headers", None)
             self._token_file(name).unlink(missing_ok=True)
+        _write_json(self.path, data)
+
+    def signed_in_with_oauth(self, name: str, url: str) -> None:
+        """Use the OAuth sign-in from now on, unless the address changed meanwhile."""
+        data = self._data()
+        entry = data["mcpServers"].get(name)
+        if not isinstance(entry, dict) or entry.get("url") != url:
+            raise ConfigError("The server changed while you were signing in")
+        entry["auth"] = "oauth"
+        entry.pop("headers", None)
+        entry.pop("bearerTokenFile", None)
+        self._token_file(name).unlink(missing_ok=True)
         _write_json(self.path, data)
 
     def remove(self, name: str) -> None:
