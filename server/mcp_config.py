@@ -74,6 +74,13 @@ def _names(entry: dict, key: str, where: str) -> list[str]:
     return value
 
 
+def _per_tool(entry: dict, key: str, kind: type, where: str) -> dict:
+    value = entry.get(key, {})
+    if not isinstance(value, dict) or not all(isinstance(v, kind) for v in value.values()):
+        raise ConfigError(f"{where}: {key} must map tool names to {kind.__name__}s")
+    return value
+
+
 def _server(name: str, entry: dict) -> Server:
     if not isinstance(entry, dict):
         raise ConfigError(f"{name}: must be an object")
@@ -84,8 +91,8 @@ def _server(name: str, entry: dict) -> Server:
         name=name,
         allow=_names(entry, "allow", name),
         confirm=_names(entry, "confirm", name),
-        parameters=entry.get("parameters", {}),
-        arguments=entry.get("arguments", {}),
+        parameters=_per_tool(entry, "parameters", list, name),
+        arguments=_per_tool(entry, "arguments", dict, name),
         timeout=float(entry.get("timeout", 60)),
     )
     if url:

@@ -23,6 +23,13 @@ MAX_DESCRIPTION = 700  # long descriptions cost a small model time and context
 
 DECLINED = "The user did not approve this, so nothing was done. Do not try again unless asked."
 TIMED_OUT = "No answer in time. It may still be running or have happened; do not repeat it."
+UNKNOWN = "The connection failed. It may or may not have happened. Do not repeat it; check first."
+FAILED = "The tool could not be called."
+WRITE_GRACE = 30  # how long a closing session waits for an approved change to finish
+
+# Pipecat's MCPClient hands errors to the model as ordinary results.
+CLIENT_ERROR = ("Error calling MCP tool ", "Sorry, could not call the MCP tool")
+STALE_SESSION = ("Session not found", "Session terminated")
 
 
 def _client(server: Server) -> MCPClient:
@@ -47,8 +54,12 @@ async def _refused(server: Server) -> bool:
     return response.status_code in (401, 403)
 
 
-def _gate(server: Server, tool: FunctionSchema, confirmations: Confirmations, emit):
-    """The tool's handler, behind its rules."""
+def _gate(server: Server, tool: FunctionSchema, confirmations, emit, reconnect, writes: set):
+    """The tool's handler, behind its rules.
+
+    An approved change runs in its own task: nothing that happens here (a closed
+    page, a timeout) cancels it on the server half done. It is never retried.
+    """
     call, needs_click = tool.handler, tool.name in server.confirm
     exposed = server.parameters.get(tool.name)
 
@@ -70,24 +81,47 @@ def _gate(server: Server, tool: FunctionSchema, confirmations: Confirmations, em
                 await params.result_callback(DECLINED)
                 return
 
-        results = []
+        async def once() -> str:
+            results = []
 
-        async def collect(result, **kwargs):
-            results.append(result)
+            async def collect(result, **kwargs):
+                results.append(result)
+
+            await call(dataclasses.replace(params, arguments=arguments, result_callback=collect))
+            return str(results[-1]) if results else ""
+
+        async def run() -> tuple[str, str]:
+            text = await once()
+            if text.startswith(CLIENT_ERROR) and any(s in text for s in STALE_SESSION):
+                await reconnect()  # the server was restarted
+                if not needs_click:
+                    text = await once()
+            if text.startswith(CLIENT_ERROR):
+                return (UNKNOWN if needs_click else FAILED), "failed"
+            return clip(text), "finished"
 
         started = time.monotonic()
         await report("running")
+        task = asyncio.create_task(run())
+        if needs_click:
+            writes.add(task)
+            task.add_done_callback(writes.discard)
         try:
-            await asyncio.wait_for(
-                call(dataclasses.replace(params, arguments=arguments, result_callback=collect)),
-                server.timeout,
-            )
-            result, status = clip(results[-1] if results else ""), "finished"
-        except TimeoutError:
-            result, status = TIMED_OUT, "timed out"
+            done, _ = await asyncio.wait({task}, timeout=server.timeout)
+        except asyncio.CancelledError:
+            if not needs_click:
+                task.cancel()
+            raise
+        try:
+            if done:
+                result, status = task.result()
+            else:
+                result, status = TIMED_OUT, "timed out"
+                if not needs_click:
+                    task.cancel()
         except Exception as error:  # the model must always get an answer
             logger.error(f"Tool {server.name}/{tool.name}: {type(error).__name__}")
-            result, status = "The tool could not be called.", "failed"
+            result, status = UNKNOWN if needs_click else FAILED, "failed"
         await report(f"{status} after {time.monotonic() - started:.1f}s")
         await params.result_callback(result)
 
@@ -118,6 +152,7 @@ class McpTools:
     def __init__(self, servers: list[Server], confirmations: Confirmations, emit):
         self._servers, self._confirmations, self._emit = servers, confirmations, emit
         self._clients: list[MCPClient] = []
+        self._writes: set[asyncio.Task] = set()  # approved changes still running
         self.tools: list[FunctionSchema] = []
         self.status: list[dict] = []
 
@@ -126,7 +161,7 @@ class McpTools:
             client = _client(server)
             self._clients.append(client)
             schema = await asyncio.wait_for(client.tools(), CONNECT_TIMEOUT)
-            return server, schema.standard_tools, ""
+            return server, [(t, self._reconnector(server, client)) for t in schema.standard_tools], ""
         except ConfigError as error:
             return server, [], str(error)
         except Exception as error:  # the text can hold URLs or headers
@@ -134,18 +169,31 @@ class McpTools:
             refused = server.url and await _refused(server)
             return server, [], "sign-in refused" if refused else "could not connect"
 
+    def _reconnector(self, server: Server, client: MCPClient):
+        async def reconnect():
+            logger.info(f"MCP {server.name}: reconnecting")
+            try:
+                await client.close()
+                await asyncio.wait_for(client.start(), CONNECT_TIMEOUT)
+            except Exception as error:
+                logger.error(f"MCP {server.name}: {type(error).__name__}")
+
+        return reconnect
+
     async def connect(self) -> list[FunctionSchema]:
         taken: set[str] = set()
         for server, tools, problem in await asyncio.gather(*map(self._connect, self._servers)):
             added = []
-            for tool in tools:
+            for tool, reconnect in tools:
                 if tool.name in taken:
                     logger.warning(f"MCP {server.name}: {tool.name} is already provided; skipped")
                     continue
                 taken.add(tool.name)
-                gate = _gate(server, tool, self._confirmations, self._emit)
+                gate = _gate(
+                    server, tool, self._confirmations, self._emit, reconnect, self._writes
+                )
                 added.append(_expose(server, tool, gate))
-            missing = sorted(set(server.tools) - {t.name for t in tools})
+            missing = sorted(set(server.tools) - {t.name for t, _ in tools})
             if missing and not problem:
                 logger.warning(f"MCP {server.name}: not offered: {', '.join(missing)}")
                 problem = "no listed tool is offered" if not added else ""
@@ -157,6 +205,9 @@ class McpTools:
         return self.tools
 
     async def close(self) -> None:
+        if self._writes:
+            logger.info(f"Waiting for {len(self._writes)} approved change(s) to finish")
+            await asyncio.wait(set(self._writes), timeout=WRITE_GRACE)
         clients, self._clients = self._clients, []
         for result in await asyncio.gather(
             *(c.close() for c in clients), return_exceptions=True

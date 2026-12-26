@@ -73,6 +73,8 @@ with tempfile.TemporaryDirectory() as temporary:
         {"allow": ["a"]},
         {**ok, "command": "x"},
         {**ok, "allow": "a"},
+        {**ok, "parameters": ["a"]},
+        {**ok, "arguments": {"a": 1}},
         {**ok, "headers": {"authorization": "${NOT_SET_ANYWHERE}"}},
     ):
         servers, problems = settings(folder, {"bad": bad, "ok": ok})

@@ -62,7 +62,6 @@ from mcp_config import Confirmations, load
 from mcp_tools import McpTools
 from mic import MicSession, idle_seconds, screen_locked
 
-
 ROOT = Path(__file__).resolve().parent.parent
 MCP_CONFIG = Path(
     os.getenv("MCP_CONFIG")
@@ -362,8 +361,14 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
 
 def quiet_logging() -> None:
     """The runner logs at DEBUG, which writes speech and tool results to disk."""
+    level = os.getenv("LOG_LEVEL", "INFO")
     logger.remove()
-    logger.add(sys.stderr, level=os.getenv("LOG_LEVEL", "INFO"))
+    # Pipecat's MCP client logs server error text, which can quote what a tool returned.
+    logger.add(
+        sys.stderr,
+        level=level,
+        filter=lambda r: level == "DEBUG" or r["name"] != "pipecat.services.mcp_service",
+    )
 
 
 async def bot(runner_args: RunnerArguments):

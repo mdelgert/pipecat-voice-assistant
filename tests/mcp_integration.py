@@ -20,7 +20,7 @@ from loguru import logger  # noqa: E402
 from pipecat.services.llm_service import FunctionCallParams  # noqa: E402
 
 from mcp_config import MAX_RESULT, Confirmations, load  # noqa: E402
-from mcp_tools import DECLINED, TIMED_OUT, McpTools  # noqa: E402
+from mcp_tools import DECLINED, TIMED_OUT, UNKNOWN, McpTools  # noqa: E402
 
 logger.remove()
 TOKEN = "test-token-not-secret"
@@ -52,21 +52,25 @@ async def main(folder: Path) -> None:
     token_file.write_text(TOKEN)
     port = free_port()
     env = {**os.environ, "MCP_TEST_TOKEN": TOKEN, "MCP_TEST_LOG": str(log)}
-    web = subprocess.Popen(
-        [sys.executable, HERE / "mcp_test_server.py", "--port", str(port)], env=env
-    )
-    for _ in range(100):
-        try:
-            socket.create_connection(("127.0.0.1", port), 0.2).close()
-            break
-        except OSError:
-            time.sleep(0.1)
+    def start_web():
+        process = subprocess.Popen(
+            [sys.executable, HERE / "mcp_test_server.py", "--port", str(port)], env=env
+        )
+        for _ in range(100):
+            try:
+                socket.create_connection(("127.0.0.1", port), 0.2).close()
+                break
+            except OSError:
+                time.sleep(0.1)
+        return process
+
+    web = start_web()
     url = f"http://127.0.0.1:{port}/mcp"
     settings = folder / "mcp.json"
     settings.write_text(json.dumps({"mcpServers": {
         "notes": {"url": url, "bearerTokenFile": str(token_file), "timeout": 2,
                   "allow": ["list_notes", "read_note", "slow_report", "long_text"],
-                  "confirm": ["delete_note"]},
+                  "confirm": ["delete_note", "slow_write"]},
         "badtoken": {"url": url, "headers": {"authorization": "Bearer wrong"},
                      "allow": ["list_notes"]},
         "down": {"url": f"http://127.0.0.1:{free_port()}/mcp", "allow": ["x"]},
@@ -98,8 +102,8 @@ async def main(folder: Path) -> None:
         tools = {t.name: t for t in await session.connect()}
         status = {s["name"]: s for s in session.status}
         assert set(tools) == {"list_notes", "read_note", "slow_report", "long_text",
-                              "delete_note", "secret_admin"}  # fmt: skip
-        assert status["notes"]["tools"] == 5 and not status["notes"]["problem"]
+                              "delete_note", "slow_write", "secret_admin"}  # fmt: skip
+        assert status["notes"]["tools"] == 6 and not status["notes"]["problem"]
         assert status["badtoken"]["tools"] == 0 and status["badtoken"]["problem"] == "sign-in refused", status
         assert status["down"]["tools"] == 0 and status["down"]["problem"]
         print("PASS  discovery; bad token and dead server only lose their own tools")
@@ -143,16 +147,43 @@ async def main(folder: Path) -> None:
         assert "eggs" in await call(tools["read_note"], name="shopping")
         print("PASS  long results are cut, slow calls time out, and a cancelled call is harmless")
 
+        async def finished(count):
+            for _ in range(40):
+                if calls().count("slow_write_finished") == count:
+                    return True
+                await asyncio.sleep(0.1)
+            return False
+
+        answer[0] = True
+        assert await call(tools["slow_write"], seconds=2.5) == TIMED_OUT
+        assert await finished(1)
+        task = asyncio.create_task(call(tools["slow_write"], seconds=1))
+        await asyncio.sleep(0.4)
+        task.cancel()  # the page closed
+        await asyncio.gather(task, return_exceptions=True)
+        assert await finished(2)
+        print("PASS  an approved change is not cut off by a timeout or a closed page")
+
+        web.terminate()
+        web.wait()
+        web = start_web()
+        assert "eggs" in await call(tools["read_note"], name="shopping")
+        print("PASS  a restarted server is reconnected")
+
+        task = asyncio.create_task(call(tools["slow_write"], seconds=1.5))
+        await asyncio.sleep(0.6)
         web.kill()
         web.wait()
+        assert await task == UNKNOWN
+        assert calls().count("slow_write_started") == 3  # never retried
         result = await call(tools["read_note"], name="shopping")
         assert "eggs" not in result and result
-        print("PASS  a server that dies mid-session gives the model an error, not a hang")
+        print("PASS  a lost server: a change is 'unknown' and not retried, a read just fails")
     finally:
         await session.close()
         web.kill()
 
 
 with tempfile.TemporaryDirectory() as temporary:
-    asyncio.run(asyncio.wait_for(main(Path(temporary)), 90))
+    asyncio.run(asyncio.wait_for(main(Path(temporary)), 120))
 print("MCP integration checks passed")

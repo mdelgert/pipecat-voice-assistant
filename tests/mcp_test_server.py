@@ -53,6 +53,15 @@ async def slow_report(seconds: float = 3) -> str:
 
 
 @server.tool()
+async def slow_write(seconds: float = 1) -> str:
+    """Change something, slowly."""
+    record("slow_write_started")
+    await asyncio.sleep(seconds)
+    record("slow_write_finished")
+    return "Written."
+
+
+@server.tool()
 def long_text() -> str:
     """Return a very long text."""
     return "word " * 5000
