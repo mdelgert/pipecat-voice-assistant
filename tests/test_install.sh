@@ -18,6 +18,7 @@ unset VOICE_CONFIG PORT VOICE_IDLE_SECONDS LLM_BASE_URL LLM_MODEL LLM_API_KEY LL
 stub() { printf '#!/usr/bin/env bash\n%s\n' "$2" >"$bin/$1"; chmod +x "$bin/$1"; }
 for name in pacman uv curl git npm claude hyprctl google-chrome-stable; do stub "$name" 'exit 0'; done
 stub nvidia-smi 'echo "16000, 12000, Test GPU"'
+stub df 'printf "Avail\n99000000\n"'  # not this machine's free space
 stub t3 'if [[ $* == *issue* ]]; then echo "t3 $*" >>"$LOG"; echo "{\"token\":\"tok\",\"sessionId\":\"sess-1\"}"; else echo "t3 $*" >>"$LOG"; fi'
 stub systemctl 'echo "systemctl $*" >>"$LOG"; [[ $* == *is-active* ]] && exit 1; exit 0'
 stub sudo 'echo "sudo $*" >>"$LOG"'
@@ -32,6 +33,7 @@ mkdir -p "$HOME"
 # ---------- preflight ----------
 out="$("$copy/scripts/preflight.sh" 2>&1)"; code=$?
 check "preflight passes on a suitable machine" '((code == 0))'
+((code == 0)) || echo "$out"
 stub nvidia-smi 'exit 9'
 out="$("$copy/scripts/preflight.sh")"; code=$?
 check "no GPU driver fails" '((code == 1)) && grep -q "FAIL  no working NVIDIA" <<<"$out"'
