@@ -113,7 +113,8 @@ scripts/t3_token.sh revoke
 ```
 
 The token lasts 30 days (`--ttl`), is kept in a file only you can read, and T3
-itself refuses writes from a read-only one. When it expires the page says
+itself refuses writes from a read-only one (the model is still offered the send
+tool, so you may be asked before T3 says no). When it expires the page says
 **t3: sign-in refused**; issue it again. It relies on T3 accepting a session for
 the `mcp-client` subject, which works in 0.1.17 and is not a documented promise.
 

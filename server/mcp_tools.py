@@ -9,7 +9,7 @@ import asyncio
 import dataclasses
 import time
 
-import httpx
+import httpx2
 from loguru import logger
 from mcp import StdioServerParameters
 from mcp.client.session_group import StreamableHttpParameters
@@ -47,9 +47,9 @@ def _client(server: Server) -> MCPClient:
 async def _refused(server: Server) -> bool:
     """Whether the server turns our credentials away. The SDK's error doesn't say."""
     try:
-        async with httpx.AsyncClient(trust_env=False, timeout=5) as http:
+        async with httpx2.AsyncClient(trust_env=False, timeout=5) as http:
             response = await http.post(server.url, headers=server.request_headers(), json={})
-    except (httpx.HTTPError, ConfigError):
+    except (httpx2.HTTPError, ConfigError):
         return False
     return response.status_code in (401, 403)
 

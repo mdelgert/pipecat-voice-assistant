@@ -15,7 +15,7 @@ On a second Omarchy machine that has never had this project. Note pass or fail.
 | 9 | Start talking, lock the screen, unlock | Off, "because the screen locked"; stays off |
 | 10 | Start talking, unplug the microphone | Off; no other device is opened |
 | 11 | Add `mcp.json` from the example; ask the time | Uses the clock |
-| 12 | `scripts/t3_token.sh issue`; ask about a thread | Reads it; sending is not offered |
+| 12 | `scripts/t3_token.sh issue`; ask about a thread | Reads it; a send, even if allowed on screen, is refused by T3 |
 | 13 | With `--write`, ask it to send to a disposable thread; **Deny**, then **Allow once** | Nothing sent, then sent once |
 | 14 | `./install.sh --service --launcher`, reboot | Backend up after login; mic off |
 | 15 | `./uninstall.sh --purge` | Service, launcher, downloads, settings and sign-in gone |
