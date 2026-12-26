@@ -34,6 +34,7 @@ from pipecat.processors.aggregators.llm_response_universal import (  # noqa: E40
 )
 from pipecat.workers.runner import WorkerRunner  # noqa: E402
 
+from access import add_access  # noqa: E402
 from auth import ATTEMPTS, SESSION_SECONDS, Auth  # noqa: E402
 from guard import Guard  # noqa: E402
 from instructions import Instructions  # noqa: E402
@@ -351,6 +352,80 @@ def check_auth(folder: Path):
     print("PASS  a password gates every page, API and socket; sessions end and guessing is slowed")
 
 
+def check_access(folder: Path):
+    auth = Auth(folder / "access")
+    listening = {"lan": False, "port": 1, "fixed": False}
+    restarts = []
+
+    async def restart():
+        restarts.append(True)
+
+    app = FastAPI()
+    app.add_middleware(Guard, auth=auth)
+    add_access(app, auth, listening, restart)
+
+    def browser(address="127.0.0.1", base="http://localhost:1"):
+        return TestClient(app, base_url=base, client=(address, 5000), follow_redirects=False)
+
+    local = browser()
+    read = local.get("/api/access").json()
+    assert read["editable"] and not read["enabled"] and not read["lan"]
+    early = local.put("/api/access/network", json={"lan": True})
+    assert early.status_code == 400 and not restarts and not auth.network()["lan"]
+    assert local.put("/api/access/password", content="{}").status_code == 415
+    assert local.put("/api/access/password", json={"username": "me", "password": "short"}
+                     ).status_code == 400
+    assert local.put("/api/access/password", json={"username": "me", "password": "x" * 12},
+                     headers={"origin": "http://evil.example"}).status_code == 403
+    made = local.put("/api/access/password", json={"username": "me", "password": "x" * 12})
+    assert made.status_code == 200 and made.json()["enabled"] and "x" * 12 not in made.text
+    assert "httponly" in made.headers["set-cookie"].lower()
+    assert local.get("/api/access").status_code == 200, "stays signed in"
+    assert browser().get("/api/access").status_code == 401, "others have to sign in"
+
+    # Every further change needs the current password.
+    for body in ({"lan": True}, {"lan": True, "current": "wrong wrong wrong"}):
+        assert local.put("/api/access/network", json=body).status_code == 400
+    assert not auth.network()["lan"]
+    current = "x" * 12
+    bad = local.put("/api/access/network", json={"lan": False, "current": current,
+                                                 "names": ["https://a.example"]})
+    assert bad.status_code == 400
+    opened = local.put("/api/access/network", json={"lan": True, "current": current,
+                                                    "names": ["Voice.Example.com"]})
+    assert opened.json()["restarting"] and auth.network() == {
+        "lan": True, "names": ["voice.example.com"]}
+
+    # A saved proxy name is accepted at once; signed in there, nothing can be changed.
+    listening["lan"] = True
+    away = browser("127.0.0.1", "https://voice.example.com")
+    visitor = {"x-forwarded-for": "203.0.113.5", "origin": "https://voice.example.com"}
+    signed = away.post("/login", data={"username": "me", "password": current}, headers=visitor)
+    assert signed.status_code == 303 and "secure" in signed.headers["set-cookie"].lower()
+    assert not away.get("/api/access").json()["editable"]
+    assert away.put("/api/access/network", json={"lan": False, "current": current},
+                    headers=visitor).status_code == 403
+    assert away.request("DELETE", "/api/access/password", json={"current": current},
+                        headers=visitor).status_code == 403
+    lan = browser("192.168.1.9", "http://192.168.1.2:1")
+    assert "Not encrypted" in lan.get("/login").text
+    lan.post("/login", data={"username": "me", "password": current})
+    assert not lan.get("/api/access").json()["editable"]
+
+    odd = local.put("/api/access/password", content=(
+        '{"username": "\\ud800", "password": "xxxxxxxxxxxx", "current": "xxxxxxxxxxxx"}'),
+        headers={"content-type": "application/json"})
+    assert odd.status_code == 400 and auth.check_password("me", current)
+
+    removed = local.request("DELETE", "/api/access/password", json={"current": current})
+    assert removed.json()["restarting"] and not auth.enabled
+    assert auth.network() == {"lan": False, "names": []}
+    assert lan.get("/api/access").status_code == 403
+
+    os.environ.pop("VOICE_HOST", None)
+    print("PASS  the sign-in and network access are set from this computer only, password first")
+
+
 async def converse(provider, store, turns: list[str], chat=None):
     """Typed turns through a real pipeline and model service."""
     sent, ran = [], []
@@ -550,6 +625,7 @@ if __name__ == "__main__":
         check_store(folder)
         check_settings(folder)
         check_auth(folder)
+        check_access(folder)
         check_api(folder, port)
         asyncio.run(asyncio.wait_for(check_models(folder, port), 120))
         asyncio.run(asyncio.wait_for(check_interrupted(folder, port), 60))

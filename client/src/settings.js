@@ -1,4 +1,4 @@
-/** The Models, MCP Servers and Instructions tabs of Settings.
+/** The Models, MCP Servers, Instructions and Access tabs of Settings.
  *
  * Keys and tokens only ever go to the server. Edits not yet saved are tracked, so
  * closing the panel or picking something else never drops them without asking.
@@ -413,6 +413,82 @@ export function createSettings({ changed }) {
     listProfiles();
   });
 
+  /* ---------- access ---------- */
+
+  let access = null;
+
+  function fillAccess() {
+    const a = access;
+    dirty.delete("access");
+    const where = !a.enabled
+      ? "No sign-in. Only this computer can use the assistant."
+      : a.listening
+        ? `Sign-in required. On your network at ${a.address || `port ${a.port}`}`
+        : "Sign-in required. Only this computer, or a proxy running on it, can connect.";
+    $("a-state").textContent = a.editable
+      ? where
+      : `${where} Change this on the computer running the assistant, at http://localhost:${a.port}/client/`;
+    $("a-fields").disabled = !a.editable;
+    $("a-user").value = a.username;
+    $("a-password").value = $("a-again").value = $("a-current").value = "";
+    $("a-current-row").hidden = !a.enabled;
+    $("a-remove").hidden = !a.enabled;
+    $("a-lan").checked = a.fixed ? a.listening : a.lan;
+    $("a-lan").disabled = !a.enabled || a.fixed;
+    $("a-names").value = a.names.join(", ");
+    $("a-names").disabled = $("a-network").disabled = !a.enabled;
+    if (a.fixed) say("a-result", "VOICE_HOST is set, so it decides who can connect.");
+    const signOut = $("sign-out");
+    signOut.hidden = !a.enabled;
+  }
+
+  /** After a change that restarts the server, wait until it answers again. */
+  async function restarted(wanted) {
+    const before = access.started;
+    say("a-result", "Restarting…");
+    for (let tries = 0; tries < 90; tries++) {
+      await new Promise((done) => setTimeout(done, 1000));
+      const next = await api("GET", "access").catch(() => null);
+      if (next && next.started !== before) {
+        access = next;
+        changed();
+        fillAccess();
+        if (next.listening !== wanted) {
+          say("a-result", "Could not listen on the network: is the port in use? See the log.", true);
+        } else say("a-result", wanted ? "Open to your network." : "Only this computer now.");
+        return;
+      }
+    }
+    say("a-result", "The server did not come back. Check its log.", true);
+  }
+
+  async function saveAccess(method, resource, body) {
+    const answer = await api(method, resource, { ...body, current: $("a-current").value });
+    access = answer;
+    changed();
+    fillAccess();
+    if (answer.restarting) await restarted(answer.lan && answer.enabled);
+    else say("a-result", "Saved.");
+  }
+
+  $("tab-access").addEventListener("input", () => dirty.add("access"));
+  $("a-save").onclick = guard("a-result", async () => {
+    if ($("a-password").value !== $("a-again").value) throw new Error("The new passwords differ.");
+    await saveAccess("PUT", "access/password", {
+      username: $("a-user").value,
+      password: $("a-password").value,
+    });
+  });
+  $("a-remove").onclick = guard("a-result", async () => {
+    if (!confirm("Remove the sign-in? Only this computer will be able to connect.")) return;
+    await saveAccess("DELETE", "access/password", {});
+  });
+  $("a-network").onclick = guard("a-result", () =>
+    saveAccess("PUT", "access/network", {
+      lan: $("a-lan").checked,
+      names: $("a-names").value.split(",").map((n) => n.trim()).filter(Boolean),
+    }));
+
   return {
     async providers() {
       providers = await api("GET", "providers");
@@ -432,6 +508,9 @@ export function createSettings({ changed }) {
       instructions = await api("GET", "instructions");
       profile = instructions.active;
       listProfiles();
+      say("a-result", "");
+      access = await api("GET", "access");
+      fillAccess();
       await loadServers();
     },
     unsaved: () => dirty.size > 0 || !!$("t-name").value || !!$("t-url").value,

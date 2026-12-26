@@ -12,4 +12,4 @@ if [[ ! -f $done_mark ]]; then
 fi
 export HF_HUB_OFFLINE=1
 cd "$ROOT/server"
-exec .venv/bin/python bot.py --transport webrtc --host "$VOICE_HOST" --port "$PORT"
+exec .venv/bin/python bot.py --transport webrtc --port "$PORT"

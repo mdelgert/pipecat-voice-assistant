@@ -16,12 +16,12 @@ curl -sf -m 5 -o /dev/null -K - <<<"header = \"Authorization: Bearer ${LLM_API_K
 # Once the models are downloaded, never contact Hugging Face again.
 [[ -d $HF_HOME/hub ]] && export HF_HUB_OFFLINE=1
 cd "$ROOT/server"
-case $VOICE_HOST in
-  127.* | localhost | ::1) ;;
+case ${VOICE_HOST:-} in
+  "" | 127.* | localhost | ::1) ;;
   *) "$ROOT/scripts/password.sh" status | grep -q '^A password' ||
-    { echo "VOICE_HOST=$VOICE_HOST opens the page to the network; first run scripts/password.sh set"; exit 1; } ;;
+    { echo "VOICE_HOST=$VOICE_HOST opens the page to the network; run scripts/password.sh set, or unset VOICE_HOST and use Settings, Access"; exit 1; } ;;
 esac
-run=(.venv/bin/python bot.py --transport webrtc --host "$VOICE_HOST" --port "$PORT")
+run=(.venv/bin/python bot.py --transport webrtc --port "$PORT")
 if [[ ${1:-} == --foreground ]]; then
   echo $$ >"$PIDFILE"
   exec "${run[@]}"

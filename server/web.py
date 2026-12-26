@@ -10,7 +10,7 @@ from fastapi import HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
-from guard import Guard
+from guard import cookie_name
 from instructions import Instructions
 from llm import test_provider
 from mcp_config import ConfigError
@@ -32,7 +32,7 @@ async def _body(request: Request) -> dict:
 def _session_id(request: Request) -> str:
     """Which browser this is, so only the one that started a sign-in can finish it."""
     headers = dict(request.scope["headers"])
-    jar = request.cookies.get(Guard.cookie_name(headers), "local")
+    jar = request.cookies.get(cookie_name(headers), "local")
     return hashlib.sha256(jar.encode()).hexdigest()
 
 

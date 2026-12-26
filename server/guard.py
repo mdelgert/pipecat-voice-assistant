@@ -54,6 +54,33 @@ def is_address(name: str) -> bool:
         return False
 
 
+def cookie_name(headers: dict) -> str:
+    # Cookies are shared between ports, so two copies need two names.
+    port = urlsplit(f"//{headers.get(b'host', b'').decode('latin-1')}").port
+    return f"voice_session_{port or 'web'}"
+
+
+def set_session(response: Response, scope, auth: Auth, version: str) -> None:
+    """Sign this browser in: a cookie scripts can't read, marked Secure on https."""
+    headers = dict(scope["headers"])
+    address = (scope.get("client") or ("unknown",))[0]
+    # A browser on https says so in Origin, even when a proxy ends the TLS.
+    secure = scope.get("scheme") == "https" or headers.get(b"origin", b"").startswith(b"https://")
+    response.set_cookie(cookie_name(headers), auth.sign_in(address, version),
+                        max_age=SESSION_SECONDS, httponly=True,
+                        samesite="lax",  # sent when a sign-in page sends the browser back
+                        secure=secure)
+
+
+def is_local(scope) -> bool:
+    """A browser on this computer, using its localhost address, with no proxy between."""
+    headers = dict(scope["headers"])
+    host = headers.get(b"host", b"").decode("latin-1")
+    return (is_loopback((scope.get("client") or ("",))[0])
+            and (urlsplit(f"//{host}").hostname or "") in LOOPBACK
+            and not any(h in headers for h in FORWARDED))
+
+
 class Guard:
     def __init__(self, app, auth: Auth, on_sign_out=None):
         self.app, self.auth, self.on_sign_out = app, auth, on_sign_out
@@ -82,7 +109,7 @@ class Guard:
             client = (scope.get("client") or ("",))[0]
             if not is_loopback(client) or any(h in headers for h in FORWARDED):
                 return await refuse(Response(
-                    "Set a password first: scripts/password.sh set", status_code=403))
+                    "Set up a sign-in first: Settings, Access, on the computer running this", status_code=403))
             return await self.app(scope, receive, out)
 
         path, method = scope.get("path", ""), scope.get("method", "GET")
@@ -110,7 +137,8 @@ class Guard:
         # A name we don't know could be another site's, pointed here (DNS rebinding).
         # An address can't be, but is only served once there is a password.
         known = name in LOOPBACK or (
-            self.auth.enabled and (is_address(name) or name in allowed_names()))
+            self.auth.enabled and (is_address(name) or name in allowed_names()
+                                   or name in self.auth.network()["names"]))
         if not known:
             return False
         origin = headers.get(b"origin")
@@ -121,20 +149,18 @@ class Guard:
         except ValueError:
             return False
 
-    @staticmethod
-    def cookie_name(headers: dict) -> str:
-        # Cookies are shared between ports, so two copies need two names.
-        port = urlsplit(f"//{headers.get(b'host', b'').decode('latin-1')}").port
-        return f"voice_session_{port or 'web'}"
-
     def token(self, headers: dict) -> str | None:
         # Lenient on purpose: another app's odd cookie on this host must not hide ours.
         jar = cookie_parser(headers.get(b"cookie", b"").decode("latin-1"))
-        return jar.get(self.cookie_name(headers))
+        return jar.get(cookie_name(headers))
 
     async def login(self, scope, receive, headers) -> Response:
         def page(message: str = "", status: int = 200) -> Response:
             note = f"<p role='alert'>{html.escape(message)}</p>" if message else ""
+            host = headers.get(b"host", b"").decode("latin-1")
+            name = urlsplit(f"//{host}").hostname or ""
+            if scope.get("scheme") == "http" and is_address(name) and name not in LOOPBACK:
+                note += "<p>Not encrypted: others on this network could read the password.</p>"
             return HTMLResponse(PAGE.replace("{message}", note), status_code=status)
 
         if scope["method"] != "POST":
@@ -159,12 +185,7 @@ class Guard:
             return page("That username or password is wrong.", 401)
         logger.info(f"Signed in from {address}")
         response = RedirectResponse("/client/", status_code=303)
-        # A browser on https says so in Origin, even when a proxy ends the TLS.
-        secure = scope.get("scheme") == "https" or headers.get(b"origin", b"").startswith(
-            b"https://")
-        response.set_cookie(self.cookie_name(headers), self.auth.sign_in(address, version),
-                            max_age=SESSION_SECONDS, httponly=True, samesite="lax",  # sent when a sign-in page sends the browser back
-                            secure=secure)
+        set_session(response, scope, self.auth, version)
         return response
 
     async def logout(self, headers) -> Response:
@@ -174,5 +195,5 @@ class Guard:
             if self.on_sign_out:
                 await self.on_sign_out()  # end the voice connection too
         response = RedirectResponse("/login", status_code=303)
-        response.delete_cookie(self.cookie_name(headers))
+        response.delete_cookie(cookie_name(headers))
         return response

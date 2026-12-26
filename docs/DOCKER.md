@@ -19,7 +19,7 @@ page. It keeps Python, Node and the speech models out of the host.
 
 ```bash
 git clone git@github.com:mdelgert/pipecat-voice-assistant.git
-cd pipecat-voice-assistant
+cd pipecat-voice-assistant        # git switch mcp-voice, until it is merged
 docker compose up -d --build
 docker compose logs -f voice      # first start downloads 1.9 GB of speech models
 ```
@@ -40,7 +40,7 @@ docker compose exec ollama ollama pull qwen3.5:4b
 |---|---|
 | `docker compose up -d` / `stop` | Start / stop and free GPU memory |
 | `docker compose logs -f voice` | The log |
-| `docker compose exec voice scripts/password.sh set` | The sign-in ([remote use](REMOTE_ACCESS.md)) |
+| Settings → Access in the page | Sign-in and network access ([remote use](REMOTE_ACCESS.md)) |
 | `git pull && docker compose up -d --build` | Upgrade; settings, chats and models stay |
 | `docker compose down` | Remove the containers, keeping the data |
 | `docker compose down -v` | Also delete settings, keys, chats and models |
@@ -54,7 +54,6 @@ Put overrides in a `.env` file beside `compose.yaml` and run `docker compose up 
 
 ```
 PORT=7861
-VOICE_HOSTS=yourmachine.your-tailnet.ts.net
 LLM_BASE_URL=http://127.0.0.1:11434/v1
 ```
 
@@ -85,20 +84,20 @@ reached at its usual address. Other machines' services need `https`.
 
 ## Compared with native
 
-Measured on one machine (RTX 5080, Ollama on the host), 2026-12-26, five spoken
-turns each:
+Measured on one machine (RTX 5080, Ollama on the host), 2026-12-26; five spoken
+turns a run:
 
 | | Native | Docker |
 |---|---|---|
-| Start to page ready (models present) | 3–4 s | about 3.7 s |
-| First start, downloading models | minutes, with install | 38 s after a 1.5 minute build |
-| Speech end to reply audio, median | 0.77 s | 0.77 s |
+| Start to page ready (models present) | 3.0–4.1 s | 3.9 s |
+| Speech end to reply audio, median | 0.75–0.95 s (three runs) | 0.82 s (one run) |
 | GPU memory | 1.1 GB | 1.1 GB |
-| Process memory | 1.5 GB | 2.7 GB |
+| Process memory | 1.6 GB | 2.6 GB |
 | Disk | 3.2 GB packages + 1.9 GB models | 5.2 GB image + 1.9 GB models |
 
-The extra process memory is not explained; `MALLOC_ARENA_MAX=2` recovered about a
-third of a gigabyte in one try. Download and build times depend on the connection.
+The first Docker start downloaded the models and was ready in 38 s, after a build of
+about 1.5 minutes. The extra process memory is not explained;
+`MALLOC_ARENA_MAX=2` recovered about a third of a gigabyte in one try.
 
 Not tried: the optional `ollama` service, a host without CDI, and voice from
 another device into a container.

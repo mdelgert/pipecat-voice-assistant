@@ -25,9 +25,9 @@ export ORT_DISABLE_TELEMETRY=1  # ONNX Runtime otherwise reports to Microsoft
 SITE="$(echo "$ROOT"/server/.venv/lib/python*/site-packages)"
 export LD_LIBRARY_PATH="$SITE/nvidia/cublas/lib:$SITE/nvidia/cudnn/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 export PORT="${PORT:-7860}"
-export VOICE_HOST="${VOICE_HOST:-127.0.0.1}" # this computer only, unless told otherwise
-case $VOICE_HOST in # where this computer reaches its own server
-  127.* | localhost | ::1 | 0.0.0.0 | ::) export LOCAL_HOST=localhost ;;
+# Where to listen is chosen in Settings; VOICE_HOST, if set, overrides that.
+case ${VOICE_HOST:-} in # where this computer reaches its own server
+  "" | 127.* | localhost | ::1 | 0.0.0.0 | ::) export LOCAL_HOST=localhost ;;
   *) export LOCAL_HOST=$VOICE_HOST ;;
 esac
 UNIT=pipecat-voice-assistant.service

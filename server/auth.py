@@ -67,10 +67,36 @@ class Auth:
         except OSError:
             return 0
 
+    @property
+    def username(self) -> str:
+        try:
+            return str(json.loads(self._file.read_text())["username"])
+        except (OSError, ValueError, KeyError, TypeError):
+            return ""
+
+    # ---------- network ----------
+
+    @property
+    def _network(self) -> Path:
+        return self.folder / "network.json"
+
+    def network(self) -> dict:
+        """Who may connect, as chosen in Settings. Nothing saved: this computer only."""
+        try:
+            saved = json.loads(self._network.read_text())
+            return {"lan": saved.get("lan") is True,
+                    "names": [str(n).lower() for n in saved.get("names", [])]}
+        except (OSError, ValueError, AttributeError, TypeError):
+            return {"lan": False, "names": []}
+
+    def save_network(self, lan: bool, names: list[str]) -> None:
+        write_private(self._network, json.dumps({"lan": lan, "names": names}))
+
     # ---------- password ----------
 
     def set_password(self, username: str, password: str) -> None:
         username = username.strip()
+        username.encode()  # refuse text that could never be compared (a ValueError)
         if not username or len(username) > 100:
             raise ValueError("Enter a username")
         if len(password) < MIN_PASSWORD:
@@ -81,6 +107,8 @@ class Auth:
             "username": username, "salt": salt.hex(), "hash": _hash(password, salt).hex()}))
 
     def remove(self) -> None:
+        # Network access goes too, or a later password would silently reopen it.
+        self._network.unlink(missing_ok=True)
         self._sessions.unlink(missing_ok=True)
         self._file.unlink(missing_ok=True)
 
@@ -121,6 +149,9 @@ class Auth:
         if len(everyone) >= ATTEMPTS_EVERYONE:
             return int(everyone[-ATTEMPTS_EVERYONE] + WINDOW - now) + 1
         return 0
+
+    def succeeded(self, address: str) -> None:
+        self._failures.pop(address, None)
 
     def failed(self, address: str) -> None:
         self._failures.setdefault(address, []).append(self._clock())

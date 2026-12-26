@@ -5,8 +5,9 @@
 A generic voice assistant with MCP tools. T3 Code is now one ordinary server.
 
 - **Remote use:** an optional username and password over every page, API and voice
-  connection; a configurable listening address (this computer by default); HTTPS
-  reverse proxy and Tailscale setup in `docs/REMOTE_ACCESS.md`. A phone releases
+  connection, set with network access in **Settings → Access** (this computer only
+  by default); HTTPS reverse proxy setup in `docs/REMOTE_ACCESS.md`, and
+  `docs/QUICKSTART.md` for native and Docker. A phone releases
   its microphone when locked or switched away from.
 - **Settings:** close by clicking outside, with unsaved edits asked about. An
   optional, off-by-default microphone on connect.

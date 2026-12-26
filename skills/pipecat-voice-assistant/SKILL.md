@@ -38,7 +38,7 @@ look for another source.
 
 Models, MCP servers and instructions: **Settings** in the page. For use from a
 phone or another computer, follow `docs/REMOTE_ACCESS.md`; the user chooses and
-types the password (`scripts/password.sh set`).
+types the password themselves in **Settings → Access**.
  Keys and tokens are for the
 user to type there; never read `secrets.json` or `tokens/`, and never choose a
 remote model or agree to share a chat for them. The rest is

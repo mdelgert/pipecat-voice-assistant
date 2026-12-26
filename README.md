@@ -94,7 +94,7 @@ All in `~/.config/pipecat-voice-assistant/`, readable by you alone:
 | `providers.json`, `secrets.json` | Providers from the page, and their keys |
 | `mcp.json`, `tokens/`, `oauth/` | MCP servers and their sign-ins |
 | `instructions.json` | Your changes to the assistant's instructions |
-| `auth.json`, `sessions.json` | The sign-in, hashed, if you set one |
+| `auth.json`, `sessions.json`, `network.json` | The sign-in (hashed) and who may connect |
 
 Chats are in `~/.local/share/pipecat-voice-assistant/chats.db`. Keys and tokens
 are stored as plain text in private files, not encrypted; they are never sent to
@@ -103,7 +103,8 @@ the page, and changing a provider's or server's address forgets them.
 | `config.env` key | Default |
 |---|---|
 | `PORT` | `7860` |
-| `VOICE_HOST`, `VOICE_HOSTS`, `PIPECAT_ICE_SERVERS` | this computer only ([remote use](docs/REMOTE_ACCESS.md)) |
+| `VOICE_HOST`, `VOICE_HOSTS` | unset: chosen in Settings → Access ([remote use](docs/REMOTE_ACCESS.md)) |
+| `PIPECAT_ICE_SERVERS` | none |
 | `VOICE_IDLE_SECONDS` | `180` (5 to 3600) |
 | `KOKORO_VOICE`, `WHISPER_MODEL` | `af_heart`, `large-v3-turbo` |
 | `LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY` | unset. A URL adds a "From config.env" provider and makes it the default |
@@ -204,12 +205,10 @@ thread up when you mention it, and T3 returns finished text.
 
 ## Phone and remote use
 
-Set a password, put HTTPS in front, and make sure the audio has a route. With
-Tailscale that is a few commands: **[docs/REMOTE_ACCESS.md](docs/REMOTE_ACCESS.md)**.
-
-```bash
-scripts/password.sh set
-```
+In **Settings → Access**, set a username and password, then allow your network or
+name your HTTPS reverse proxy. Talking from another device needs HTTPS. See
+**[docs/REMOTE_ACCESS.md](docs/REMOTE_ACCESS.md)**; every start, stop and update
+command is in **[docs/QUICKSTART.md](docs/QUICKSTART.md)**.
 
 ## The microphone
 
@@ -238,11 +237,10 @@ database; backups and disk snapshots are yours to manage.
 `logs/bot.log` records connections, tool names and errors, not speech or tool
 results. `LOG_LEVEL=DEBUG` changes that: it writes both to disk.
 
-Without a password, **anyone who can use this computer can read your chats and
+Without a sign-in, **anyone who can use this computer can read your chats and
 change settings**; only this computer is served, and requests from another site's
-page are refused. Set one with `scripts/password.sh set` before sharing the
-computer, and it is required before the page listens on the network. See
-[remote use](docs/REMOTE_ACCESS.md).
+page are refused. Set one in Settings → Access before sharing the computer; it is
+required before the page listens on the network.
 
 ## How it works
 
@@ -259,7 +257,7 @@ Browser microphone → WebRTC → VAD and end-of-turn → Whisper → language m
 | `server/settings.py` | Providers, keys, MCP servers |
 | `server/instructions.py`, `oauth.py` | What the assistant is told; OAuth sign-in |
 | `server/web.py` | The API |
-| `server/guard.py`, `auth.py` | Who gets in: origin checks, sign-in, sessions |
+| `server/guard.py`, `auth.py`, `access.py` | Who gets in: origin checks, sign-in, sessions, the Access settings |
 | `server/mcp_config.py`, `mcp_tools.py` | Tool rules, confirmation and limits |
 | `server/mic.py` | When the microphone may stay on |
 | `client/src/` | The page |

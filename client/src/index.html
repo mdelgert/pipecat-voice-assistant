@@ -56,6 +56,7 @@
         <button type="button" role="tab" data-tab="models" aria-selected="false">Models</button>
         <button type="button" role="tab" data-tab="tool-servers" aria-selected="false">MCP Servers</button>
         <button type="button" role="tab" data-tab="instructions" aria-selected="false">Instructions</button>
+        <button type="button" role="tab" data-tab="access" aria-selected="false">Access</button>
         <button type="button" role="tab" data-tab="diagnostics" aria-selected="false">Diagnostics</button>
       </div>
 
@@ -106,6 +107,22 @@
         <div class="row wrap"><button id="i-use" type="button" class="primary">Use this profile</button><button id="i-save" type="button">Save</button><button id="i-new" type="button">Save as new</button><button id="i-reset" type="button">Reset</button></div>
         <p id="i-result" class="hint" role="status"></p>
         <p class="hint">Always added, to keep tool results in their place: <span id="i-always"></span></p>
+      </section>
+
+      <section id="tab-access" role="tabpanel" hidden>
+        <p id="a-state"></p>
+        <fieldset id="a-fields">
+          <label for="a-user">Username</label><input id="a-user" autocomplete="username" autocapitalize="none" maxlength="100" />
+          <label for="a-password">New password (10 characters or more)</label><input id="a-password" type="password" autocomplete="new-password" />
+          <label for="a-again">New password again</label><input id="a-again" type="password" autocomplete="new-password" />
+          <div id="a-current-row"><label for="a-current">Current password (needed for any change here)</label><input id="a-current" type="password" autocomplete="current-password" /></div>
+          <div class="row wrap"><button id="a-save" type="button" class="primary">Save sign-in</button><button id="a-remove" type="button">Remove sign-in</button></div>
+          <label class="check"><input id="a-lan" type="checkbox" /> Let other devices on my network connect</label>
+          <label for="a-names">Names used by an HTTPS reverse proxy (optional, comma separated)</label><input id="a-names" autocapitalize="none" placeholder="voice.example.com" />
+          <div class="row"><button id="a-network" type="button">Save network access</button></div>
+        </fieldset>
+        <p id="a-result" class="hint" role="status"></p>
+        <p class="hint">A phone or other computer can use the microphone only over HTTPS; over plain http it can only type. A firewall may also need to allow this port.</p>
       </section>
 
       <section id="tab-diagnostics" role="tabpanel" hidden>

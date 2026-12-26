@@ -124,7 +124,8 @@ function render() {
   document.body.dataset.mic = muted ? "off" : "on";
   $("status").textContent = state === "muted" ? offText() : LABELS[state];
   const ready = phase === "ready";
-  $("mute").disabled = !ready || !!blocked;
+  // Browsers give a page the microphone only over HTTPS or on localhost.
+  $("mute").disabled = !ready || !!blocked || !window.isSecureContext;
   $("mute").querySelector(".label").textContent = muted ? "Start talking" : "Mute";
   $("mute").title = muted ? "Turn the microphone on" : "Mute microphone";
   $("mute").setAttribute("aria-label", $("mute").title);
@@ -137,11 +138,13 @@ function render() {
   $("end").dataset.call = phase === "ended" ? "off" : "on";
   $("connection").textContent = CONNECTION[phase];
   $("connection").dataset.phase = phase;
-  const help = micError ? MIC_HELP[micError] : audioBlocked ? "Your browser paused audio." : "";
+  const help = !window.isSecureContext
+    ? "The microphone needs HTTPS. You can still type."
+    : micError ? MIC_HELP[micError] : audioBlocked ? "Your browser paused audio." : "";
   $("notice").hidden = !help;
   $("notice-text").textContent = help;
   $("notice-action").textContent = "Enable sound";
-  $("notice-action").hidden = !!micError; // Start talking is the way to try again
+  $("notice-action").hidden = !!micError || !window.isSecureContext; // Start talking is the way to try again
   diagnose("Connection", CONNECTION[phase]);
   diagnose("Microphone", micError ?? (muted ? "off" : live ? "on" : "starting"));
   const model = provider();
@@ -489,7 +492,7 @@ function stopSpeaking() {
 
 // Only for someone who ticked the setting, once per connection, on a visible page.
 function maybeStartMic() {
-  if (!autoMic || phase !== "ready" || !sessionSeen || blocked || document.hidden) return;
+  if (!autoMic || phase !== "ready" || !sessionSeen || blocked || document.hidden || !window.isSecureContext) return;
   autoMic = false;
   startTalking();
 }
