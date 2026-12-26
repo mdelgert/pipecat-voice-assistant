@@ -1,4 +1,4 @@
-# MCP voice assistant migration (branch `mcp-voice`)
+# Version 2: status, cutover and rollback (branch `mcp-voice`)
 
 Durable checklist. Update as work lands. Live V1 (port 7865, main checkout) is
 not to be touched until the owner has done voice acceptance. No pushes.
@@ -34,18 +34,33 @@ Known and left as is:
   change still needs a click.
 - The small model can still get a detail such as a date wrong.
 
-## Stage 5: cutover (owner only)
+## Stage 5: one chat for typing and talking
+
+- [x] Chats in local SQLite; history panel with new, resume, rename, delete
+- [x] Provider per chat (Ollama, OpenAI, Claude, LiteLLM, custom), consent for remote
+- [x] MCP servers added, tested and permitted from the page
+- [x] Review pass: a fresh reviewer found 9 defects and 4 smaller ones, all fixed
+  (error text and tool arguments reaching logs, a key following a new address,
+  `${VAR}` accepted from the page, typed-message ordering, lost tool outcomes and
+  a consent bypass, among others)
+- [ ] OpenAI, Claude, LiteLLM against the real services (only stand-ins so far)
+
+## Stage 6: cutover (owner only)
+
 - [ ] Voice acceptance, cutover, rollback drill
 
 ## Try it first, beside the live assistant (port 7861)
 
 ```bash
 cd ~/.t3/worktrees/pipecat-voice-assistant/mcp-voice
-scripts/t3_token.sh issue        # read-only; add --write to test a send
-VOICE_CONFIG=/dev/null MCP_CONFIG="$PWD/mcp.example.json" PORT=7861 ./start.sh
-# http://localhost:7861/client/ ; afterwards:
-./stop.sh && scripts/t3_token.sh revoke
+cp -n mcp.example.json ~/.config/pipecat-voice-assistant/mcp.json
+PORT=7861 ./start.sh             # http://localhost:7861/client/
+./stop.sh
 ```
+
+For T3, run `scripts/t3_token.sh issue` first (read-only; `--write` to test a
+send) and `scripts/t3_token.sh revoke` afterwards. This build keeps its own chats
+and settings, which V1 ignores.
 
 With `--write`, send only to a thread made for the test: an approved send can run code.
 
