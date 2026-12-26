@@ -2,7 +2,7 @@
 # Start the backend if needed and open the page. It does not turn the microphone on.
 set -euo pipefail
 source "$(dirname "$0")/../env.sh"
-url="http://localhost:$PORT/client/"
+url="http://$LOCAL_HOST:$PORT/client/"
 report() { if command -v notify-send >/dev/null; then notify-send "Voice assistant" "$1"; fi; echo "$1"; }
 
 if ! curl -sf -m 1 "$url" >/dev/null; then

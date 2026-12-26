@@ -10,7 +10,8 @@ load_config() {
   while IFS='=' read -r key value || [[ -n $key ]]; do
     case $key in
       PORT | VOICE_IDLE_SECONDS | KOKORO_VOICE | WHISPER_MODEL | \
-        LLM_BASE_URL | LLM_MODEL | LLM_API_KEY | LLM_REASONING_EFFORT | MCP_CONFIG)
+        LLM_BASE_URL | LLM_MODEL | LLM_API_KEY | LLM_REASONING_EFFORT | MCP_CONFIG | \
+        VOICE_HOST | VOICE_HOSTS | PIPECAT_ICE_SERVERS | FORWARDED_ALLOW_IPS)
         [[ -n ${!key:-} ]] || export "$key=$value"
         ;;
     esac
@@ -24,6 +25,11 @@ export ORT_DISABLE_TELEMETRY=1  # ONNX Runtime otherwise reports to Microsoft
 SITE="$(echo "$ROOT"/server/.venv/lib/python*/site-packages)"
 export LD_LIBRARY_PATH="$SITE/nvidia/cublas/lib:$SITE/nvidia/cudnn/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 export PORT="${PORT:-7860}"
+export VOICE_HOST="${VOICE_HOST:-127.0.0.1}" # this computer only, unless told otherwise
+case $VOICE_HOST in # where this computer reaches its own server
+  127.* | localhost | ::1 | 0.0.0.0 | ::) export LOCAL_HOST=localhost ;;
+  *) export LOCAL_HOST=$VOICE_HOST ;;
+esac
 UNIT=pipecat-voice-assistant.service
 
 # True if the installed user service belongs to this checkout.

@@ -20,7 +20,7 @@ for name in ("LLM_BASE_URL", "LLM_MODEL", "LLM_API_KEY", "MCP_CONFIG"):
     os.environ.pop(name, None)
 
 import fake_llm  # noqa: E402
-from fastapi import FastAPI  # noqa: E402
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 from loguru import logger  # noqa: E402
 from pipecat.adapters.llm.schemas.function_schema import FunctionSchema  # noqa: E402
@@ -34,12 +34,14 @@ from pipecat.processors.aggregators.llm_response_universal import (  # noqa: E40
 )
 from pipecat.workers.runner import WorkerRunner  # noqa: E402
 
+from auth import ATTEMPTS, SESSION_SECONDS, Auth  # noqa: E402
+from guard import Guard  # noqa: E402
 from llm import anthropic_base, llm_service, log_filter  # noqa: E402
 from mcp_config import ConfigError  # noqa: E402
 from settings import Providers, ToolServers  # noqa: E402
 from store import Store  # noqa: E402
 from transcript import Hear, Recorder, Reply, TypedTurns, past_messages  # noqa: E402
-from web import LocalOnly, add_api  # noqa: E402
+from web import add_api  # noqa: E402
 
 logger.remove()
 
@@ -131,9 +133,9 @@ def check_settings(folder: Path):
 def check_api(folder: Path, port: int):
     store = Store(folder / "api.db")
     app = FastAPI()
-    app.add_middleware(LocalOnly)
+    app.add_middleware(Guard, auth=Auth(folder / "api"))
     add_api(app, store, Providers(folder / "api"), ToolServers(folder / "api" / "mcp.json"))
-    client = TestClient(app, base_url="http://localhost:1")
+    client = TestClient(app, base_url="http://localhost:1", client=("127.0.0.1", 5000))
     chat = store.create("hi", "ollama")["id"]
     assert client.get("/api/chats").json()["chats"][0]["id"] == chat
     assert client.patch(f"/api/chats/{chat}", json={"title": "New"}).json()["title"] == "New"
@@ -155,6 +157,142 @@ def check_api(folder: Path, port: int):
     assert client.delete(f"/api/chats/{chat}").status_code == 200
     assert client.get(f"/api/chats/{chat}").status_code == 404
     print("PASS  the API is same-origin only, never returns a key, and tests providers")
+
+
+def check_auth(folder: Path):
+    now = [1000.0]
+    auth = Auth(folder / "auth", clock=lambda: now[0])
+    for bad in (("", "long enough pw"), ("me", "short")):
+        try:
+            auth.set_password(*bad)
+            raise AssertionError(bad)
+        except ValueError:
+            pass
+    assert not auth.enabled
+
+    ended = []
+
+    async def end():
+        ended.append(True)
+
+    app = FastAPI()
+    app.add_middleware(Guard, auth=auth, on_sign_out=end)
+    reached = []
+
+    @app.api_route("/{path:path}", methods=["GET", "POST", "PATCH", "PUT", "DELETE"])
+    async def anything(path: str):
+        reached.append(path)
+        return {"path": path}
+
+    @app.websocket("/ws")
+    async def socket_(websocket: WebSocket):
+        await websocket.accept()
+        await websocket.send_text("in")
+        await websocket.close()
+
+    def browser(address="127.0.0.1", base="http://localhost:1"):
+        return TestClient(app, base_url=base, client=(address, 5000), follow_redirects=False)
+
+    def socket_opens(client, **headers):
+        try:
+            with client.websocket_connect("/ws", headers={"host": "localhost:1", **headers}) as ws:
+                return ws.receive_text() == "in"
+        except WebSocketDisconnect as refused:
+            assert refused.code == 1008
+            return False
+
+    # No password: this computer only.
+    assert browser().get("/api/chats").status_code == 200 and socket_opens(browser())
+    for stranger, headers in (("192.168.1.9", {}), ("127.0.0.1", {"x-forwarded-for": "1.2.3.4"}),
+                              ("127.0.0.1", {"forwarded": "for=1.2.3.4"})):
+        assert browser(stranger).get("/api/chats", headers=headers).status_code == 403
+    assert not socket_opens(browser("192.168.1.9"))
+    assert browser(base="http://10.0.0.5:1").get("/client/").status_code == 403
+
+    auth.set_password("me", "correct horse battery")
+    saved = (folder / "auth" / "auth.json").read_text()
+    assert "correct horse" not in saved
+    assert stat.S_IMODE((folder / "auth" / "auth.json").stat().st_mode) == 0o600
+    reached.clear()
+    stranger = browser()
+    for method, path in (("GET", "/api/chats"), ("DELETE", "/api/chats/x"), ("POST", "/start"),
+                         ("POST", "/api/offer"), ("PATCH", "/api/offer"), ("GET", "/status"),
+                         ("POST", "/sessions/x/api/offer"), ("GET", "/client/main.js"),
+                         ("GET", "/files/x"), ("GET", "/docs"), ("GET", "/login/../api/chats")):
+        assert stranger.request(method, path).status_code == 401, (method, path)
+    assert stranger.get("/client/").headers["location"] == "/login"
+    assert not reached and not socket_opens(stranger)
+    page = stranger.get("/login")
+    assert page.status_code == 200 and 'action="/login"' in page.text
+    assert "frame-ancestors 'none'" in page.headers["content-security-policy"]
+    assert stranger.get("/login.css").status_code == 200
+
+    wrong = stranger.post("/login", data={"username": "me", "password": "nope"})
+    assert wrong.status_code == 401 and "set-cookie" not in wrong.headers
+    good = {"username": "me", "password": "correct horse battery"}
+    assert stranger.post("/login", data=good, headers={"origin": "http://evil.example"}
+                         ).status_code == 403
+    answer = stranger.post("/login", data=good)
+    cookie = answer.headers["set-cookie"].lower()
+    assert answer.status_code == 303 and "httponly" in cookie and "samesite=strict" in cookie
+    assert "secure" not in cookie
+    assert stranger.get("/api/chats").status_code == 200
+    token = stranger.cookies["voice_session_1"]
+    assert token not in (folder / "auth" / "sessions.json").read_text()
+    assert socket_opens(stranger, cookie=f"voice_session_1={token}")
+    assert not socket_opens(stranger, cookie=f"voice_session_1={token}",
+                            origin="http://evil.example")
+    assert stranger.get("/api/chats", headers={"origin": "http://evil.example"}
+                        ).status_code == 403
+    # Signed in or not, an unknown name is refused; a listed one and an address work.
+    away = browser("100.64.0.7", "https://box.example.ts.net")
+    assert away.get("/login").status_code == 403
+    os.environ["VOICE_HOSTS"] = "box.example.ts.net"
+    assert away.post("/login", data=good, headers={"origin": "https://box.example.ts.net"}
+                     ).headers["set-cookie"].lower().count("secure") == 1
+    assert away.get("/api/chats").status_code == 200
+    del os.environ["VOICE_HOSTS"]
+    assert browser("192.168.1.9", "http://192.168.1.2:1").get("/login").status_code == 200
+
+    # Signing out ends the session on the server and any voice connection.
+    assert stranger.post("/logout").headers["location"] == "/login" and ended
+    stranger.cookies.set("voice_session_1", token)
+    assert stranger.get("/api/chats").status_code == 401
+
+    old = auth.check_password("me", "correct horse battery")
+    again = auth.sign_in("x", old)
+    now[0] += SESSION_SECONDS + 1
+    assert not auth.signed_in(again), "sessions expire"
+    again = auth.sign_in("x", old)
+    auth.set_password("me", "another long password")
+    assert not auth.signed_in(again), "a new password signs everyone out"
+    assert not auth.signed_in(auth.sign_in("x", old)), "even one that was mid-way"
+
+    fresh = auth.sign_in("x", auth.check_password("me", "another long password"))
+    odd = f'other={{"a":1}}; a b=1; voice_session_1={fresh}'
+    assert browser().get("/api/chats", headers={"cookie": odd}).status_code == 200
+    for host in ("[", "localhost:abc", "localhost:99999"):
+        assert browser().get("/api/chats", headers={"host": host}).status_code == 403, host
+
+    guesser = browser("192.168.1.50", "http://192.168.1.2:1")
+    for _ in range(ATTEMPTS):
+        assert guesser.post("/login", data={"username": "me", "password": "x"}).status_code == 401
+    good["password"] = "another long password"
+    assert guesser.post("/login", data=good).status_code == 429
+    assert browser().post("/login", data=good).status_code == 303
+    now[0] += 3600
+    assert guesser.post("/login", data=good).status_code == 303
+    assert guesser.post("/login", content="x" * 5000).status_code == 413
+
+    for n in range(60):
+        auth.failed(f"10.0.0.{n}")
+    assert auth.wait_seconds("10.0.1.1") and not auth.wait_seconds("127.0.0.1")
+
+    (folder / "auth" / "auth.json").write_text("{damaged")
+    assert auth.enabled and browser().get("/api/chats").status_code == 401
+    auth.remove()
+    assert not auth.enabled
+    print("PASS  a password gates every page, API and socket; sessions end and guessing is slowed")
 
 
 async def converse(provider, store, turns: list[str], chat=None):
@@ -355,6 +493,7 @@ if __name__ == "__main__":
         folder = Path(temporary)
         check_store(folder)
         check_settings(folder)
+        check_auth(folder)
         check_api(folder, port)
         asyncio.run(asyncio.wait_for(check_models(folder, port), 120))
         asyncio.run(asyncio.wait_for(check_interrupted(folder, port), 60))

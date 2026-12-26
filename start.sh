@@ -16,7 +16,12 @@ curl -sf -m 5 -o /dev/null -K - <<<"header = \"Authorization: Bearer ${LLM_API_K
 # Once the models are downloaded, never contact Hugging Face again.
 [[ -d $HF_HOME/hub ]] && export HF_HUB_OFFLINE=1
 cd "$ROOT/server"
-run=(.venv/bin/python bot.py --transport webrtc --host 127.0.0.1 --port "$PORT")
+case $VOICE_HOST in
+  127.* | localhost | ::1) ;;
+  *) "$ROOT/scripts/password.sh" status | grep -q '^A password' ||
+    { echo "VOICE_HOST=$VOICE_HOST opens the page to the network; first run scripts/password.sh set"; exit 1; } ;;
+esac
+run=(.venv/bin/python bot.py --transport webrtc --host "$VOICE_HOST" --port "$PORT")
 if [[ ${1:-} == --foreground ]]; then
   echo $$ >"$PIDFILE"
   exec "${run[@]}"
@@ -24,7 +29,7 @@ fi
 nohup "${run[@]}" >>"$ROOT/logs/bot.log" 2>&1 &
 echo $! >"$PIDFILE"
 for _ in $(seq 600); do
-  curl -sf -m 1 "http://127.0.0.1:$PORT/client/" >/dev/null && { echo "Ready: http://localhost:$PORT/client/"; exit 0; }
+  curl -sf -m 1 "http://$LOCAL_HOST:$PORT/client/" >/dev/null && { echo "Ready: http://$LOCAL_HOST:$PORT/client/"; exit 0; }
   kill -0 "$(cat "$PIDFILE")" 2>/dev/null || { echo "Bot exited; see $ROOT/logs/bot.log"; exit 1; }
   sleep 1
 done

@@ -39,6 +39,8 @@ from pipecat.runner.utils import create_transport
 from pipecat.transports.base_transport import BaseTransport, TransportParams
 from pipecat.workers.runner import WorkerRunner
 
+from auth import Auth
+from guard import Guard, is_loopback
 from llm import llm_service, log_filter, warm_llm
 from mcp_config import Confirmations, load
 from mcp_tools import McpTools
@@ -57,7 +59,7 @@ from speech import (
 )
 from store import Store
 from transcript import Hear, Recorder, Reply, TypedTurns, past_messages
-from web import LocalOnly, add_api, add_page
+from web import add_api, add_page
 
 CLIENT_DIR = ROOT / "client" / "dist"
 IDLE_SECONDS = idle_seconds(os.getenv("VOICE_IDLE_SECONDS"))
@@ -66,8 +68,9 @@ MAX_TYPED = 8000
 PROVIDERS = Providers()
 SERVERS = ToolServers()
 STORE = Store(data_dir() / "chats.db")
+AUTH = Auth()
 # Only one page may use the microphone; a newer one ends the older session.
-ACTIVE: set[WorkerRunner] = set()
+ACTIVE: dict = {}  # the running session: its runner and how to end it
 
 
 class MetricsFile(BaseObserver):
@@ -184,11 +187,23 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
         observers=[latency, MetricsFile(), Activity(mic)],
     )
     runner = WorkerRunner(handle_sigint=runner_args.handle_sigint)
-    for previous in list(ACTIVE):
-        await previous.cancel()
-    ACTIVE.add(runner)
+
+    async def end_session(reason: str):
+        """Tell the page first: it can take minutes to notice a closed connection."""
+        try:
+            await notify({"type": "ended", "reason": reason})
+            await asyncio.sleep(0.3)  # let it leave
+        finally:
+            await runner.cancel()
+
+    await end_sessions("Voice was connected from another window or device.")
+    ACTIVE[runner] = end_session
     await runner.add_workers(worker)
 
+    # The desktop's screen lock is about someone at the desk. A phone signed in from
+    # elsewhere locks itself, and the page releases its microphone then.
+    remote = body.get("remote") is True
+    password = AUTH.stamp()
     locked = False
     # A change needs a click on the page; a locked screen means nobody is there.
     confirmations = Confirmations(notify, lambda: not locked)
@@ -221,7 +236,11 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
             await asyncio.sleep(0.5)
             looks += 1
             try:
-                if looks % 4 == 0:
+                if looks % 4 == 0 and AUTH.stamp() != password:
+                    logger.info("The password changed; ending the session")
+                    await end_session("The sign-in password changed.")
+                    return
+                if looks % 4 == 0 and not remote:
                     was, locked = locked, await asyncio.to_thread(screen_locked) is True
                     if locked and not was:
                         confirmations.deny_all()
@@ -250,7 +269,7 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
     async def on_llm_error(llm, error):
         await recorder.problem(error.error)  # already in safe words
 
-    guard = connecting = None
+    connecting = None
     typed: set[asyncio.Task] = set()
     mic_requests = 0
 
@@ -263,8 +282,7 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
 
     @worker.rtvi.event_handler("on_client_ready")
     async def on_client_ready(rtvi):
-        nonlocal guard, connecting
-        guard = guard or asyncio.create_task(guard_microphone())
+        nonlocal connecting
         await notify({"type": "session", "chat": recorder.chat, "provider": provider.public(),
                       "blocked": blocked})
         if not blocked:
@@ -292,7 +310,7 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
             request = mic_requests
             if message.data.get("muted") is not False or blocked:
                 await silence()
-            elif await asyncio.to_thread(screen_locked) is True:
+            elif not remote and await asyncio.to_thread(screen_locked) is True:
                 await mic_off("locked")
             elif request == mic_requests:  # not muted again while looking
                 mic.start()
@@ -313,10 +331,13 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
         await recorder.interrupted()
         await runner.cancel()
 
+    # From the start: a page that never says it is ready is watched too.
+    guard = asyncio.create_task(guard_microphone())
+
     try:
         await runner.run()
     finally:
-        ACTIVE.discard(runner)
+        ACTIVE.pop(runner, None)
         confirmations.deny_all()
         await recorder.interrupted()
         for task in (guard, connecting, warmup, *typed):
@@ -342,10 +363,27 @@ async def bot(runner_args: RunnerArguments):
     await run_bot(transport, runner_args)
 
 
+async def end_sessions(reason: str = "You signed out."):
+    for end_session in list(ACTIVE.values()):
+        await end_session(reason)
+
+
+def listening_on(arguments: list[str]) -> str:
+    """The --host the runner will use."""
+    for index, value in enumerate(arguments):
+        if value == "--host" and index + 1 < len(arguments):
+            return arguments[index + 1]
+        if value.startswith("--host="):
+            return value.partition("=")[2]
+    return "localhost"
+
+
 if __name__ == "__main__":
     from pipecat.runner.run import app, main
 
-    app.add_middleware(LocalOnly)
+    if not is_loopback(listening_on(sys.argv)) and not AUTH.enabled:
+        raise SystemExit("Listening on the network needs a password: scripts/password.sh set")
+    app.add_middleware(Guard, auth=AUTH, on_sign_out=end_sessions)
     add_api(app, STORE, PROVIDERS, SERVERS)
-    add_page(app, CLIENT_DIR, VOICES, DEFAULT_VOICE, IDLE_SECONDS, preview)
+    add_page(app, CLIENT_DIR, VOICES, DEFAULT_VOICE, IDLE_SECONDS, preview, AUTH)
     main()

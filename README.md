@@ -82,6 +82,7 @@ All in `~/.config/pipecat-voice-assistant/`, readable by you alone:
 | `config.env` | `KEY=value` lines, below ([example](config.env.example)) |
 | `providers.json`, `secrets.json` | Providers from the page, and their keys |
 | `mcp.json`, `tokens/` | Tool servers and their tokens |
+| `auth.json`, `sessions.json` | The sign-in, hashed, if you set one |
 
 Chats are in `~/.local/share/pipecat-voice-assistant/chats.db`. Keys and tokens
 are stored as plain text in private files, not encrypted; they are never sent to
@@ -90,6 +91,7 @@ the page, and changing a provider's or server's address forgets them.
 | `config.env` key | Default |
 |---|---|
 | `PORT` | `7860` |
+| `VOICE_HOST`, `VOICE_HOSTS`, `PIPECAT_ICE_SERVERS` | this computer only ([remote use](docs/REMOTE_ACCESS.md)) |
 | `VOICE_IDLE_SECONDS` | `180` (5 to 3600) |
 | `KOKORO_VOICE`, `WHISPER_MODEL` | `af_heart`, `large-v3-turbo` |
 | `LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY` | unset. A URL adds a "From config.env" provider and makes it the default |
@@ -169,6 +171,15 @@ anything that thread can.
 The assistant keeps its own chat history but follows nothing in T3: it looks a
 thread up when you mention it, and T3 returns finished text.
 
+## Phone and remote use
+
+Set a password, put HTTPS in front, and make sure the audio has a route. With
+Tailscale that is a few commands: **[docs/REMOTE_ACCESS.md](docs/REMOTE_ACCESS.md)**.
+
+```bash
+scripts/password.sh set
+```
+
 ## The microphone
 
 - Loading, reloading, going back, reconnecting and restarting the backend never
@@ -194,10 +205,11 @@ database; backups and disk snapshots are yours to manage.
 `logs/bot.log` records connections, tool names and errors, not speech or tool
 results. `LOG_LEVEL=DEBUG` changes that: it writes both to disk.
 
-There is no authentication on the page: **anyone who can reach the port can read
-your chats and change settings.** It listens on localhost only, and requests whose
-`Host` is not a loopback name, or from another site's page, are refused. Don't use
-it on a computer you share, and don't expose the port.
+Without a password, **anyone who can use this computer can read your chats and
+change settings**; only this computer is served, and requests from another site's
+page are refused. Set one with `scripts/password.sh set` before sharing the
+computer, and it is required before the page listens on the network. See
+[remote use](docs/REMOTE_ACCESS.md).
 
 ## How it works
 
@@ -212,7 +224,8 @@ Browser microphone → WebRTC → VAD and end-of-turn → Whisper → language m
 | `server/transcript.py` | What gets recorded and streamed to the page |
 | `server/store.py` | Chats in SQLite |
 | `server/settings.py` | Providers, keys, tool servers |
-| `server/web.py` | The API and the local-only guard |
+| `server/web.py` | The API |
+| `server/guard.py`, `auth.py` | Who gets in: origin checks, sign-in, sessions |
 | `server/mcp_config.py`, `mcp_tools.py` | Tool rules, confirmation and limits |
 | `server/mic.py` | When the microphone may stay on |
 | `client/src/` | The page |
@@ -231,4 +244,5 @@ See [docs/DEVELOPING.md](docs/DEVELOPING.md).
 - No microphone or speaker picker, no search or export of history, no
   attachments. Replies are always spoken (**Stop** silences one).
 - MCP text results only: no images, progress or questions from a server.
-- Only a browser on the same computer can connect. Tested in Chrome only.
+- Tested in Chrome only. Remote use is tested on one machine, not yet with a real
+  phone or network.

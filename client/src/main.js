@@ -12,6 +12,8 @@ const $ = (id) => document.getElementById(id);
 const VOICE_KEY = "voice-assistant.voice";
 const CHAT_KEY = "voice-assistant.chat";
 const SIDEBAR_KEY = "voice-assistant.sidebar";
+// Opened on the computer that runs the assistant, rather than from another device.
+const LOCAL_PAGE = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
 const MIC_HELP = {
   permissions: "Microphone is blocked. Allow it from the icon in the address bar, then try again.",
   "not-found": "No microphone found. Plug one in, then try again.",
@@ -210,8 +212,16 @@ function serverMessage(message) {
     if (message.message.role === "user") history.load();
   } else if (message?.type === "delta") transcript.delta(message.id, message.text);
   else if (message?.type === "mic-off") micOff(message.reason);
+  else if (message?.type === "ended") sessionEnded(message.reason);
   else if (message?.type === "confirm") ask(message);
   else if (message?.type === "confirm-closed" && message.id === question) closeQuestion();
+}
+
+// The server is closing this session: signed out, or taken over elsewhere.
+async function sessionEnded(reason) {
+  await end();
+  await api("GET", "voices").catch(() => {}); // goes to the sign-in page if signed out
+  fail(reason);
 }
 
 function fail(message) {
@@ -394,13 +404,14 @@ async function connect() {
       endpoint: `${location.origin}/start`,
       requestData: {
         transport: "webrtc",
-        body: { voice, chat, provider: providerId, consent: shared.includes(provider()?.origin) ? provider().origin : null },
+        body: { voice, chat, remote: !LOCAL_PAGE, provider: providerId, consent: shared.includes(provider()?.origin) ? provider().origin : null },
       },
     });
     await starting;
   } catch (error) {
     if (client !== mine) return;
     await end();
+    await api("GET", "voices").catch(() => {}); // goes to the sign-in page if signed out
     fail(`Could not connect: ${error?.message || "is the server running?"}`);
   }
 }
@@ -527,6 +538,7 @@ async function loadVoices() {
     const info = await (await fetch("/api/voices")).json();
     const { voices, default: fallback } = info;
     idleSeconds = info.idleSeconds ?? idleSeconds;
+    $("sign-out").hidden = !info.signedIn;
     select.replaceChildren(...voices.map((id) => new Option(voiceName(id), id)));
     const saved = stored.get(VOICE_KEY);
     voice = voices.includes(saved) ? saved : fallback;
@@ -623,6 +635,10 @@ $("end").onclick = () => (phase === "ended" ? connect() : end());
 $("notice-action").onclick = play;
 addEventListener("pagehide", () => end());
 document.addEventListener("freeze", () => micOff(null));
+// A phone that locks or switches app must not keep listening.
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden && matchMedia("(pointer: coarse)").matches) micOff(null);
+});
 addEventListener("pageshow", (event) => event.persisted && connect());
 
 const wide = !matchMedia("(max-width: 760px)").matches;

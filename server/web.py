@@ -1,58 +1,15 @@
 """The page and its API: chats, providers, tool servers and voices.
 
-Only this computer can reach it, and other websites open in the same browser are
-turned away. No GPU or model is needed to import this.
+guard.py decides who gets this far. No GPU or model is needed to import this.
 """
-
-from urllib.parse import urlsplit
 
 from fastapi import HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from llm import test_provider
-from mcp_config import LOOPBACK, ConfigError
+from mcp_config import ConfigError
 from mcp_tools import discover
-
-
-class LocalOnly:
-    """Keep the page to this server, and other websites away from it.
-
-    The runner allows any origin, so without this any page open in the browser
-    could start a voice session here or read the chat history.
-    """
-
-    CSP = b"default-src 'self'; img-src 'self' data:; media-src 'self' blob:"
-
-    def __init__(self, app):
-        self.app = app
-
-    async def __call__(self, scope, receive, send):
-        async def send_with_headers(message):
-            if message["type"] == "http.response.start":
-                headers = [*message["headers"], (b"content-security-policy", self.CSP),
-                           (b"cache-control", b"no-store")]
-                message = {**message, "headers": headers}
-            await send(message)
-
-        if scope["type"] in ("http", "websocket") and not self.same_origin(scope):
-            if scope["type"] == "http":
-                response = Response("Forbidden", status_code=403)
-                await response(scope, receive, send)
-            else:
-                await send({"type": "websocket.close", "code": 1008})
-            return
-        await self.app(scope, receive, send_with_headers if scope["type"] == "http" else send)
-
-    @staticmethod
-    def same_origin(scope) -> bool:
-        headers = dict(scope["headers"])
-        host = headers.get(b"host", b"").decode("latin-1")
-        origin = headers.get(b"origin")
-        # The host check also defeats DNS rebinding.
-        if urlsplit(f"//{host}").hostname not in LOOPBACK:
-            return False
-        return origin is None or urlsplit(origin.decode("latin-1")).netloc == host
 
 
 async def _body(request: Request) -> dict:
@@ -148,7 +105,7 @@ def add_api(app, store, providers, servers) -> None:
         return {"tools": tools, "problem": problem}
 
 
-def add_page(app, folder, voices: list[str], default: str, idle: int, preview) -> None:
+def add_page(app, folder, voices: list[str], default: str, idle: int, preview, auth) -> None:
     """Serve our web client and the voice list.
 
     Must run before the Pipecat runner's main(): the first route that matches
@@ -157,7 +114,8 @@ def add_page(app, folder, voices: list[str], default: str, idle: int, preview) -
 
     @app.get("/api/voices")
     async def list_voices():
-        return {"voices": voices, "default": default, "idleSeconds": idle}
+        return {"voices": voices, "default": default, "idleSeconds": idle,
+                "signedIn": auth.enabled}
 
     @app.get("/api/voices/{voice}/preview")
     async def voice_preview(voice: str):

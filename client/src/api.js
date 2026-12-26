@@ -6,6 +6,7 @@ export async function api(method, path, body) {
     options.body = JSON.stringify(body);
   }
   const response = await fetch(`/api/${path}`, options);
+  if (response.status === 401) location.assign("/login"); // the session ended
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.detail || `The server answered ${response.status}.`);
   return data;

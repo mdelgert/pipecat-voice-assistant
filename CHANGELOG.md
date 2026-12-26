@@ -4,6 +4,10 @@
 
 A generic voice assistant with MCP tools. T3 Code is now one ordinary server.
 
+- **Remote use:** an optional username and password over every page, API and voice
+  connection; a configurable listening address (this computer by default); HTTPS
+  reverse proxy and Tailscale setup in `docs/REMOTE_ACCESS.md`. A phone releases
+  its microphone when locked or switched away from.
 - One dark chat: type or talk, with a live transcript and the violet bars above
   the input. Royal blue accents.
 - Chats are saved locally in SQLite, with a collapsible history panel: new,

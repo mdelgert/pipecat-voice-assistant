@@ -6,6 +6,7 @@
 #   tests/run.sh ui     controls, voice setting and permission fallbacks
 #   tests/run.sh tools  a spoken delete needs a click
 #   tests/run.sh mic    microphone off unless clicked, idle, lock
+#   tests/run.sh remote sign-in and voice from a phone-sized page over an HTTPS proxy
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 work="$(mktemp -d)"
@@ -21,8 +22,10 @@ if [[ -f logs/bot.pid ]] && kill -0 "$(cat logs/bot.pid)" 2>/dev/null; then
   echo "A bot from this folder is running; stop it first (./stop.sh)"; exit 1
 fi
 vram=
+proxy=
 finish() {
   [[ -z $vram ]] || kill "$vram" 2>/dev/null || true
+  [[ -z $proxy ]] || kill "$proxy" 2>/dev/null || true
   ./stop.sh >/dev/null || true
   rm -rf -- "${work:?}"
 }
@@ -49,6 +52,22 @@ case ${1:-} in
     ./start.sh >/dev/null
     timeout 240 uvx --with playwright==1.66.1 --with numpy python tests/ui.py \
       logs/ui-mic.wav logs/bot.log "$url" ;;
+  remote)
+    wav ui-mic.wav ui
+    export VOICE_HOSTS=voice.test
+    proxy_port=$((PORT + 100))
+    if VOICE_HOST=0.0.0.0 ./start.sh >/dev/null 2>&1; then
+      echo "FAIL  start.sh opened the network without a password"; exit 1
+    fi
+    echo "PASS  start.sh will not open the network without a password"
+    printf 'tester\na long test password\n' | scripts/password.sh set --stdin >/dev/null
+    openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=voice.test \
+      -addext subjectAltName=DNS:voice.test -keyout "$work/key.pem" -out "$work/cert.pem" 2>/dev/null
+    python3 tests/tls_proxy.py "$proxy_port" "$PORT" "$work/cert.pem" "$work/key.pem" &
+    proxy=$!
+    ./start.sh >/dev/null
+    timeout 400 uvx --with playwright==1.66.1 python tests/remote_ui.py \
+      logs/ui-mic.wav "$url" "$proxy_port" ;;
   "")
     wav mic.wav
     ./start.sh >/dev/null
