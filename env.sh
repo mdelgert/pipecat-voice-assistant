@@ -31,3 +31,7 @@ UNIT=pipecat-voice-assistant.service
 our_service() {
   grep -qxF "WorkingDirectory=$ROOT" "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/$UNIT" 2>/dev/null
 }
+
+if [ -x "$HOME/.t3/runtime/versions/0.1.17/t3" ]; then
+  export PATH="$HOME/.t3/runtime/versions/0.1.17:$PATH"
+fi
