@@ -169,11 +169,12 @@ async def run_case(folder: Path, case) -> dict:
 
 async def main() -> int:
     rounds = int(sys.argv[1]) if len(sys.argv) > 1 else 1
+    only = sys.argv[2:]  # case names; none means all
     await warm_llm(llm_service())
     passed, total = 0, 0
     with tempfile.TemporaryDirectory() as temporary:
         for _ in range(rounds):
-            for case in CASES:
+            for case in [c for c in CASES if not only or c[0] in only]:
                 result = await run_case(Path(temporary), case)
                 total += 1
                 passed += not result["problems"]

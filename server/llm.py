@@ -30,11 +30,35 @@ SYSTEM_PROMPT = (
     "unless a tool result says so. Give names, numbers, dates and times exactly as a tool "
     "gave them."
 )
+NO_ANSWER = "Sorry, I didn't get an answer. Please ask again."
 
 class LLMService(OpenAILLMService):
     """OpenAI-compatible servers vary; none needs the newer "developer" role."""
 
     supports_developer_role = False
+    _answered = False
+
+    async def _push_llm_text(self, text: str):
+        self._answered = self._answered or bool(text.strip())
+        await super()._push_llm_text(text)
+
+    async def run_function_calls(self, function_calls):
+        self._answered = self._answered or bool(function_calls)
+        await super().run_function_calls(function_calls)
+
+    async def _process_context(self, context):
+        """A small model sometimes answers with nothing, mostly after a tool result.
+
+        Ask once more, then say so. Nothing has run in an empty answer, so asking again
+        repeats nothing, and a barge-in cancels both attempts.
+        """
+        self._answered = False
+        for _ in range(2):
+            await super()._process_context(context)
+            if self._answered:
+                return
+            logger.warning("The language model answered with nothing")
+        await self._push_llm_text(NO_ANSWER)
 
 
 class HistoryLimit(FrameProcessor):

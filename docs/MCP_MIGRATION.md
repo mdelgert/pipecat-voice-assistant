@@ -22,7 +22,17 @@ not to be touched until the owner has done voice acceptance. No pushes.
 
 ## Stage 4: cleanup
 - [x] Remove T3 conversation code, simplify client, scripts, tests, docs
-- [ ] Review pass
+- [x] Review pass: 6 defects in the MCP layer fixed, each with a regression test
+- [x] Empty model reply after a tool result (seen 1 in 15 to 1 in 30 on one eval
+  case, cause unknown, not reproduced in 90 further runs): asked once more, then
+  "Sorry, I didn't get an answer"
+
+Known and left as is:
+
+- The late result of a confirmed tool reaches the model as a `user` message, so
+  text from a server arrives with more authority than it should. Any further
+  change still needs a click.
+- The small model can still get a detail such as a date wrong.
 
 ## Stage 5: cutover (owner only)
 - [ ] Voice acceptance, cutover, rollback drill

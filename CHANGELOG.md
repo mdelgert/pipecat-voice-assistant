@@ -4,6 +4,7 @@
 
 A generic voice assistant with MCP tools. T3 Code is now one ordinary server.
 
+- An empty answer from the model is retried once, then admitted, never silent.
 - Any OpenAI-compatible language model (`LLM_BASE_URL`, `LLM_MODEL`), local Qwen
   by default.
 - MCP servers in `mcp.json`, deny by default, with on-screen confirmation for

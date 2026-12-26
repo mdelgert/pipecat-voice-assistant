@@ -18,7 +18,9 @@ sys.path.insert(0, str(HERE.parent / "server"))
 
 from loguru import logger  # noqa: E402
 from pipecat.services.llm_service import FunctionCallParams  # noqa: E402
+from pipecat.services.openai.base_llm import BaseOpenAILLMService as OpenAILLMService  # noqa: E402
 
+from llm import NO_ANSWER, LLMService  # noqa: E402
 from mcp_config import MAX_RESULT, Confirmations, load  # noqa: E402
 from mcp_tools import DECLINED, TIMED_OUT, UNKNOWN, McpTools  # noqa: E402
 
@@ -45,6 +47,35 @@ async def call(tool, **arguments):
         )
     )
     return results[-1]
+
+
+async def empty_answers() -> None:
+    """The model service asks once more, then says it has no answer."""
+
+    async def run(*replies):
+        llm = LLMService(api_key="x", settings=LLMService.Settings(model="x"))
+        said, pending = [], list(replies)
+
+        async def push(frame, *args):
+            said.append(frame.text)
+
+        async def answer(service, context):
+            reply = pending.pop(0)
+            if reply:
+                await service._push_llm_text(reply)
+
+        llm.push_frame = push
+        original, OpenAILLMService._process_context = OpenAILLMService._process_context, answer
+        try:
+            await llm._process_context(None)
+        finally:
+            OpenAILLMService._process_context = original
+        return said, len(pending)
+
+    assert await run("Hello", "unused") == (["Hello"], 1)
+    assert await run("", "Hello") == (["Hello"], 0)
+    assert await run("", " ") == ([" ", NO_ANSWER], 0)
+    print("PASS  an empty answer is asked again once, then admitted")
 
 
 async def main(folder: Path) -> None:
@@ -185,5 +216,6 @@ async def main(folder: Path) -> None:
 
 
 with tempfile.TemporaryDirectory() as temporary:
+    asyncio.run(empty_answers())
     asyncio.run(asyncio.wait_for(main(Path(temporary)), 120))
 print("MCP integration checks passed")
