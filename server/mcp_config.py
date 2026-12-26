@@ -130,8 +130,22 @@ def load(path: Path) -> tuple[list[Server], list[str]]:
     return servers, problems
 
 
+def _prune(value):
+    """Drop empty fields, which cost the model time and context for nothing."""
+    empty = (None, "", [], {})
+    if isinstance(value, dict):
+        return {k: p for k, v in value.items() if (p := _prune(v)) not in empty}
+    if isinstance(value, list):
+        return [_prune(v) for v in value]
+    return value
+
+
 def clip(value) -> str:
     text = value if isinstance(value, str) else json.dumps(value, default=str)
+    try:
+        text = json.dumps(_prune(json.loads(text)), ensure_ascii=False, separators=(",", ":"))
+    except ValueError:
+        pass  # plain text
     return text if len(text) <= MAX_RESULT else text[:MAX_RESULT] + " …[cut off]"
 
 

@@ -43,7 +43,7 @@ def _gate(server: Server, tool: FunctionSchema, confirmations: Confirmations, em
 
     async def handler(params):
         arguments = dict(params.arguments or {})
-        if exposed is not None and not needs_click:
+        if exposed is not None:
             keep = {*exposed, *tool.required}
             arguments = {k: v for k, v in arguments.items() if k in keep}
 

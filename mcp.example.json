@@ -1,0 +1,35 @@
+{
+  "mcpServers": {
+    "time": {
+      "command": "uvx",
+      "args": ["--with", "mcp<2", "mcp-server-time==2025.9.25"],
+      "allow": ["get_current_time"]
+    },
+    "t3": {
+      "url": "http://127.0.0.1:3773/mcp",
+      "bearerTokenFile": "~/.local/state/pipecat-voice-assistant/t3-mcp.token",
+      "allow": [
+        "t3_project_list",
+        "t3_thread_list",
+        "t3_thread_read",
+        "t3_thread_search",
+        "t3_thread_wait"
+      ],
+      "confirm": ["t3_thread_interrupt", "t3_thread_send"],
+      "parameters": {
+        "t3_project_list": ["limit"],
+        "t3_thread_interrupt": [],
+        "t3_thread_list": ["titleContains", "limit"],
+        "t3_thread_read": [],
+        "t3_thread_search": ["limit"],
+        "t3_thread_send": [],
+        "t3_thread_wait": ["runId"]
+      },
+      "arguments": {
+        "t3_thread_list": { "allProjects": true },
+        "t3_thread_read": { "limit": 6, "maxCharsPerItem": 800 },
+        "t3_thread_wait": { "timeoutMs": 45000 }
+      }
+    }
+  }
+}
