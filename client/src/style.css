@@ -39,7 +39,6 @@ button { cursor: pointer; }
 button:hover:not(:disabled) { background: var(--hover); }
 button:disabled { opacity: 0.4; cursor: default; }
 :focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
-.quiet { border-color: transparent; color: var(--dim); }
 .icon {
   width: 16px;
   height: 16px;
@@ -50,16 +49,8 @@ button:disabled { opacity: 0.4; cursor: default; }
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-.pill, .round { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.pill { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
 .pill { border-radius: 999px; font-size: 0.85rem; }
-.round { border-radius: 50%; width: 34px; height: 34px; padding: 0; flex: none; }
-.round .label {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-}
 /* The mic button's icon shows what a click does: a mic to start, a slashed one to mute. */
 #mute .on, #events-pause .off, #end .off,
 #mute[aria-pressed="true"] .off, #events-pause[aria-pressed="true"] .on,
@@ -71,78 +62,36 @@ button:disabled { opacity: 0.4; cursor: default; }
 #mute[aria-pressed="true"]:hover:not(:disabled) { background: var(--primary); border-color: transparent; color: #fff; }
 /* While the microphone is on. */
 #mute[aria-pressed="false"] { background: var(--danger); border-color: transparent; color: #fff; }
-.primary { background: var(--primary); border-color: transparent; color: #fff; }
-.primary:hover:not(:disabled) { background: var(--primary); filter: brightness(1.12); }
-.danger,
-[data-tools="developer"] #mode-developer[aria-pressed="true"] {
-  background: var(--danger);
-  color: #fff;
-  border-color: transparent;
-}
-.modes button[aria-pressed="true"], #events-pause[aria-pressed="true"] { background: var(--hover); }
+.danger { background: var(--danger); color: #fff; border-color: transparent; }
+.danger:hover:not(:disabled) { background: var(--danger); filter: brightness(1.12); }
+#events-pause[aria-pressed="true"] { background: var(--hover); }
 
 header {
   flex: none;
   display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
+  flex-direction: column;
   align-items: center;
-  gap: 8px;
-  padding: 8px 16px;
-  border-bottom: 1px solid var(--line);
+  gap: 2px;
+  padding: 20px 16px 0;
+  text-align: center;
 }
-header button { padding: 3px 10px; font-size: 0.85rem; }
-#logo { border-radius: 5px; }
-#titles { margin-right: auto; min-width: 0; flex: 1 1 9rem; }
-#title {
-  margin: 0;
-  font-size: 0.85rem;
-  font-weight: 500;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-#connection { display: block; color: var(--dim); font-size: 0.72rem; }
+h1 { margin: 0; font-size: 1rem; font-weight: 500; }
+#connection, #tools { color: var(--dim); font-size: 0.8rem; }
+#tools.error { color: var(--warn); }
 #connection::before { content: "● "; color: #737373; }
 #connection[data-phase="ready"]::before { color: #34d399; }
 #connection[data-phase="connecting"]::before,
 #connection[data-phase="permission"]::before { color: #fbbf24; }
-#mode-status { color: var(--dim); font-size: 0.75rem; }
-[data-tools="developer"] #mode-status,
-[data-tools="unknown"] #mode-status { color: var(--warn); font-weight: 600; }
-.modes { display: flex; gap: 2px; border: 1px solid var(--line); border-radius: 10px; padding: 2px; }
-.modes button { border: 0; border-radius: 7px; }
-
-/* The conversation takes whatever the composer and drawer leave. */
-main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-#transcript {
+main {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-gutter: stable;
-  scrollbar-width: thin;
-  scrollbar-color: var(--line) transparent;
-  padding: 12px max(16px, calc((100% - 44rem) / 2));
-  font-size: 0.95rem;
-}
-#transcript article + article { margin-top: 20px; }
-#transcript p { margin: 6px 0 2px; overflow-wrap: anywhere; }
-.role { font: 600 0.75rem/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
-.role.bot { color: var(--agent); }
-.role.user { color: var(--client); }
-#transcript time { display: block; text-align: right; color: var(--dim); font-size: 0.75rem; }
-
-footer {
-  flex: none;
-  width: 100%;
-  max-width: 46rem;
-  margin: 0 auto;
-  padding: 0 16px 12px;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
+  justify-content: center;
+  gap: 14px;
+  padding: 12px 16px;
 }
 #wave { flex: none; color: var(--agent); object-fit: contain; }
 [data-state="ended"] #wave { opacity: 0.35; }
@@ -152,17 +101,7 @@ footer {
 @media (prefers-reduced-motion: reduce) { #wave { animation: none !important; } }
 #status { margin: 0; color: var(--dim); font-size: 0.85rem; }
 [data-state="muted"] #status { color: var(--warn); }
-#composer {
-  width: 100%;
-  border: 1px solid var(--input);
-  border-radius: 22px;
-  background: #0a0a0a;
-  padding: 8px 10px 10px;
-}
-#composer:focus-within { border-color: rgb(255 255 255 / 0.32); }
-#text { width: 100%; border: 0; outline: 0; padding: 6px 8px 10px; }
-.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.spacer { flex: 1; }
+.actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 .notice {
   margin: 0;
   display: flex;
@@ -176,12 +115,11 @@ footer {
 .error { color: var(--warn); }
 
 #events {
-  flex: none;
-  height: 33dvh;
-  min-height: 10rem;
+  height: 16rem;
   display: flex;
   flex-direction: column;
-  border-top: 1px solid var(--line);
+  border: 1px solid var(--line);
+  margin-top: 8px;
 }
 .events-bar {
   display: flex;
@@ -221,54 +159,19 @@ footer {
 /* Short windows: a smaller waveform, so nothing is pushed off screen. */
 @media (max-height: 620px) {
   #wave { height: 40px !important; width: 70px !important; }
-  header { padding-block: 4px; }
-  footer { gap: 4px; padding-bottom: 8px; }
-}
-@media (max-width: 30rem) {
-  .actions .pill .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .actions .pill { width: 34px; height: 34px; padding: 0; }
-  .actions #mute { width: auto; padding-inline: 14px; }
-  .actions #mute .label { position: static; width: auto; height: auto; overflow: visible; clip-path: none; }
-  [data-kind="t3"] #settings-under { width: auto; padding-inline: 12px; }
-  #mode-status { display: none; }
-  .modes button { padding-inline: 8px; }
+  header { padding-top: 8px; }
+  main { gap: 6px; }
 }
 
-#wave-button { display: flex; border: 0; padding: 0; background: none; cursor: default; }
+#wave-button { display: flex; border: 0; padding: 0; background: none; }
 #wave-button:hover:not(:disabled) { background: none; }
-
-/* T3 mode: the waveform, what it is attached to, and three buttons. */
-[data-kind="t3"] header {
-  flex-direction: column;
-  justify-content: center;
-  gap: 2px;
-  border: 0;
-  padding-top: 20px;
-  text-align: center;
-}
-[data-kind="t3"] header > button, [data-kind="t3"] main { display: none; }
-[data-kind="t3"] #titles { margin: 0; flex: none; max-width: 100%; }
-[data-kind="t3"] #title { font-size: 1rem; }
-#target { color: var(--dim); font-size: 0.8rem; }
-[data-target="pinned"] #target, [data-target="uncertain"] #target { color: #fbbf24; font-weight: 600; }
-[data-tools="developer"][data-target="dedicated"] #target { color: var(--warn); font-weight: 600; }
-[data-kind="t3"] footer { flex: 1; min-height: 0; justify-content: center; gap: 14px; overflow-y: auto; }
-[data-kind="t3"] #wave-button { cursor: pointer; }
-[data-kind="t3"] #composer { border: 0; background: none; padding: 0; }
-[data-kind="t3"] #text, [data-kind="t3"] #send, [data-kind="t3"] #stop, [data-kind="t3"] .spacer { display: none; }
-[data-kind="t3"] .actions { justify-content: center; }
-[data-kind="t3"] dialog#settings { width: min(34rem, calc(100% - 32px)); max-height: 88dvh; }
-#mode-slot { align-items: center; }
-#mode-slot #mode-status:not([hidden]) { display: inline; }
-.label-text { display: block; margin-top: 8px; }
 #diagnostics-settings { margin: 12px 0; }
 #diagnostics-settings summary { cursor: pointer; }
-#diagnostics-settings #events { height: 16rem; min-height: 0; border: 1px solid var(--line); margin-top: 8px; }
-#diagnostics-settings #events-close { display: none; }
-#diagnostics-settings .events-bar h2 { margin-right: auto; }
+.events-bar h2 { margin-right: auto; }
 
 dialog {
-  width: min(24rem, calc(100% - 32px));
+  width: min(34rem, calc(100% - 32px));
+  max-height: 88dvh;
   border: 1px solid var(--input);
   border-radius: 14px;
   padding: 20px;
@@ -282,3 +185,13 @@ select { flex: 1; min-width: 0; background: var(--bg); }
 .done { display: block; margin-left: auto; }
 dialog h2 { margin: 0 0 8px; font-size: 1.05rem; }
 .row.end { justify-content: flex-end; }
+pre#confirm-arguments {
+  max-height: 40dvh;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 12px;
+  font-size: 0.8rem;
+}

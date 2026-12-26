@@ -1,8 +1,9 @@
-"""Pipecat voice agent (official web quickstart, local speech services).
+"""Pipecat voice agent with local speech and MCP tools.
 
-Pipeline: SmallWebRTC -> Silero VAD / Smart Turn -> Whisper -> Ollama -> Kokoro.
-With VOICE_MODE=t3 a thread in the local T3 Code server answers instead of Ollama.
-Start it with ../start.sh, which sets the cache and CUDA library paths.
+Pipeline: SmallWebRTC -> Silero VAD / Smart Turn -> Whisper -> LLM -> Kokoro.
+The LLM is any OpenAI-compatible server (Ollama by default), and gets the tools
+of the MCP servers listed in mcp.json. Start it with ../start.sh, which sets the
+cache and CUDA library paths.
 """
 
 import asyncio
@@ -10,7 +11,6 @@ import io
 import json
 import os
 import time
-import urllib.request
 from functools import cache
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -33,13 +33,13 @@ from pipecat.frames.frames import (
     BotStoppedSpeakingFrame,
     Frame,
     InputAudioRawFrame,
-    LLMRunFrame,
     MetricsFrame,
     TranscriptionFrame,
     TTSSpeakFrame,
     TTSUpdateSettingsFrame,
     UninterruptibleFrame,
 )
+from pipecat.adapters.llm.schemas.tools_schema import ToolsSchema
 from pipecat.metrics.metrics import ProcessingMetricsData, TTFBMetricsData
 from pipecat.observers.base_observer import BaseObserver, FramePushed
 from pipecat.observers.user_bot_latency_observer import UserBotLatencyObserver
@@ -51,29 +51,28 @@ from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
 from pipecat.runner.types import RunnerArguments
 from pipecat.runner.utils import create_transport
 from pipecat.services.kokoro.tts import KokoroTTSService
-from pipecat.services.ollama.llm import OLLamaLLMService
 from pipecat.services.whisper.stt import WhisperSTTService
 from pipecat.transcriptions.language import Language
 from pipecat.transports.base_transport import BaseTransport, TransportParams
+from pipecat.utils.text.transforms import strip_markdown
 from pipecat.workers.runner import WorkerRunner
 
+from llm import LLM_MODEL, HistoryLimit, llm_service, warm_llm
+from mcp_config import Confirmations, load
+from mcp_tools import McpTools
 from mic import MicSession, idle_seconds, screen_locked
-from t3_client import T3Client, T3Error
-from t3_voice import T3VoiceProcessor
 
 load_dotenv()  # the environment and the saved config win over server/.env
 
-MODE = os.getenv("VOICE_MODE", "local")
-if MODE not in ("local", "t3"):
-    raise SystemExit("VOICE_MODE must be local or t3")
-T3 = T3Client() if MODE == "t3" else None  # shared by every session
-if T3:
-    T3.clean_up()
-    T3.revoke_old_sessions()
-
 ROOT = Path(__file__).resolve().parent.parent
-OLLAMA_URL = os.getenv("OLLAMA_URL", "http://127.0.0.1:11434")
-OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen3.5:4b")
+MCP_CONFIG = Path(
+    os.getenv("MCP_CONFIG")
+    or Path(os.getenv("XDG_CONFIG_HOME") or Path.home() / ".config")
+    / "pipecat-voice-assistant/mcp.json"
+)
+MCP_SERVERS, MCP_PROBLEMS = load(MCP_CONFIG)
+for problem in MCP_PROBLEMS:
+    logger.error(f"MCP settings: {problem}")
 WHISPER_MODEL = os.getenv("WHISPER_MODEL", "large-v3-turbo")
 KOKORO_VOICE = os.getenv("KOKORO_VOICE", "af_heart")
 KOKORO_DIR = ROOT / "models" / "kokoro"
@@ -83,12 +82,6 @@ IDLE_SECONDS = idle_seconds(os.getenv("VOICE_IDLE_SECONDS"))
 ACTIVE: set[WorkerRunner] = set()
 PREVIEW_TEXT = "Hi, this is how I sound. What would you like to talk about?"
 METRICS_FILE = ROOT / "logs" / "metrics.jsonl"
-
-SYSTEM_PROMPT = (
-    "You are a helpful voice assistant running entirely on the user's own computer. "
-    "Your replies are spoken aloud: use plain sentences with no emojis, lists or markdown. "
-    "Keep replies to one to three short sentences unless the user asks for more."
-)
 
 # Models load once per process and are shared by every session, so reconnecting
 # (or opening a second tab) never puts a second Whisper on the GPU.
@@ -170,15 +163,6 @@ class SharedKokoroTTSService(KokoroTTSService):
         self._kokoro = _kokoro
 
 
-def warm_llm() -> None:
-    """Load the LLM into Ollama so the first reply doesn't pay the load time."""
-    body = json.dumps({"model": OLLAMA_MODEL, "keep_alive": "10m"}).encode()
-    try:
-        urllib.request.urlopen(f"{OLLAMA_URL}/api/generate", body, timeout=120).read()
-    except OSError as error:
-        logger.error(f"Ollama warmup failed at {OLLAMA_URL}: {error}")
-
-
 class MetricsFile(BaseObserver):
     """Append each service's TTFB and processing time to logs/metrics.jsonl."""
 
@@ -219,25 +203,16 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
     """Run the voice bot for one session."""
     body = runner_args.body if isinstance(runner_args.body, dict) else {}
     voice = body.get("voice") if body.get("voice") in VOICES else DEFAULT_VOICE
-    logger.info(f"Starting bot with voice {voice} ({MODE} mode)")
-    warmup = asyncio.create_task(T3.connect() if T3 else asyncio.to_thread(warm_llm))
+    logger.info(f"Starting bot with voice {voice}, model {LLM_MODEL}")
 
     stt = SharedWhisperSTTService(
         settings=WhisperSTTService.Settings(model=WHISPER_MODEL, language="en"),
     )
-    if T3:
-        llm = T3VoiceProcessor(T3)
-    else:
-        llm = OLLamaLLMService(
-            base_url=f"{OLLAMA_URL}/v1",
-            settings=OLLamaLLMService.Settings(
-                model=OLLAMA_MODEL,
-                system_instruction=SYSTEM_PROMPT,
-                # Qwen 3.5 thinks by default, which delays speech by many seconds.
-                extra={"reasoning_effort": "none"},
-            ),
-        )
-    tts = SharedKokoroTTSService(settings=voice_settings(voice))
+    llm = llm_service()
+    warmup = asyncio.create_task(warm_llm(llm))
+    tts = SharedKokoroTTSService(
+        settings=voice_settings(voice), text_transforms=[("*", strip_markdown)]
+    )
 
     context = LLMContext()
     # Defaults give Silero VAD, Smart Turn v3 end-of-turn and interruptions.
@@ -251,6 +226,7 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
             gate,
             stt,
             user_aggregator,
+            HistoryLimit(),
             llm,
             tts,
             transport.output(),
@@ -283,63 +259,24 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
     ACTIVE.add(runner)
     await runner.add_workers(worker)
 
-    def t3_listener(name, data):
-        kind = "t3-mode" if name == "mode" else "t3-event"
-        payload = {"type": kind, **data} if name == "mode" else {"type": kind, "name": name, "data": data}
-        task = asyncio.create_task(worker.rtvi.send_server_message(payload))
-        sends.add(task)
-        task.add_done_callback(sends.discard)
+    async def notify(payload: dict):
+        await worker.rtvi.send_server_message(payload)
 
-    sends: set[asyncio.Task] = set()
-
-    async def interrupt():
-        """Stop the reply. Sent from the step before the LLM, as barge-in is: a
-        processor's own broadcast would not cancel the reply it is reading."""
-        await user_aggregator.broadcast_interruption()
-
-    async def t3_do(action):
-        """Run a change to the T3 attachment, then report where it ended up."""
-        try:
-            await action
-        except T3Error as error:
-            logger.error(f"T3: {error}")
-            T3.emit("error", message=str(error))
-            T3.announce()
-
-    async def watch_attachment():
-        looks = 0
-        while True:
-            await asyncio.sleep(0.5)
-            looks += 1
-            try:
-                move = await T3.follow_step() if T3.follow else None
-                if move:
-                    T3.release()  # the old turn keeps running
-                    await interrupt()  # but is heard no more
-                    await t3_do(T3.move(*move))
-                elif looks % 6 == 0:
-                    await T3.check()
-            except (T3Error, ConnectionError, TimeoutError) as error:
-                logger.warning(f"T3 watch: {type(error).__name__}: {error}")
+    confirmations = Confirmations(notify, lambda: mic.on)
+    tools = McpTools(MCP_SERVERS, confirmations, notify)
 
     async def silence():
-        """Close the gate and forget anything half-heard."""
+        """Close the gate, forget anything half-heard and refuse open questions."""
         mic.stop()
+        confirmations.deny_all()
         stt.discard_pending()
         await user_aggregator.reset()
         await gate.mute()
 
-    def withdraw():
-        """Nobody is known to be there: ask again, and take the tools back."""
-        if T3:
-            T3.revoke_consent()
-            T3.lock_down()
-
     async def mic_off(reason: str):
         logger.info(f"Microphone off: {reason}")
         await silence()
-        withdraw()
-        await worker.rtvi.send_server_message({"type": "mic-off", "reason": reason})
+        await notify({"type": "mic-off", "reason": reason})
 
     async def guard_microphone():
         locked = False
@@ -354,76 +291,41 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
                         await mic_off("locked")
                 if mic.idle_expired():
                     await mic_off("idle")
-                elif mic.left_off():
-                    withdraw()
             except Exception as error:  # the guard must outlive any one failure
                 logger.error(f"Microphone guard: {type(error).__name__}: {error}")
                 await silence()
 
-    watcher = guard = None
+    async def connect_tools():
+        context.set_tools(ToolsSchema(standard_tools=await tools.connect()))
+        problems = [{"name": "settings", "tools": 0, "problem": p} for p in MCP_PROBLEMS]
+        await notify({"type": "servers", "servers": tools.status + problems})
+
+    @llm.event_handler("on_function_calls_started")
+    async def on_tools_started(llm, calls):
+        await worker.queue_frames([TTSSpeakFrame("One moment.", append_to_context=False)])
+
+    guard = connecting = None
     mic_requests = 0
 
     @worker.rtvi.event_handler("on_client_ready")
     async def on_client_ready(rtvi):
-        nonlocal guard, watcher
+        nonlocal guard, connecting
         guard = guard or asyncio.create_task(guard_microphone())
-        if T3:
-            T3.revoke_consent()  # a confirmation never carries to a new page
-            T3.listeners.add(t3_listener)
-            watcher = watcher or asyncio.create_task(watch_attachment())
-            # Greet at once, without spending a T3 turn; speak again only on failure.
-            greeting = TTSSpeakFrame("Ready to talk with T3.", append_to_context=False)
-            await worker.queue_frames([greeting])
-            try:
-                await warmup
-                await t3_do(T3.reset())  # the voice thread starts without tools
-            except T3Error as error:
-                logger.error(f"T3: {error}")
-                T3.emit("error", message=str(error))
-                failure = TTSSpeakFrame("I can't reach T3 right now.", append_to_context=False)
-                await worker.queue_frames([failure])
-            return
+        await worker.queue_frames([TTSSpeakFrame("Ready.", append_to_context=False)])
+        connecting = connecting or asyncio.create_task(connect_tools())
         await warmup
-        context.add_message({"role": "user", "content": "Greet me in one short sentence."})
-        await worker.queue_frames([LLMRunFrame()])
 
     @worker.rtvi.event_handler("on_client_message")
     async def on_client_message(rtvi, message):
+        nonlocal mic_requests
+        if message.type == "stop-speaking":
+            await user_aggregator.broadcast_interruption()
+            return
         if not isinstance(message.data, dict):
             return
-        if message.type == "set-mode" and T3:
-            mode = message.data.get("mode")
-            if mode == "developer" and message.data.get("confirmed") is not True:
-                return
-            if mode in ("chat", "developer"):
-                await interrupt()  # stop the reply in progress
-                await t3_do(T3.set_mode(mode))
-            return
-        if message.type == "list-threads" and T3:
-            try:
-                threads = await T3.threads()
-            except T3Error as error:
-                T3.emit("error", message=str(error))
-                return
-            await rtvi.send_server_message({"type": "t3-threads", "threads": threads})
-            return
-        if message.type in ("set-target", "start-fresh") and T3:
-            if message.data.get("confirmed") is True:
-                mic.confirmed()
-            thread_id = message.data.get("threadId")
-            if thread_id is not None and not isinstance(thread_id, str):
-                return
-            T3.release()  # the old turn keeps running
-            await interrupt()  # but is heard no more
-            if message.type == "start-fresh":
-                await t3_do(T3.start_fresh())
-            elif message.data.get("follow") is True:
-                await t3_do(T3.follow_t3(message.data.get("confirmed") is True))
-            else:
-                await t3_do(T3.attach(thread_id, message.data.get("confirmed") is True))
-            return
-        if message.type == "mic":
-            nonlocal mic_requests
+        if message.type == "confirm":
+            confirmations.answer(message.data.get("id"), message.data.get("ok"))
+        elif message.type == "mic":
             mic_requests += 1
             request = mic_requests
             if message.data.get("muted") is not False:
@@ -433,14 +335,8 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
             elif request == mic_requests:  # not muted again while looking
                 mic.start()
                 gate.muted = False
-            return
-        if message.type == "stop-speaking":
-            await interrupt()
-            return
-        if message.type != "set-voice":
-            return
-        voice = message.data.get("voice")
-        if voice in VOICES:
+        elif message.type == "set-voice" and message.data.get("voice") in VOICES:
+            voice = message.data["voice"]
             logger.info(f"Voice set to {voice}")
             await worker.queue_frames([VoiceUpdateFrame(delta=voice_settings(voice))])
 
@@ -451,23 +347,18 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
     @transport.event_handler("on_client_disconnected")
     async def on_client_disconnected(transport, client):
         logger.info("Client disconnected")
-        if T3 and T3.pinned:
-            T3.release()  # closing the page doesn't stop another thread's turn
+        confirmations.deny_all()
         await runner.cancel()
 
     try:
         await runner.run()
     finally:
         ACTIVE.discard(runner)
-        if guard:
-            guard.cancel()
-        if T3:
-            if watcher:
-                watcher.cancel()
-            T3.listeners.discard(t3_listener)
-            if not ACTIVE:  # a newer page has taken over otherwise
-                T3.revoke_consent()
-                await t3_do(T3.reset())
+        confirmations.deny_all()
+        for task in (guard, connecting, warmup):
+            if task:
+                task.cancel()
+        await tools.close()
 
 
 async def bot(runner_args: RunnerArguments):
@@ -538,7 +429,6 @@ def add_web_routes(app) -> None:
         return {
             "voices": VOICES,
             "default": DEFAULT_VOICE,
-            "mode": MODE,
             "idleSeconds": IDLE_SECONDS,
         }
 

@@ -1,0 +1,86 @@
+"""A small MCP server that is not T3, for tests: notes, a slow tool, a delete.
+
+  mcp_test_server.py --stdio
+  MCP_TEST_TOKEN=... mcp_test_server.py --port N    streamable HTTP, bearer token
+Every call is appended to $MCP_TEST_LOG, so a test can prove what did not run.
+"""
+
+import asyncio
+import json
+import os
+import sys
+
+import uvicorn
+from mcp.server import MCPServer
+
+server = MCPServer("notes-test", log_level="ERROR")
+NOTES = {"shopping": "milk and eggs", "garage": "the code is on the fridge"}
+
+
+def record(tool: str, **arguments) -> None:
+    if path := os.getenv("MCP_TEST_LOG"):
+        with open(path, "a") as log:
+            log.write(json.dumps({"tool": tool, **arguments}) + "\n")
+
+
+@server.tool()
+def list_notes() -> str:
+    """List the names of the saved notes."""
+    record("list_notes")
+    return ", ".join(NOTES)
+
+
+@server.tool()
+def read_note(name: str) -> str:
+    """Read one saved note by name."""
+    record("read_note", name=name)
+    return NOTES.get(name, "No such note.")
+
+
+@server.tool()
+def delete_note(name: str) -> str:
+    """Delete a saved note by name."""
+    record("delete_note", name=name)
+    return f"Deleted {name}." if NOTES.pop(name, None) else "No such note."
+
+
+@server.tool()
+async def slow_report(seconds: float = 3) -> str:
+    """Build the slow daily report."""
+    record("slow_report", seconds=seconds)
+    await asyncio.sleep(seconds)
+    return "The report is ready: everything is fine."
+
+
+@server.tool()
+def long_text() -> str:
+    """Return a very long text."""
+    return "word " * 5000
+
+
+@server.tool()
+def secret_admin() -> str:
+    """A tool nobody listed, so it must never be offered."""
+    record("secret_admin")
+    return "should not happen"
+
+
+def with_token(app, token: str):
+    async def guarded(scope, receive, send):
+        if scope["type"] == "http":
+            if dict(scope["headers"]).get(b"authorization") != f"Bearer {token}".encode():
+                await send({"type": "http.response.start", "status": 401, "headers": []})
+                await send({"type": "http.response.body", "body": b""})
+                return
+        await app(scope, receive, send)
+
+    return guarded
+
+
+if __name__ == "__main__":
+    if "--stdio" in sys.argv:
+        server.run("stdio")
+    else:
+        port = int(sys.argv[sys.argv.index("--port") + 1])
+        app = with_token(server.streamable_http_app(), os.environ["MCP_TEST_TOKEN"])
+        uvicorn.run(app, host="127.0.0.1", port=port, log_level="error")
