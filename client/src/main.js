@@ -1,11 +1,17 @@
 import { PipecatClient } from "@pipecat-ai/client-js";
 import { SmallWebRTCTransport } from "@pipecat-ai/small-webrtc-transport";
+import { api } from "./api.js";
 import { createEvents } from "./events.js";
+import { createHistory } from "./history.js";
 import { MicManager } from "./media.js";
+import { createSettings } from "./settings.js";
+import { createTranscript } from "./transcript.js";
 import { createWave } from "./wave.js";
 
 const $ = (id) => document.getElementById(id);
 const VOICE_KEY = "voice-assistant.voice";
+const CHAT_KEY = "voice-assistant.chat";
+const SIDEBAR_KEY = "voice-assistant.sidebar";
 const MIC_HELP = {
   permissions: "Microphone is blocked. Allow it from the icon in the address bar, then try again.",
   "not-found": "No microphone found. Plug one in, then try again.",
@@ -67,22 +73,32 @@ const log = createEvents({
   clear: $("events-clear"),
 });
 
-const store = {
-  get() {
+const stored = {
+  get(key) {
     try {
-      return localStorage.getItem(VOICE_KEY);
+      return localStorage.getItem(key);
     } catch {
       return null;
     }
   },
-  set(value) {
+  set(key, value) {
     try {
-      localStorage.setItem(VOICE_KEY, value);
+      if (value === null) localStorage.removeItem(key);
+      else localStorage.setItem(key, value);
     } catch {
       /* private window: the choice lasts until reload */
     }
   },
 };
+
+let chat = null; // the open chat's id; null until a new one has a message
+let shared = []; // origins this chat may be sent to
+let providers = { default: "", providers: [] };
+let providerId = null;
+let blocked = ""; // why this session can't talk to a model
+let settingsDirty = false;
+const transcript = createTranscript($("messages"), $("empty"));
+const provider = () => providers.providers.find((p) => p.id === providerId);
 
 function offText() {
   if (offReason === "idle") {
@@ -102,12 +118,13 @@ function render() {
   document.body.dataset.mic = muted ? "off" : "on";
   $("status").textContent = state === "muted" ? offText() : LABELS[state];
   const ready = phase === "ready";
-  $("mute").disabled = !ready;
+  $("mute").disabled = !ready || !!blocked;
   $("mute").querySelector(".label").textContent = muted ? "Start talking" : "Mute";
   $("mute").title = muted ? "Turn the microphone on" : "Mute microphone";
   $("mute").setAttribute("aria-label", $("mute").title);
   $("mute").setAttribute("aria-pressed", String(muted));
   $("stop").disabled = !ready || (activity !== "bot" && activity !== "thinking");
+  $("send").disabled = !ready || !!blocked || !$("input").value.trim();
   const end = phase === "ended" ? "Connect" : "Disconnect";
   $("end").querySelector(".label").textContent = end;
   $("end").title = end;
@@ -121,6 +138,9 @@ function render() {
   $("notice-action").hidden = !!micError; // Start talking is the way to try again
   diagnose("Connection", CONNECTION[phase]);
   diagnose("Microphone", micError ?? (muted ? "off" : live ? "on" : "starting"));
+  const model = provider();
+  $("remote").hidden = !model || model.local;
+  if (model && !model.local) $("remote").textContent = `Remote model: this chat is sent to ${new URL(model.base_url).host}.`;
   wave.redraw();
 }
 
@@ -168,13 +188,25 @@ $("confirm").onclose = () => {
 };
 
 function serverMessage(message) {
-  if (message?.type === "mic-off") micOff(message.reason);
+  if (message?.type === "session") {
+    blocked = message.blocked;
+    fail(blocked);
+    render();
+  } else if (message?.type === "chat") {
+    chat = message.chat.id;
+    shared = message.chat.shared;
+    stored.set(CHAT_KEY, chat);
+    $("title").textContent = message.chat.title;
+    history.select(chat);
+    history.load();
+  } else if (message?.type === "message") {
+    if (message.message.chat === chat) transcript.upsert(message.message);
+    if (message.message.role === "user") history.load();
+  } else if (message?.type === "delta") transcript.delta(message.id, message.text);
+  else if (message?.type === "mic-off") micOff(message.reason);
   else if (message?.type === "servers") showServers(message.servers);
   else if (message?.type === "confirm") ask(message);
   else if (message?.type === "confirm-closed" && message.id === question) closeQuestion();
-  else if (message?.type === "tool") {
-    log.add("tool", { server: message.server, tool: message.tool, status: message.status });
-  }
 }
 
 function fail(message) {
@@ -203,7 +235,27 @@ for (const type of ["pointerdown", "keydown"]) {
 
 /* ---------- session ---------- */
 
+/** A model off this computer gets a chat only after you agree. */
+async function consent() {
+  const model = provider();
+  if (!model || model.local || model.problem) return true;
+  if (shared.includes(model.origin)) return true;
+  const dialog = $("consent");
+  $("consent-name").textContent = `${model.name} (${model.model})`;
+  $("consent-host").textContent = new URL(model.base_url).host;
+  dialog.returnValue = "";
+  dialog.showModal();
+  await new Promise((done) => dialog.addEventListener("close", done, { once: true }));
+  if (dialog.returnValue !== "yes") return false;
+  shared = [...shared, model.origin];
+  return true;
+}
+
+let attempt = 0; // only the newest request to connect goes through
+let starting = null; // the connection being made
+
 async function connect() {
+  const mineAttempt = ++attempt;
   fail("");
   phase = "connecting";
   activity = "listening";
@@ -211,8 +263,17 @@ async function connect() {
   live = false;
   offReason = null;
   micError = null;
+  blocked = "";
   $("tools").hidden = true;
   render();
+  const agreed = await consent();
+  if (mineAttempt !== attempt) return;
+  if (!agreed) {
+    phase = "ended";
+    render();
+    fail("Nothing was sent. Choose a model on this computer, or connect again to agree.");
+    return;
+  }
   log.add("connecting");
 
   let mine = null;
@@ -272,9 +333,9 @@ async function connect() {
         render();
       }),
       onError: on((message) => {
-        const text = message.data?.message ?? "Something went wrong.";
-        log.add("error", { message: text });
-        fail(text);
+        // A failed reply is shown on the message itself, in plain words.
+        log.add("error", { fatal: !!message.data?.fatal });
+        if (message.data?.fatal) fail("The connection failed. Connect again.");
       }),
       onTrackStarted: on((track, participant) => {
         if (track.kind !== "audio" || participant?.local) return;
@@ -321,10 +382,14 @@ async function connect() {
   client = mine;
 
   try {
-    await mine.startBotAndConnect({
+    starting = mine.startBotAndConnect({
       endpoint: `${location.origin}/start`,
-      requestData: { transport: "webrtc", body: { voice } },
+      requestData: {
+        transport: "webrtc",
+        body: { voice, chat, provider: providerId, consent: provider()?.local ? null : provider()?.origin },
+      },
     });
+    await starting;
   } catch (error) {
     if (client !== mine) return;
     await end();
@@ -333,7 +398,10 @@ async function connect() {
 }
 
 async function end() {
+  attempt++;
   const ending = client;
+  const pending = starting;
+  starting = null;
   micOff(null); // release the device before anything else can fail
   client = null;
   phase = "ended";
@@ -344,6 +412,8 @@ async function end() {
   wave.stop();
   log.add("ended");
   render();
+  // Disconnecting a half-made connection throws inside the library, so let it finish.
+  await Promise.race([pending?.catch(() => {}), new Promise((done) => setTimeout(done, 8000))]);
   await ending?.disconnect().catch(() => {});
 }
 
@@ -388,6 +458,49 @@ function stopSpeaking() {
   render();
 }
 
+/* ---------- chats and models ---------- */
+
+function showProviders() {
+  $("provider").replaceChildren(
+    ...providers.providers.map((p) => new Option(`${p.name}${p.model ? ` · ${p.model}` : ""}`, p.id))
+  );
+  $("provider").value = providerId;
+}
+
+/** Show a chat (null: a new one) and start a session for it. */
+async function openChat(id) {
+  await end();
+  let found = null;
+  if (id) found = await api("GET", `chats/${id}`).catch(() => null);
+  chat = found?.id ?? null;
+  shared = found?.shared ?? [];
+  const known = providers.providers.some((p) => p.id === found?.provider);
+  providerId = known ? found.provider : providers.default;
+  stored.set(CHAT_KEY, chat);
+  $("title").textContent = found?.title ?? "New chat";
+  transcript.show(found?.messages ?? []);
+  history.select(chat);
+  showProviders();
+  if (matchMedia("(max-width: 760px)").matches) sidebar(false);
+  await connect();
+}
+
+const history = createHistory({
+  list: $("chats"),
+  open: (id) => id !== chat && openChat(id),
+  removed: (id) => id === chat && openChat(null),
+  renamed: (saved) => saved.id === chat && ($("title").textContent = saved.title),
+  failed: fail,
+});
+
+function sidebar(open, remember = false) {
+  document.body.classList.toggle("sidebar-open", open);
+  $("sidebar-toggle").setAttribute("aria-expanded", String(open));
+  if (remember) stored.set(SIDEBAR_KEY, open ? "open" : "closed");
+}
+
+const settings = createSettings({ changed: () => (settingsDirty = true) });
+
 /* ---------- settings ---------- */
 
 function voiceName(id) {
@@ -403,7 +516,7 @@ async function loadVoices() {
     const { voices, default: fallback } = info;
     idleSeconds = info.idleSeconds ?? idleSeconds;
     select.replaceChildren(...voices.map((id) => new Option(voiceName(id), id)));
-    const saved = store.get();
+    const saved = stored.get(VOICE_KEY);
     voice = voices.includes(saved) ? saved : fallback;
     select.value = voice;
   } catch {
@@ -433,17 +546,65 @@ function playPreview() {
 $("voice").onchange = () => {
   stopPreview();
   voice = $("voice").value;
-  store.set(voice);
+  stored.set(VOICE_KEY, voice);
   if (phase === "ready") client?.sendClientMessage("set-voice", { voice });
 };
 $("preview").onclick = playPreview;
-$("preview").onclick = playPreview;
-$("diagnostics-settings").ontoggle = () => {
-  if ($("diagnostics-settings").open === $("events").hidden) log.toggle();
-};
+for (const tab of document.querySelectorAll("[role=tab]")) {
+  tab.onclick = () => {
+    for (const other of document.querySelectorAll("[role=tab]")) {
+      other.setAttribute("aria-selected", String(other === tab));
+      $(`tab-${other.dataset.tab}`).hidden = other !== tab;
+    }
+    // The event log is drawn only while it can be seen.
+    if ((tab.dataset.tab === "diagnostics") === $("events").hidden) log.toggle();
+  };
+}
 $("stop").onclick = $("wave-button").onclick = stopSpeaking;
-$("settings-open").onclick = () => $("settings").showModal();
-$("settings").onclose = stopPreview;
+$("settings-open").onclick = async () => {
+  settingsDirty = false;
+  $("settings").showModal();
+  await settings.open(providerId).catch((error) => fail(error.message));
+};
+$("settings").onclose = async () => {
+  stopPreview();
+  if (!settingsDirty) return;
+  // Changes to models and tools apply to a new session.
+  await end();
+  providers = await settings.providers();
+  if (!provider()) providerId = providers.default;
+  showProviders();
+  await connect();
+};
+$("provider").onchange = async () => {
+  await end();
+  providerId = $("provider").value;
+  await connect();
+};
+$("new-chat").onclick = () => openChat(null);
+$("sidebar-toggle").onclick = () => sidebar(!document.body.classList.contains("sidebar-open"), true);
+$("input").oninput = () => {
+  $("input").style.height = "auto";
+  $("input").style.height = `${Math.min($("input").scrollHeight, 160)}px`;
+  render();
+};
+$("input").onkeydown = (event) => {
+  if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
+  event.preventDefault();
+  $("composer").requestSubmit();
+};
+$("composer").onsubmit = (event) => {
+  event.preventDefault();
+  const text = $("input").value.trim();
+  if (!text || phase !== "ready" || blocked) return;
+  client.sendClientMessage("text", { text });
+  $("input").value = "";
+  $("input").style.height = "auto";
+  log.add("typed", { characters: text.length });
+  activity = "thinking";
+  lastHeard = Date.now();
+  render();
+};
 $("mute").onclick = () => (muted ? startTalking() : micOff(null));
 $("end").onclick = () => (phase === "ended" ? connect() : end());
 $("notice-action").onclick = play;
@@ -451,5 +612,13 @@ addEventListener("pagehide", () => end());
 document.addEventListener("freeze", () => micOff(null));
 addEventListener("pageshow", (event) => event.persisted && connect());
 
+const wide = !matchMedia("(max-width: 760px)").matches;
+sidebar(wide && stored.get(SIDEBAR_KEY) !== "closed");
 await loadVoices();
-connect();
+try {
+  providers = await settings.providers();
+} catch (error) {
+  fail(error.message);
+}
+await history.load();
+await openChat(stored.get(CHAT_KEY));

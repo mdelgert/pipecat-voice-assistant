@@ -3,7 +3,8 @@ context handling, with stand-in tools and no audio:
 
   server/.venv/bin/python tests/llm_eval.py [rounds]
 
-LLM_BASE_URL and LLM_MODEL choose the model. Confirmations are answered here.
+The default provider from the settings is used; LLM_BASE_URL and LLM_MODEL choose
+another. Confirmations are answered here. A remote provider costs money.
 """
 
 import asyncio
@@ -36,9 +37,10 @@ from pipecat.processors.aggregators.llm_response_universal import (  # noqa: E40
 from pipecat.processors.frame_processor import FrameProcessor  # noqa: E402
 from pipecat.workers.runner import WorkerRunner  # noqa: E402
 
-from llm import LLM_MODEL, HistoryLimit, llm_service, warm_llm  # noqa: E402
+from llm import llm_service, warm_llm  # noqa: E402
 from mcp_config import Confirmations, Server  # noqa: E402
 from mcp_tools import McpTools  # noqa: E402
+from settings import Providers  # noqa: E402
 
 logger.remove()
 
@@ -127,9 +129,10 @@ async def run_case(folder: Path, case) -> dict:
     schemas = await tools.connect()
     context = LLMContext(tools=ToolsSchema(standard_tools=schemas))
     user, assistant = LLMContextAggregatorPair(context)
-    llm, watch = llm_service(), Watch()
+    provider = Providers().get(None)
+    llm, watch = llm_service(provider), Watch()
     worker = PipelineWorker(
-        Pipeline([user, HistoryLimit(), llm, watch, assistant]), idle_timeout_secs=None
+        Pipeline([user, llm, watch, assistant]), idle_timeout_secs=None
     )
     runner = WorkerRunner(handle_sigint=False)
     await runner.add_workers(worker)
@@ -170,7 +173,8 @@ async def run_case(folder: Path, case) -> dict:
 async def main() -> int:
     rounds = int(sys.argv[1]) if len(sys.argv) > 1 else 1
     only = sys.argv[2:]  # case names; none means all
-    await warm_llm(llm_service())
+    provider = Providers().get(None)
+    await warm_llm(llm_service(provider), provider)
     passed, total = 0, 0
     with tempfile.TemporaryDirectory() as temporary:
         for _ in range(rounds):
@@ -181,7 +185,7 @@ async def main() -> int:
                 mark = "PASS" if not result["problems"] else "FAIL"
                 print(f"{mark} {result['case']}: {result['calls']} {result['seconds']}s "
                       f"{'; '.join(result['problems'])} | {result['reply']!r}", flush=True)
-    print(f"{os.getenv('LLM_MODEL', LLM_MODEL)}: {passed}/{total} passed")
+    print(f"{provider.model}: {passed}/{total} passed")
     return 0 if passed == total else 1
 
 

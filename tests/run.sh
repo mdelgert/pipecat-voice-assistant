@@ -1,36 +1,61 @@
 #!/usr/bin/env bash
-# Tests against the running bot (needs Google Chrome).
-#   tests/run.sh      end-to-end voice test
-#   tests/run.sh ui   web client controls, voice setting and permission fallbacks
-#   tests/run.sh tools  a spoken delete needs a click (starts its own bot)
-#   tests/run.sh mic    microphone off unless clicked, idle, lock (starts its own bot)
+# Browser tests (need the GPU, the local model and Google Chrome). Each run starts
+# its own bot on port 7862 with empty settings and history in a temporary folder.
+#   tests/run.sh        end-to-end voice test, with timings
+#   tests/run.sh chat   typing, talking, history, models, tools and reconnects
+#   tests/run.sh ui     controls, voice setting and permission fallbacks
+#   tests/run.sh tools  a spoken delete needs a click
+#   tests/run.sh mic    microphone off unless clicked, idle, lock
 set -euo pipefail
-source "$(dirname "$0")/../env.sh"
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+work="$(mktemp -d)"
+export PORT="${TEST_PORT:-7862}" VOICE_CONFIG=/dev/null
+export VOICE_CONFIG_DIR="$work/config" VOICE_DATA_DIR="$work/data"
+unset LLM_BASE_URL LLM_MODEL LLM_API_KEY MCP_CONFIG
+source "$ROOT/env.sh"
 export HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1
 cd "$ROOT"
-if [[ ${1:-} == ui ]]; then
-  mkdir -p logs/e2e
-  [[ -f logs/ui-mic.wav ]] || server/.venv/bin/python tests/make_audio.py logs/ui-mic.wav ui
-  exec timeout 240 uvx --with playwright==1.66.1 --with numpy python tests/ui.py \
-    logs/ui-mic.wav logs/bot.log "http://localhost:$PORT/client/"
+mkdir -p logs/e2e
+url="http://localhost:$PORT/client/"
+if [[ -f logs/bot.pid ]] && kill -0 "$(cat logs/bot.pid)" 2>/dev/null; then
+  echo "A bot from this folder is running; stop it first (./stop.sh)"; exit 1
 fi
-if [[ ${1:-} == mic ]]; then
-  mkdir -p logs/fake-bin
-  cp tests/bin_hyprctl logs/fake-bin/hyprctl && chmod +x logs/fake-bin/hyprctl
-  export PATH="$ROOT/logs/fake-bin:$PATH" FAKE_LOCK="$ROOT/logs/fake-lock" VOICE_IDLE_SECONDS=15 PORT
-  exec timeout 700 uvx --with playwright==1.66.1 python tests/mic_lifecycle.py \
-    "http://localhost:$PORT/client/"
-fi
-if [[ ${1:-} == tools ]]; then
-  mkdir -p logs/e2e
-  [[ -f logs/tools-mic.wav ]] || server/.venv/bin/python tests/make_audio.py logs/tools-mic.wav tools
-  export PORT
-  exec timeout 700 uvx --with playwright==1.66.1 python tests/tools_ui.py \
-    logs/tools-mic.wav "http://localhost:$PORT/client/"
-fi
-[[ -f logs/mic.wav ]] || server/.venv/bin/python tests/make_audio.py logs/mic.wav
-: >logs/metrics.jsonl
-nvidia-smi --query-gpu=timestamp,memory.used --format=csv,noheader,nounits -lms 200 >logs/vram.csv &
-trap "kill $!" EXIT
-timeout 180 uvx --with playwright==1.66.1 python tests/e2e.py logs/mic.wav logs/e2e "http://localhost:$PORT/client/" >/dev/null
-server/.venv/bin/python tests/report.py
+vram=
+finish() {
+  [[ -z $vram ]] || kill "$vram" 2>/dev/null || true
+  ./stop.sh >/dev/null || true
+  rm -rf -- "${work:?}"
+}
+trap finish EXIT
+# wav NAME [timeline]: make the fake microphone's speech once.
+wav() { [[ -f logs/$1 ]] || server/.venv/bin/python tests/make_audio.py "logs/$1" ${2:+"$2"} >/dev/null; }
+browser() { uvx --with playwright==1.66.1 --with numpy python "$@"; }
+
+case ${1:-} in
+  chat)  # starts and restarts its own bot, to test reconnecting
+    wav ui-mic.wav ui
+    timeout 600 uvx --with playwright==1.66.1 python tests/chat_ui.py logs/ui-mic.wav "$url" ;;
+  tools)
+    wav tools-mic.wav tools
+    timeout 700 uvx --with playwright==1.66.1 python tests/tools_ui.py logs/tools-mic.wav "$url" ;;
+  mic)
+    mkdir -p logs/fake-bin
+    cp tests/bin_hyprctl logs/fake-bin/hyprctl && chmod +x logs/fake-bin/hyprctl
+    export PATH="$ROOT/logs/fake-bin:$PATH" FAKE_LOCK="$ROOT/logs/fake-lock" VOICE_IDLE_SECONDS=15
+    ./start.sh >/dev/null
+    timeout 700 uvx --with playwright==1.66.1 python tests/mic_lifecycle.py "$url" ;;
+  ui)
+    wav ui-mic.wav ui
+    ./start.sh >/dev/null
+    timeout 240 uvx --with playwright==1.66.1 --with numpy python tests/ui.py \
+      logs/ui-mic.wav logs/bot.log "$url" ;;
+  "")
+    wav mic.wav
+    ./start.sh >/dev/null
+    : >logs/metrics.jsonl
+    nvidia-smi --query-gpu=timestamp,memory.used --format=csv,noheader,nounits -lms 200 >logs/vram.csv &
+    vram=$!
+    timeout 180 uvx --with playwright==1.66.1 python tests/e2e.py logs/mic.wav logs/e2e "$url" >/dev/null
+    server/.venv/bin/python tests/report.py ;;
+  *) echo "Unknown test: $1"; exit 1 ;;
+esac

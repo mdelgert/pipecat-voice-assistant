@@ -94,7 +94,11 @@ check "uninstall removes service, launcher and downloads" \
   '[[ ! -e $unit && ! -e $entry && ! -e $copy/models && ! -e $copy/server/.venv ]]'
 check "and keeps settings, sign-in and the checkout" \
   '[[ -f $config && -f $state/t3-mcp.token && -f $copy/install.sh ]]'
+mkdir -p "$work/data/pipecat-voice-assistant" && touch "$work/data/pipecat-voice-assistant/chats.db"
+"$copy/uninstall.sh" --yes >/dev/null 2>&1
+check "chat history is kept without purge" '[[ -f $work/data/pipecat-voice-assistant/chats.db ]]'
 "$copy/uninstall.sh" --yes --purge >/dev/null 2>&1
 check "purge removes settings and signs out" '[[ ! -e $config && ! -e $state ]]'
+check "and the chat history" '[[ ! -e $work/data/pipecat-voice-assistant/chats.db ]]'
 
 exit $failed

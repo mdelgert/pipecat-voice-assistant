@@ -81,7 +81,7 @@ def _per_tool(entry: dict, key: str, kind: type, where: str) -> dict:
     return value
 
 
-def _server(name: str, entry: dict) -> Server:
+def parse_server(name: str, entry: dict) -> Server:
     if not isinstance(entry, dict):
         raise ConfigError(f"{name}: must be an object")
     url, command = entry.get("url"), entry.get("command")
@@ -126,7 +126,7 @@ def load(path: Path) -> tuple[list[Server], list[str]]:
         try:
             if isinstance(entry, dict) and entry.get("disabled"):
                 continue
-            server = _server(name, entry)
+            server = parse_server(name, entry)
             if not server.tools:  # an empty filter would mean "everything" to the client
                 raise ConfigError(f"{name}: no tools are listed in allow or confirm")
             servers.append(server)

@@ -32,7 +32,7 @@ CLIENT_ERROR = ("Error calling MCP tool ", "Sorry, could not call the MCP tool")
 STALE_SESSION = ("Session not found", "Session terminated")
 
 
-def _client(server: Server) -> MCPClient:
+def _client(server: Server, everything: bool = False) -> MCPClient:
     if server.url:
         params = StreamableHttpParameters(url=server.url, headers=server.request_headers())
     else:
@@ -40,8 +40,34 @@ def _client(server: Server) -> MCPClient:
             command=server.command, args=server.args, env=server.env or None
         )
     return MCPClient(
-        server_params=params, tools_filter=server.tools, tools_arguments=server.arguments
+        server_params=params,
+        tools_filter=None if everything else server.tools,  # None: list them all
+        tools_arguments=server.arguments,
     )
+
+
+async def discover(server: Server) -> tuple[list[dict], str]:
+    """Every tool a server offers, for choosing permissions. Runs none of them."""
+    client = None
+    try:
+        client = _client(server, everything=True)
+        schema = await asyncio.wait_for(client.tools(), CONNECT_TIMEOUT)
+        return [
+            {"name": t.name, "description": (t.description or "")[:300]}
+            for t in schema.standard_tools
+        ], ""
+    except ConfigError as error:
+        return [], str(error)
+    except Exception as error:
+        logger.error(f"MCP {server.name}: {type(error).__name__}")
+        refused = server.url and await _refused(server)
+        return [], "sign-in refused" if refused else "could not connect"
+    finally:
+        if client:
+            try:
+                await client.close()
+            except Exception as error:
+                logger.warning(f"MCP close: {type(error).__name__}")
 
 
 async def _refused(server: Server) -> bool:
@@ -71,8 +97,9 @@ def _gate(server: Server, tool: FunctionSchema, confirmations, emit, reconnect, 
 
         async def report(status: str):
             logger.info(f"Tool {server.name}/{tool.name}: {status}")
-            await emit({"type": "tool", "server": server.name, "tool": tool.name,
-                        "status": status})
+            # Argument names only: values and results stay out of the record.
+            await emit({"type": "tool", "call": params.tool_call_id, "server": server.name,
+                        "tool": tool.name, "status": status, "fields": sorted(arguments)})
 
         if needs_click:
             await report("waiting for approval")
