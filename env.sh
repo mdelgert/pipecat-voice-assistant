@@ -4,14 +4,13 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 export VOICE_CONFIG="${VOICE_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/pipecat-voice-assistant/config.env}"
 
 # The saved settings are read as data, never run. The environment wins over them.
-# T3_ALLOW_TOOLS is deliberately not among them: tools are never on by saved default.
 load_config() {
   local key value
   [[ -f $VOICE_CONFIG ]] || return 0
   while IFS='=' read -r key value || [[ -n $key ]]; do
     case $key in
-      VOICE_MODE | PORT | VOICE_IDLE_SECONDS | KOKORO_VOICE | WHISPER_MODEL | \
-        OLLAMA_MODEL | OLLAMA_URL | T3_URL | T3_MODEL)
+      PORT | VOICE_IDLE_SECONDS | KOKORO_VOICE | WHISPER_MODEL | \
+        LLM_BASE_URL | LLM_MODEL | LLM_API_KEY | LLM_REASONING_EFFORT | MCP_CONFIG)
         [[ -n ${!key:-} ]] || export "$key=$value"
         ;;
     esac

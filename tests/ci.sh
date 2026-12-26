@@ -9,8 +9,12 @@ echo "--- install scripts"
 tests/test_install.sh
 echo "--- python"
 ruff=$(awk '/^name = "ruff"$/{getline; gsub(/version = |"/, ""); print}' server/uv.lock)
-(cd server && uvx "ruff@$ruff" check . ../tests/test_units.py ../tests/mic_lifecycle.py)
-uv run --no-project --with httpx --with websockets --with loguru python tests/test_units.py
+(cd server && uvx "ruff@$ruff" check . ../tests)
+python3 tests/test_units.py
+echo "--- MCP, against a test server"
+pipecat=$(awk '/^name = "pipecat-ai"$/{getline; gsub(/version = |"/, ""); print}' server/uv.lock)
+mcp=$(awk '/^name = "mcp"$/{getline; gsub(/version = |"/, ""); print}' server/uv.lock)
+uv run --no-project --with "pipecat-ai==$pipecat" --with "mcp==$mcp" python tests/mcp_integration.py
 echo "--- client"
 scripts/build_client.sh >/dev/null
 node --test tests/media.test.mjs

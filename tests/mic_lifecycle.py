@@ -1,8 +1,8 @@
 """The microphone is off unless the user clicked Start talking, whatever else happens.
 
-Usage: tests/run.sh mic   (starts and stops its own bot on $PORT, in either mode)
+Usage: tests/run.sh mic   (starts and stops its own bot on $PORT)
 Uses a silent fake microphone, a short idle timeout and a stand-in hyprctl, so the
-real screen is never locked. In T3 mode use a throwaway T3_STATE_DIR.
+real screen is never locked.
 """
 
 import os
@@ -17,7 +17,6 @@ from playwright.sync_api import sync_playwright
 url = sys.argv[1]
 lock = Path(os.environ["FAKE_LOCK"])
 IDLE = int(os.environ["VOICE_IDLE_SECONDS"])
-T3 = os.environ.get("VOICE_MODE") == "t3"
 silence = lock.with_name("silence.wav")
 failures = []
 # Count every request for the microphone and keep every track it hands out.
@@ -143,7 +142,7 @@ try:
         check("Connect again: mic stays off", off(page) and mic(page)["calls"] == calls, str(mic(page)))
 
         start(page)
-        page.click("#settings-open" if not T3 else "#settings-under")
+        page.click("#settings-open")
         page.click("#preview")
         check("a voice preview turns the mic off", off(page))
         wait(page, "() => document.querySelector('#preview').textContent === 'Preview'", 20000)
@@ -160,42 +159,16 @@ try:
               and not now["sending"] and "disconnected" in page.inner_text("#notice-text"), str(now))
         page.evaluate("window.__tracks.forEach((t) => t.stop())")
 
-        pinned = None
-        if T3:
-            from t3_thread import Thread
-
-            pinned = Thread("Voice mic test")
-            page.click("#settings-under")
-            page.wait_for_function(
-                "v => [...document.querySelectorAll('#attachment option')].some(o => o.value === v)",
-                arg=pinned.id)
-            page.select_option("#attachment", pinned.id)
-            page.click("#target-confirm button[value=ok]")
-            page.click("#settings .done")
-            check("attached and confirmed", wait(page, "() => document.body.dataset.target === "
-                  "'pinned' && document.querySelector('#unconfirmed').hidden"))
-
-        def reconfirm(name):
-            if not T3:
-                return
-            check(f"{name}: confirmation is asked again",
-                  wait(page, "() => !document.querySelector('#unconfirmed').hidden", 10000))
-            page.click("#confirm-target")
-            page.click("#target-confirm button[value=ok]")
-            wait(page, "() => document.querySelector('#unconfirmed').hidden")
-
         start(page)
         began = time.time()
         check("idle turns the mic off", off(page, (IDLE + 8) * 1000),
               f"after {time.time() - began:.0f}s of {IDLE}")
         check("and says why", "quiet" in page.inner_text("#status"), page.inner_text("#status"))
-        reconfirm("after idle")
 
         start(page)
         lock.touch()
         check("locking the screen turns the mic off", off(page, 6000), str(mic(page)))
         check("and says why", "locked" in page.inner_text("#status"))
-        reconfirm("after a lock")  # confirming is a click; speech still needs the mic
         page.click("#mute")
         page.wait_for_timeout(2000)
         check("no Start talking while locked", off(page), str(mic(page)))
@@ -205,7 +178,6 @@ try:
 
         page.reload()
         connected(page)
-        reconfirm("after a reload")
 
         second = open_page()
         connected(second)
@@ -236,15 +208,10 @@ try:
         fresh.wait_for_timeout(3000)
         check("granting permission later does not start the mic", mic(fresh)["calls"] == 0)
         check("no page errors", not errors, str(errors))
-        if pinned:
-            pinned.archive()
-            pinned.close()
         browser.close()
 finally:
     lock.unlink(missing_ok=True)
     bot("stop")
-    if T3:  # don't leave the next test attached to the archived thread
-        (Path(os.environ["T3_STATE_DIR"]) / "t3-attachment.json").unlink(missing_ok=True)
 
 print(f"{len(failures)} failed")
 sys.exit(bool(failures))

@@ -7,13 +7,10 @@ mkdir -p "$ROOT/logs"
 PIDFILE="$ROOT/logs/bot.pid"
 if [[ -f $PIDFILE ]] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then echo "Already running (pid $(cat "$PIDFILE"))"; exit 0; fi
 if ss -ltn | grep -q ":$PORT "; then echo "Port $PORT is in use; try PORT=7861 $0"; exit 1; fi
-export VOICE_MODE="${VOICE_MODE:-local}"
-if [[ $VOICE_MODE == t3 ]]; then
-  command -v t3 >/dev/null || { echo "T3 mode needs the t3 command"; exit 1; }
-  curl -sf -m 3 "${T3_URL:-http://127.0.0.1:3773}/.well-known/t3/environment" >/dev/null || { echo "T3 Code is not running"; exit 1; }
-else
-  curl -sf -m 3 "${OLLAMA_URL:-http://127.0.0.1:11434}/api/version" >/dev/null || { echo "Ollama is not running"; exit 1; }
-fi
+llm="${LLM_BASE_URL:-http://127.0.0.1:11434/v1}"
+# The key goes through stdin so that it never shows in the process list.
+curl -sf -m 5 -o /dev/null -K - <<<"header = \"Authorization: Bearer ${LLM_API_KEY:-none}\"" "${llm%/}/models" ||
+  { echo "The language model server is not answering at $llm (Ollama not running?)"; exit 1; }
 [[ -x $ROOT/server/.venv/bin/python && -f $ROOT/client/dist/app.js ]] || { echo "Not installed; run $ROOT/install.sh"; exit 1; }
 # Once the models are downloaded, never contact Hugging Face again.
 [[ -d $HF_HOME/hub ]] && export HF_HUB_OFFLINE=1

@@ -14,9 +14,6 @@ users, bots = browser["segments"]["user"], browser["segments"]["bot"]
 
 print("ICE servers:", browser["ice"], "| hosts:", browser["request_hosts"])
 print("Console errors:", browser["console_errors"])
-print("On-screen transcript:")
-for line in browser["transcript"]:
-    print(f"  {line}")
 for start, end in users:
     nxt = next((b for b in bots if b[0] > end), None)
     print(f"speech ended {end / 1000:6.2f}s -> bot audible +{(nxt[0] - end) / 1000:.3f}s")

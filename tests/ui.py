@@ -113,9 +113,7 @@ with sync_playwright() as p:
 
     # The fake mic asks a question after the switch: that reply must use it.
     asked = time.time()
-    page.wait_for_function(
-        "() => document.querySelectorAll('#transcript .user').length > 0", timeout=40000
-    )
+    page.wait_for_function("() => document.body.dataset.state === 'user'", timeout=40000)
     state(page, "bot")
     state(page, "listening", "muted", timeout=30000)
     audio = page.evaluate(

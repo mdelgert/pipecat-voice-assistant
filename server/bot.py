@@ -10,6 +10,7 @@ import asyncio
 import io
 import json
 import os
+import sys
 import time
 from functools import cache
 from pathlib import Path
@@ -27,6 +28,7 @@ from fastapi.staticfiles import StaticFiles
 from faster_whisper import WhisperModel
 from kokoro_onnx import Kokoro
 from loguru import logger
+from pipecat.adapters.llm.schemas.tools_schema import ToolsSchema
 from pipecat.frames.frames import (
     BotSpeakingFrame,
     BotStartedSpeakingFrame,
@@ -39,7 +41,6 @@ from pipecat.frames.frames import (
     TTSUpdateSettingsFrame,
     UninterruptibleFrame,
 )
-from pipecat.adapters.llm.schemas.tools_schema import ToolsSchema
 from pipecat.metrics.metrics import ProcessingMetricsData, TTFBMetricsData
 from pipecat.observers.base_observer import BaseObserver, FramePushed
 from pipecat.observers.user_bot_latency_observer import UserBotLatencyObserver
@@ -361,8 +362,15 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
         await tools.close()
 
 
+def quiet_logging() -> None:
+    """The runner logs at DEBUG, which writes speech and tool results to disk."""
+    logger.remove()
+    logger.add(sys.stderr, level=os.getenv("LOG_LEVEL", "INFO"))
+
+
 async def bot(runner_args: RunnerArguments):
     """Main bot entry point."""
+    quiet_logging()
     transport = await create_transport(
         runner_args,
         {"webrtc": lambda: TransportParams(audio_in_enabled=True, audio_out_enabled=True)},
