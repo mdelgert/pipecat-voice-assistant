@@ -66,7 +66,7 @@ main() {
   ((!service)) || PORT="${port:-$PORT}" "$ROOT/scripts/service.sh" enable
   echo
   echo "Installed $(cat "$ROOT/VERSION"). Settings: $VOICE_CONFIG"
-  echo "Tools are optional: copy $ROOT/mcp.example.json to $(dirname "$VOICE_CONFIG")/mcp.json."
+  echo "Other models and tools are optional: add them under Settings in the page."
   ((service)) || echo "Start it with $ROOT/start.sh, then open http://localhost:${port:-$PORT}/client/"
 }
 

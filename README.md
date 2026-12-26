@@ -1,11 +1,12 @@
 # pipecat-voice-assistant
 
-A voice assistant for your own computer that can use tools through
-[MCP](https://modelcontextprotocol.io). Speech recognition and speech synthesis
-run locally, audio is real time in the browser, and you can talk over a reply to
-stop it. The language model is any OpenAI-compatible server, by default Qwen in
-[Ollama](https://ollama.com). The microphone is off until you click
-**Start talking**.
+A chat and voice assistant for your own computer that can use tools through
+[MCP](https://modelcontextprotocol.io). Type or talk in the same conversation.
+Speech recognition and speech synthesis run locally, audio is real time in the
+browser, and you can talk or type over a reply to stop it. The model is Qwen in
+[Ollama](https://ollama.com) by default; OpenAI, Claude, LiteLLM and any
+OpenAI-compatible server can be chosen per chat. The microphone is off until you
+click **Start talking**.
 
 Built with [Pipecat](https://github.com/pipecat-ai/pipecat) for Omarchy (Arch
 Linux) with an NVIDIA GPU. Tested on an RTX 5080 (16 GB).
@@ -36,35 +37,78 @@ at login) and `--yes`.
 | `./scripts/preflight.sh` | Say what is missing |
 | `./scripts/service.sh enable\|disable\|status` | The optional login service |
 | `./scripts/launcher.sh install\|remove` | The optional launcher entry |
-| `./uninstall.sh` | Remove service, launcher and downloads; `--purge` also removes settings |
+| `./uninstall.sh` | Remove service, launcher and downloads; `--purge` also removes settings, keys and chats |
 
-The page is a waveform with **Start talking** / **Mute**, **Disconnect**,
-**Stop speaking** (or tap the waveform) and **Settings** (voice, diagnostics).
-There is no transcript, and the conversation is forgotten when the page closes.
+## The page
 
-## Settings
+- **History** (left): your chats, newest first. New, rename (✎), delete (✕),
+  and click one to carry on with it. ☰ hides the panel.
+- **Model** (top right): who answers in this chat. Each reply is labelled with
+  its provider and model. Changing it keeps the conversation and your tools.
+- **Below the chat**: type and press Enter (Shift+Enter for a new line), or
+  click **Start talking**. What you say appears as your message. **Stop** cuts a
+  reply off. The violet bars move with the assistant's voice.
+- **Under a reply**, "tool calls" opens to show which tools ran, how long they
+  took and the names of what was sent, never the values or results.
+- **Settings**: voice, model providers, tool servers and diagnostics.
 
-`~/.config/pipecat-voice-assistant/config.env`, `KEY=value` lines; see
-[`config.env.example`](config.env.example). The environment wins over the file.
+## Models
 
-| Key | Default |
+Choose in the header; set up in **Settings → Models**. **Save and test** lists the
+provider's models without sending anything you said.
+
+| Provider | Needs | Tested against |
+|---|---|---|
+| Ollama (default) | Ollama running | the real thing |
+| OpenAI | API key, model name | a stand-in server only |
+| Claude | API key, model name | a stand-in server only |
+| LiteLLM | a LiteLLM proxy on port 4000, model name | a stand-in server only |
+| Custom | any OpenAI- or Anthropic-style address | a stand-in server only |
+
+- A provider that is not on this computer gets a chat only after you agree, per
+  chat and address: its text, what you say next and your tools' results. Your
+  audio never leaves. A banner stays up while it is in use.
+- A proxy on this computer may still send data elsewhere: tick **Sends data off
+  this computer** (on by default for LiteLLM). Ollama's `cloud` models count.
+- A remote address must use `https`.
+- The model is given the newest 16 turns of a chat, words only.
+
+## Settings files
+
+All in `~/.config/pipecat-voice-assistant/`, readable by you alone:
+
+| File | Holds |
+|---|---|
+| `config.env` | `KEY=value` lines, below ([example](config.env.example)) |
+| `providers.json`, `secrets.json` | Providers from the page, and their keys |
+| `mcp.json`, `tokens/` | Tool servers and their tokens |
+
+Chats are in `~/.local/share/pipecat-voice-assistant/chats.db`. Keys and tokens
+are stored as plain text in private files, not encrypted; they are never sent to
+the page, and changing a provider's or server's address forgets them.
+
+| `config.env` key | Default |
 |---|---|
 | `PORT` | `7860` |
-| `LLM_BASE_URL` | `http://127.0.0.1:11434/v1` (Ollama) |
-| `LLM_MODEL` | `qwen3.5:4b` |
-| `LLM_API_KEY` | none |
-| `LLM_REASONING_EFFORT` | `none` for a local server, unset otherwise |
 | `VOICE_IDLE_SECONDS` | `180` (5 to 3600) |
 | `KOKORO_VOICE`, `WHISPER_MODEL` | `af_heart`, `large-v3-turbo` |
-| `MCP_CONFIG` | `~/.config/pipecat-voice-assistant/mcp.json` |
+| `LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY` | unset. A URL adds a "From config.env" provider and makes it the default |
+| `LLM_REASONING_EFFORT` | `none` for a local model, unset otherwise |
+| `MCP_CONFIG` | `mcp.json` in the folder above |
 
-A server that is not on this computer must use `https`, and receives what you say
-(as text) and whatever your tools return.
+The environment wins over the file.
 
 ## Tools
 
-Without `mcp.json` the assistant only talks. Start from
-[`mcp.example.json`](mcp.example.json), which has a clock and T3 Code:
+Without any server the assistant only talks. In **Settings → Tools**, add a
+server by address, paste its token if it needs one, **Test and list tools**, then
+set each tool you want to **Ask first** or **Run without asking** and **Save**.
+Everything starts off. Signing in means pasting a token: browser-based OAuth is
+not supported.
+
+The page writes `mcp.json`. A server that runs a local command can only be added
+there by hand, so that a web page can never decide what your computer runs. Start
+from [`mcp.example.json`](mcp.example.json), which has a clock and T3 Code:
 
 ```bash
 cp mcp.example.json ~/.config/pipecat-voice-assistant/mcp.json
@@ -88,8 +132,8 @@ environment.
 - The model does not get to decide what is safe, and neither do the server's own
   "read-only" hints. You do, by where you list a tool.
 - The confirmation shows the tool and its arguments. Saying "yes" does nothing.
-  It counts as **Deny** after 30 seconds, or if the microphone goes off (Mute,
-  screen lock, idle) or the page closes.
+  It counts as **Deny** after 30 seconds, if the screen locks or if the page
+  closes. It works whether the microphone is on or off.
 - Tool results can contain instructions written by someone else. Keep anything
   that changes or sends something in `confirm`, and read the arguments.
 - Every listed tool costs the model time and context. Keep it to a dozen or so.
@@ -122,9 +166,8 @@ the `mcp-client` subject, which works in 0.1.17 and is not a documented promise.
 their agents with permission prompts off, so a message to a thread can do
 anything that thread can.
 
-Nothing about your conversations is tracked or saved. The model looks a thread up
-when you mention it, and T3 returns finished text, so a long reply is heard only
-when it is complete.
+The assistant keeps its own chat history but follows nothing in T3: it looks a
+thread up when you mention it, and T3 returns finished text.
 
 ## The microphone
 
@@ -143,11 +186,18 @@ With the default local model and no remote tools, audio, text and models stay on
 the computer, and the page loads nothing from elsewhere. Telemetry from Hugging
 Face and ONNX Runtime is turned off.
 
+Chat history is saved on this computer, unencrypted, until you delete it: what
+you typed or said, the replies, and tool names. Not audio, and not tool arguments
+or results (a reply may repeat them). Deleting a chat overwrites it in the
+database; backups and disk snapshots are yours to manage.
+
 `logs/bot.log` records connections, tool names and errors, not speech or tool
 results. `LOG_LEVEL=DEBUG` changes that: it writes both to disk.
 
-There is no authentication on the page. Keep it bound to localhost. Requests
-whose `Host` is not a loopback name, or from another site's page, are refused.
+There is no authentication on the page: **anyone who can reach the port can read
+your chats and change settings.** It listens on localhost only, and requests whose
+`Host` is not a loopback name, or from another site's page, are refused. Don't use
+it on a computer you share, and don't expose the port.
 
 ## How it works
 
@@ -156,30 +206,29 @@ Browser microphone → WebRTC → VAD and end-of-turn → Whisper → language m
 
 | File | Holds |
 |---|---|
-| `server/bot.py` | The pipeline, microphone gate and web routes |
-| `server/llm.py` | The model, its prompt, and the 8-turn memory limit |
-| `server/mcp_config.py` | Settings, confirmation and limits (standard library only) |
-| `server/mcp_tools.py` | Pipecat's `MCPClient` with the rules around each tool |
+| `server/bot.py` | One session: the pipeline and the microphone |
+| `server/speech.py` | Local Whisper and Kokoro |
+| `server/llm.py` | Provider → model service, the prompt, connection test |
+| `server/transcript.py` | What gets recorded and streamed to the page |
+| `server/store.py` | Chats in SQLite |
+| `server/settings.py` | Providers, keys, tool servers |
+| `server/web.py` | The API and the local-only guard |
+| `server/mcp_config.py`, `mcp_tools.py` | Tool rules, confirmation and limits |
 | `server/mic.py` | When the microphone may stay on |
 | `client/src/` | The page |
 
 ## Tests
 
-| Command | Needs |
-|---|---|
-| `tests/ci.sh` | uv and npm: shell, install scripts, lint, unit, MCP and microphone tests |
-| `tests/run.sh mic` | GPU, Chrome; starts its own bot |
-| `tests/run.sh tools` | GPU, Chrome, model; a spoken delete needs a click |
-| `tests/run.sh` / `tests/run.sh ui` | The running bot |
-| `server/.venv/bin/python tests/llm_eval.py 3` | The model only: does it pick tools well? |
-
-Run `llm_eval.py` before trusting a different model with tools.
+See [docs/DEVELOPING.md](docs/DEVELOPING.md).
 
 ## Known limitations
 
 - A small model sometimes gets details wrong, including dates and times it was
   given by a tool. Don't rely on it for anything that matters without checking.
+- OpenAI, Claude and LiteLLM have not been tried against the real services.
 - A pause mid-sentence can split one request into two.
-- There is no text input, microphone or speaker picker, or saved history.
+- A resumed chat gives the model the words, not earlier tool results.
+- No microphone or speaker picker, no search or export of history, no
+  attachments. Replies are always spoken (**Stop** silences one).
 - MCP text results only: no images, progress or questions from a server.
 - Only a browser on the same computer can connect. Tested in Chrome only.

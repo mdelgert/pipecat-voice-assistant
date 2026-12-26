@@ -4,6 +4,16 @@
 
 A generic voice assistant with MCP tools. T3 Code is now one ordinary server.
 
+- One dark chat: type or talk, with a live transcript and the violet bars above
+  the input. Royal blue accents.
+- Chats are saved locally in SQLite, with a collapsible history panel: new,
+  resume, rename, delete. Older versions saved nothing.
+- Choose who answers in the header: Ollama, OpenAI, Claude, LiteLLM or a custom
+  address, set up in Settings with a connection test. A remote one gets a chat
+  only after you agree.
+- Add, sign in to, test and permit MCP servers in Settings.
+- A confirmation no longer needs the microphone on; it still needs a click, and a
+  locked screen or closed page refuses it.
 - An empty answer from the model is retried once, then admitted, never silent.
 - Any OpenAI-compatible language model (`LLM_BASE_URL`, `LLM_MODEL`), local Qwen
   by default.

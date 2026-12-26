@@ -2,7 +2,7 @@
 # Remove what install.sh added for this checkout. Leaves the checkout itself,
 # Ollama, system packages and anything behind the MCP servers alone.
 #   --yes     remove downloads without asking
-#   --purge   also remove saved settings and the T3 sign-in
+#   --purge   also remove settings, keys, chat history and the T3 sign-in
 set -uo pipefail
 source "$(dirname "$0")/env.sh"
 yes=0 purge=0
@@ -32,12 +32,15 @@ if confirm "Delete downloaded packages, models, the built page and logs in $ROOT
 fi
 config="$(dirname "$VOICE_CONFIG")"
 state="${XDG_STATE_HOME:-$HOME/.local/state}/pipecat-voice-assistant"
+data="${VOICE_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/pipecat-voice-assistant}"
 if ((purge)); then
   [[ ! -f $state/t3-mcp.session ]] || "$ROOT/scripts/t3_token.sh" revoke
-  rm -f -- "${VOICE_CONFIG:?}" "${config:?}/mcp.json"
-  rmdir -- "$config" "$state" 2>/dev/null
-  echo "Removed settings."
+  rm -f -- "${VOICE_CONFIG:?}" "${config:?}/mcp.json" "${config:?}/providers.json" \
+    "${config:?}/secrets.json" "${data:?}/chats.db" "${data:?}/chats.db-wal" "${data:?}/chats.db-shm"
+  rm -rf -- "${config:?}/tokens"
+  rmdir -- "$config" "$state" "$data" 2>/dev/null
+  echo "Removed settings and chat history."
 else
-  echo "Kept settings in $config (--purge removes them and signs out of T3)."
+  echo "Kept settings in $config and chats in $data (--purge removes them and signs out of T3)."
 fi
 echo "To finish, delete $ROOT."

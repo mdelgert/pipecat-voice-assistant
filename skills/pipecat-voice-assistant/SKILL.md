@@ -36,8 +36,12 @@ look for another source.
 
 ## Configure
 
-`~/.config/pipecat-voice-assistant/config.env` (see `config.env.example`) and
-`mcp.json` (see `mcp.example.json`). Restart with `./stop.sh && ./start.sh`.
+Models and tool servers: **Settings** in the page. Keys and tokens are for the
+user to type there; never read `secrets.json` or `tokens/`, and never choose a
+remote model or agree to share a chat for them. The rest is
+`~/.config/pipecat-voice-assistant/config.env` (see `config.env.example`); a
+server that runs a command goes in `mcp.json` (see `mcp.example.json`). Restart
+after editing files: `./stop.sh && ./start.sh`. Never open `chats.db`.
 
 ## Diagnose
 
@@ -59,4 +63,4 @@ look for another source.
 
 `./update.sh`, or `./update.sh --ref <tag>`. If it refuses because of local
 changes, show them and ask. `./uninstall.sh` (add `--purge` only if the user wants
-settings gone and T3 signed out).
+settings, keys and chat history gone and T3 signed out).
