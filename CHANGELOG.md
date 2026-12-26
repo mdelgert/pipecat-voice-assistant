@@ -17,6 +17,7 @@ A generic voice assistant with MCP tools. T3 Code is now one ordinary server.
   longer in `mcp.example.json` (see `docs/examples/mcp-t3.json`).
 - **Instructions:** view, edit and reset what the assistant is told, with profiles
   for requirements gathering, research and execution.
+- **Docker Compose** as an alternative to the native install (`docs/DOCKER.md`).
 - One dark chat: type or talk, with a live transcript and the violet bars above
   the input. Royal blue accents.
 - Chats are saved locally in SQLite, with a collapsible history panel: new,

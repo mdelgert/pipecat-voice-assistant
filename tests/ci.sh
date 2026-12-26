@@ -5,6 +5,7 @@ cd "$(dirname "$0")/.."
 echo "--- shell"
 for file in env.sh ./*.sh scripts/*.sh tests/*.sh tests/bin_hyprctl; do bash -n "$file"; done
 uvx --from shellcheck-py==0.11.0.1 shellcheck -S warning -e SC1091 ./*.sh scripts/*.sh tests/bin_hyprctl
+if docker compose version >/dev/null 2>&1; then docker compose config -q; fi
 echo "--- install scripts"
 tests/test_install.sh
 echo "--- python"

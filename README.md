@@ -28,6 +28,11 @@ avoids the assistant hearing itself.
 Options: `--ref <tag>`, `--port N`, `--launcher`, `--service` (start the backend
 at login) and `--yes`.
 
+## Or with Docker
+
+On Linux with the NVIDIA Container Toolkit: `docker compose up -d --build`. See
+[docs/DOCKER.md](docs/DOCKER.md).
+
 ## Run
 
 | Command | Effect |
