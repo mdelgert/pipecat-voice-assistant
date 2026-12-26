@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.0.0-rc.1 (candidate, not released)
+
+A generic voice assistant with MCP tools. T3 Code is now one ordinary server.
+
+- Any OpenAI-compatible language model (`LLM_BASE_URL`, `LLM_MODEL`), local Qwen
+  by default.
+- MCP servers in `mcp.json`, deny by default, with on-screen confirmation for
+  anything listed under `confirm`.
+- One screen: the waveform. The transcript and text box are gone.
+- **Removed:** T3 mode, the dedicated thread, Follow T3, pinned threads, Chat and
+  Developer modes, and the private T3 WebSocket client. `VOICE_MODE`, `T3_*` and
+  `OLLAMA_*` settings are ignored.
+- The log no longer records speech or tool results.
+
 ## 1.0.0-rc.1 (candidate, not released)
 
 ### Microphone safety

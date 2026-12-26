@@ -21,7 +21,7 @@ not to be touched until the owner has done voice acceptance. No pushes.
 - [ ] Real send to a disposable thread: needs `scripts/t3_token.sh issue --write` (owner only)
 
 ## Stage 4: cleanup
-- [ ] Remove T3 conversation code, simplify client, scripts, tests, docs
+- [x] Remove T3 conversation code, simplify client, scripts, tests, docs
 - [ ] Review pass
 
 ## Stage 5: cutover (owner only)

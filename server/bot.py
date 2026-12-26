@@ -22,7 +22,6 @@ os.environ["ORT_DISABLE_TELEMETRY"] = "1"
 
 import numpy as np
 import soundfile as sf
-from dotenv import load_dotenv
 from fastapi import HTTPException, Response
 from fastapi.staticfiles import StaticFiles
 from faster_whisper import WhisperModel
@@ -63,7 +62,6 @@ from mcp_config import Confirmations, load
 from mcp_tools import McpTools
 from mic import MicSession, idle_seconds, screen_locked
 
-load_dotenv()  # the environment and the saved config win over server/.env
 
 ROOT = Path(__file__).resolve().parent.parent
 MCP_CONFIG = Path(
