@@ -182,7 +182,7 @@ export function createSettings({ changed }) {
       el("summary", {}, el("b", {}, server.name), summary),
       el("label", { className: "check" }, enabled, " Enabled"),
       url, token,
-      server.command ? el("p", { className: "hint" }, `Runs: ${server.command} (change this in mcp.json)`) : null,
+      server.command ? el("p", { className: "hint" }, `Runs the command ${server.command} (see mcp.json)`) : null,
       tools,
       el("div", { className: "row" },
         test,

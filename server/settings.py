@@ -93,6 +93,8 @@ def check_url(url) -> str:
         raise ConfigError("Enter an http(s) address") from None
     if parts.scheme not in ("http", "https") or not parts.hostname:
         raise ConfigError("Enter an http(s) address")
+    if "$" in url:  # mcp.json expands ${NAME} from the environment; the page may not
+        raise ConfigError("An address entered here can't contain $")
     if parts.username or parts.password or parts.query or parts.fragment:
         raise ConfigError("Put keys in the key field, not in the address")
     if parts.scheme == "http" and parts.hostname not in LOOPBACK:
@@ -180,7 +182,9 @@ class Providers:
                 continue
             stored = secrets.get(key) or {}
             secret = stored.get("key", "") if stored.get("origin") == origin(base_url) else ""
-            if not secret and key == "env":
+            # The key in the environment belongs to the address given with it.
+            url = os.getenv("LLM_BASE_URL")
+            if not secret and key == "env" and url and origin(url) == origin(base_url):
                 secret = os.getenv("LLM_API_KEY", "")
             result[key] = Provider(
                 id=key, name=str(entry.get("name") or key), kind=entry["kind"],
@@ -290,8 +294,8 @@ class ToolServers:
             result.append({
                 "name": name,
                 "url": entry.get("url"),
-                "command": " ".join([str(entry["command"]), *map(str, entry.get("args", []))])
-                if entry.get("command") else None,
+                # Not its arguments, which may hold a token written there by hand.
+                "command": str(entry["command"]) if entry.get("command") else None,
                 "enabled": not entry.get("disabled"),
                 "tools": tools,
                 "has_token": bool(

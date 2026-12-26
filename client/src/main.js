@@ -96,6 +96,7 @@ let shared = []; // origins this chat may be sent to
 let providers = { default: "", providers: [] };
 let providerId = null;
 let blocked = ""; // why this session can't talk to a model
+let toolsReady = false; // a message typed before then would wait, or be lost
 let settingsDirty = false;
 const transcript = createTranscript($("messages"), $("empty"));
 const provider = () => providers.providers.find((p) => p.id === providerId);
@@ -124,7 +125,7 @@ function render() {
   $("mute").setAttribute("aria-label", $("mute").title);
   $("mute").setAttribute("aria-pressed", String(muted));
   $("stop").disabled = !ready || (activity !== "bot" && activity !== "thinking");
-  $("send").disabled = !ready || !!blocked || !$("input").value.trim();
+  $("send").disabled = !ready || !!blocked || !toolsReady || !$("input").value.trim();
   const end = phase === "ended" ? "Connect" : "Disconnect";
   $("end").querySelector(".label").textContent = end;
   $("end").title = end;
@@ -192,6 +193,10 @@ function serverMessage(message) {
     blocked = message.blocked;
     fail(blocked);
     render();
+  } else if (message?.type === "servers") {
+    toolsReady = true;
+    showServers(message.servers);
+    render();
   } else if (message?.type === "chat") {
     chat = message.chat.id;
     shared = message.chat.shared;
@@ -204,7 +209,6 @@ function serverMessage(message) {
     if (message.message.role === "user") history.load();
   } else if (message?.type === "delta") transcript.delta(message.id, message.text);
   else if (message?.type === "mic-off") micOff(message.reason);
-  else if (message?.type === "servers") showServers(message.servers);
   else if (message?.type === "confirm") ask(message);
   else if (message?.type === "confirm-closed" && message.id === question) closeQuestion();
 }
@@ -237,6 +241,8 @@ for (const type of ["pointerdown", "keydown"]) {
 
 /** A model off this computer gets a chat only after you agree. */
 async function consent() {
+  // Another tab may have changed it since this one looked.
+  providers = await settings.providers().catch(() => providers);
   const model = provider();
   if (!model || model.local || model.problem) return true;
   if (shared.includes(model.origin)) return true;
@@ -264,6 +270,7 @@ async function connect() {
   offReason = null;
   micError = null;
   blocked = "";
+  toolsReady = false;
   $("tools").hidden = true;
   render();
   const agreed = await consent();
@@ -386,7 +393,7 @@ async function connect() {
       endpoint: `${location.origin}/start`,
       requestData: {
         transport: "webrtc",
-        body: { voice, chat, provider: providerId, consent: provider()?.local ? null : provider()?.origin },
+        body: { voice, chat, provider: providerId, consent: shared.includes(provider()?.origin) ? provider().origin : null },
       },
     });
     await starting;
@@ -468,10 +475,14 @@ function showProviders() {
 }
 
 /** Show a chat (null: a new one) and start a session for it. */
+let opening = 0;
+
 async function openChat(id) {
+  const mine = ++opening;
   await end();
   let found = null;
   if (id) found = await api("GET", `chats/${id}`).catch(() => null);
+  if (mine !== opening) return; // another chat was picked meanwhile
   chat = found?.id ?? null;
   shared = found?.shared ?? [];
   const known = providers.providers.some((p) => p.id === found?.provider);
@@ -591,12 +602,13 @@ $("input").oninput = () => {
 $("input").onkeydown = (event) => {
   if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
   event.preventDefault();
+  render();
   $("composer").requestSubmit();
 };
 $("composer").onsubmit = (event) => {
   event.preventDefault();
   const text = $("input").value.trim();
-  if (!text || phase !== "ready" || blocked) return;
+  if (!text || $("send").disabled) return;
   client.sendClientMessage("text", { text });
   $("input").value = "";
   $("input").style.height = "auto";

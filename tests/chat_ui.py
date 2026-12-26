@@ -57,6 +57,7 @@ def connected(page):
 
 def say(page, text):
     page.fill("#input", text)
+    page.wait_for_selector("#send:not([disabled])", timeout=30000)
     page.press("#input", "Enter")
 
 

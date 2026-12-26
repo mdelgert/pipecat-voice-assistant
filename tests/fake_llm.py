@@ -75,7 +75,7 @@ class Handler(BaseHTTPRequestHandler):
         self.seen.append({"path": self.path, "model": request["model"], "messages": messages})
         newest = next((words(m["content"]) for m in reversed(messages) if m["role"] == "user"), "")
         if "break" in newest:
-            self.send(400, {"error": {"message": "broken on request", "type": "invalid"}})
+            self.send(400, {"error": {"message": "broken on request: PROVIDER-TEXT", "type": "invalid"}})
             return
         answer = decide(messages, tools)
         self.send_response(200)

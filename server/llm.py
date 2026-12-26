@@ -21,12 +21,33 @@ NO_ANSWER = "Sorry, I didn't get an answer. Please ask again."
 ANTHROPIC_VERSION = "2023-06-01"
 
 
+class SafeErrors:
+    """A service's error text can quote the key or a tool's result. Say why instead."""
+
+    async def push_error(self, error_msg, exception=None, *args, **kwargs):
+        if exception is not None:
+            kwargs.setdefault("category", self._classify_error(exception))
+        await super().push_error(failure(exception), None, *args, **kwargs)
+
+
+def log_filter(record) -> bool:
+    """Pipecat logs these with what a tool was sent or returned."""
+    return record["name"] != "pipecat.services.mcp_service" and (
+        "Failed to parse function call arguments" not in record["message"]
+    )
+
+
+def anthropic_base(url: str) -> str:
+    """The SDK adds /v1 itself."""
+    return url.removesuffix("/v1")
+
+
 def reasoning_effort(provider: Provider) -> str:
     """Thinking delays speech by many seconds. Set it empty for a server that rejects it."""
     return os.getenv("LLM_REASONING_EFFORT", "none" if provider.local else "")
 
 
-class LLMService(OpenAILLMService):
+class LLMService(SafeErrors, OpenAILLMService):
     """OpenAI-compatible servers vary; none needs the newer "developer" role."""
 
     supports_developer_role = False
@@ -60,10 +81,14 @@ def llm_service(provider: Provider):
         from anthropic import AsyncAnthropic
         from pipecat.services.anthropic.llm import AnthropicLLMService
 
-        return AnthropicLLMService(
-            api_key=provider.key or "none",
-            client=AsyncAnthropic(api_key=provider.key or "none", base_url=provider.base_url),
-            settings=AnthropicLLMService.Settings(
+        class ClaudeService(SafeErrors, AnthropicLLMService):
+            pass
+
+        key = provider.key or "none"
+        return ClaudeService(
+            api_key=key,
+            client=AsyncAnthropic(api_key=key, base_url=anthropic_base(provider.base_url)),
+            settings=ClaudeService.Settings(
                 model=provider.model, system_instruction=SYSTEM_PROMPT
             ),
         )
@@ -97,6 +122,8 @@ async def warm_llm(llm, provider: Provider) -> None:
 
 def failure(error: Exception | None) -> str:
     """Why a reply failed, in words that are safe to show and store."""
+    if error is None:
+        return "The model service failed."
     name = type(error).__name__
     status = getattr(error, "status_code", None)
     if status in (401, 403):
@@ -114,7 +141,7 @@ async def test_provider(provider: Provider) -> dict:
     """List the models. It costs nothing and sends nothing that was said."""
     base = provider.base_url
     if provider.kind == "anthropic":
-        url = f"{base.removesuffix('/v1')}/v1/models?limit=100"
+        url = f"{anthropic_base(base)}/v1/models?limit=100"
         headers = {"x-api-key": provider.key, "anthropic-version": ANTHROPIC_VERSION}
     else:
         url = f"{base}/models"

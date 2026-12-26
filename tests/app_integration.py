@@ -34,11 +34,11 @@ from pipecat.processors.aggregators.llm_response_universal import (  # noqa: E40
 )
 from pipecat.workers.runner import WorkerRunner  # noqa: E402
 
-from llm import failure, llm_service  # noqa: E402
+from llm import anthropic_base, llm_service, log_filter  # noqa: E402
 from mcp_config import ConfigError  # noqa: E402
 from settings import Providers, ToolServers  # noqa: E402
 from store import Store  # noqa: E402
-from transcript import Hear, Recorder, Reply, past_messages  # noqa: E402
+from transcript import Hear, Recorder, Reply, TypedTurns, past_messages  # noqa: E402
 from web import LocalOnly, add_api  # noqa: E402
 
 logger.remove()
@@ -89,7 +89,17 @@ def check_settings(folder: Path):
         except ConfigError:
             pass
     os.environ["LLM_BASE_URL"] = "http://127.0.0.1:5/v1"
-    assert providers.default() == "env"
+    os.environ["LLM_API_KEY"] = "env-key"
+    assert providers.default() == "env" and providers.get("env").key == "env-key"
+    assert not providers.save("env", {"base_url": "https://other.example/v1"}).key
+    del os.environ["LLM_API_KEY"]
+    assert anthropic_base("https://x/v1") == "https://x"
+    try:
+        ToolServers(folder / "config" / "other.json").save(
+            "x", {"url": "https://a.example/${HOME}"})
+        raise AssertionError("an environment variable was accepted from the page")
+    except ConfigError:
+        pass
     del os.environ["LLM_BASE_URL"]
 
     servers = ToolServers(folder / "config" / "mcp.json")
@@ -173,8 +183,8 @@ async def converse(provider, store, turns: list[str], chat=None):
 
     @llm.event_handler("on_error")
     async def on_error(llm, error):
-        errors.append(failure(error.exception))
-        await recorder.problem(errors[-1])
+        errors.append(error.error)
+        await recorder.problem(error.error)
 
     worker = PipelineWorker(Pipeline([user, hear, llm, Reply(recorder), assistant]),
                             idle_timeout_secs=None)
@@ -230,6 +240,43 @@ async def check_interrupted(folder: Path, port: int):
     print("PASS  a stopped reply is kept and marked")
 
 
+async def check_typing(folder: Path, port: int):
+    """Messages typed quickly, or over a reply, keep their order."""
+    provider = Providers(folder / "typing").save(
+        "s", {"base_url": f"http://127.0.0.1:{port}/v1", "model": "fake-small", "key": "test-key"})
+    store = Store(folder / "typing.db")
+
+    async def notify(payload):
+        pass
+
+    recorder = Recorder(store, notify, None, provider, None)
+    context = LLMContext()
+    user, assistant = LLMContextAggregatorPair(context)
+    worker = PipelineWorker(
+        Pipeline([user, Hear(recorder), llm_service(provider), Reply(recorder), assistant]),
+        idle_timeout_secs=None)
+    runner = WorkerRunner(handle_sigint=False)
+    await runner.add_workers(worker)
+    running = asyncio.create_task(runner.run())
+    await asyncio.sleep(0.2)
+    turns = TypedTurns(recorder, user, worker)
+    await asyncio.gather(turns.say("one"), turns.say("two slow"))
+    await asyncio.sleep(1.5)
+    await turns.say("three")
+    await asyncio.sleep(1.5)
+    said = store.messages(recorder.chat)
+    users = [m["text"] for m in said if m["role"] == "user"]
+    assert users == ["one", "two slow", "three"], said
+    partial = said[[m["text"] for m in said].index("two slow") + 1]
+    assert partial["role"] == "assistant" and partial["note"] == "stopped", said
+    assert said[-1]["text"] == "You said: three. That is user turn 3.", said
+    order = [m["role"] for m in context.get_messages()]
+    assert order[-3:] == ["assistant", "user", "assistant"], context.get_messages()
+    await worker.queue_frames([EndFrame()])
+    await asyncio.wait_for(running, 20)
+    print("PASS  quick and interrupting typed messages keep their order")
+
+
 async def check_models(folder: Path, port: int):
     providers = Providers(folder / "models")
     one = providers.save("one", {"base_url": f"http://127.0.0.1:{port}/v1", "model": "fake-small",
@@ -261,8 +308,43 @@ async def check_models(folder: Path, port: int):
     _, _, _, errors = await converse(one, store, ["please break"], chat)
     assert errors and "failed (400)" in errors[0]
     assert store.messages(chat)[-1]["note"] == errors[0]
-    assert "broken on request" not in str(store.messages(chat)[-1])
+    assert "PROVIDER-TEXT" not in str(store.messages(chat)) + str(errors)
     print("PASS  a failing model says so, without the service's own text")
+
+    logged = []
+    sink = logger.add(logged.append, level="DEBUG",
+                      filter=lambda r: r["level"].no >= 30 and log_filter(r))
+    for provider in (one, two):
+        _, _, _, errors = await converse(provider, store, ["please break"], chat)
+        assert errors == ["The model service failed (400)."], errors
+    logger.warning("x: Failed to parse function call arguments: PRIVATE-ARGUMENT")
+    logger.remove(sink)
+    text = "".join(logged)
+    assert "PROVIDER-TEXT" not in text and "PRIVATE-ARGUMENT" not in text, text
+    print("PASS  provider error text and tool arguments stay out of the log")
+
+    blocked = []
+
+    class Never(Recorder):
+        async def user(self, text):
+            blocked.append(text)
+
+    before = len(fake_llm.Handler.seen)
+    recorder = Never(store, None, None, one, None)
+    user, assistant = LLMContextAggregatorPair(LLMContext())
+    worker = PipelineWorker(Pipeline([user, Hear(recorder, True), llm_service(one), assistant]),
+                            idle_timeout_secs=None)
+    runner = WorkerRunner(handle_sigint=False)
+    await runner.add_workers(worker)
+    running = asyncio.create_task(runner.run())
+    await asyncio.sleep(0.2)
+    await worker.queue_frames(
+        [LLMMessagesAppendFrame([{"role": "user", "content": "secret"}], run_llm=True)])
+    await asyncio.sleep(1)
+    await worker.queue_frames([EndFrame()])
+    await asyncio.wait_for(running, 20)
+    assert len(fake_llm.Handler.seen) == before and not blocked
+    print("PASS  a session without consent sends the model nothing, however it is asked")
 
 
 if __name__ == "__main__":
@@ -276,5 +358,6 @@ if __name__ == "__main__":
         check_api(folder, port)
         asyncio.run(asyncio.wait_for(check_models(folder, port), 120))
         asyncio.run(asyncio.wait_for(check_interrupted(folder, port), 60))
+        asyncio.run(asyncio.wait_for(check_typing(folder, port), 60))
     server.shutdown()
     print("App integration checks passed")

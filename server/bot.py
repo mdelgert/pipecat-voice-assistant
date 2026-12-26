@@ -23,7 +23,6 @@ from pipecat.frames.frames import (
     BotSpeakingFrame,
     BotStartedSpeakingFrame,
     BotStoppedSpeakingFrame,
-    LLMMessagesAppendFrame,
     MetricsFrame,
     TranscriptionFrame,
     TTSSpeakFrame,
@@ -40,7 +39,7 @@ from pipecat.runner.utils import create_transport
 from pipecat.transports.base_transport import BaseTransport, TransportParams
 from pipecat.workers.runner import WorkerRunner
 
-from llm import failure, llm_service, warm_llm
+from llm import llm_service, log_filter, warm_llm
 from mcp_config import Confirmations, load
 from mcp_tools import McpTools
 from mic import MicSession, idle_seconds, screen_locked
@@ -57,7 +56,7 @@ from speech import (
     voice_settings,
 )
 from store import Store
-from transcript import Hear, Recorder, Reply, past_messages
+from transcript import Hear, Recorder, Reply, TypedTurns, past_messages
 from web import LocalOnly, add_api, add_page
 
 CLIENT_DIR = ROOT / "client" / "dist"
@@ -146,7 +145,7 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
         await worker.rtvi.send_server_message(payload)
 
     recorder = Recorder(STORE, notify, chat and chat["id"], provider, consent)
-    hear = Hear(recorder)
+    hear = Hear(recorder, bool(blocked))
     hear.already(context.get_messages())
     gate = MicGate()
     mic = MicSession(IDLE_SECONDS)
@@ -249,20 +248,18 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
 
     @llm.event_handler("on_error")
     async def on_llm_error(llm, error):
-        await recorder.problem(failure(error.exception))
+        await recorder.problem(error.error)  # already in safe words
 
     guard = connecting = None
     typed: set[asyncio.Task] = set()
     mic_requests = 0
 
+    turns = TypedTurns(recorder, user_aggregator, worker)
+
     async def say(text: str):
-        """A typed turn: it cuts off the current reply, like speaking over it."""
         if connecting:
             await asyncio.wait({connecting})  # so the first message has its tools
-        await user_aggregator.broadcast_interruption()
-        await worker.queue_frames(
-            [LLMMessagesAppendFrame([{"role": "user", "content": text}], run_llm=True)]
-        )
+        await turns.say(text)
 
     @worker.rtvi.event_handler("on_client_ready")
     async def on_client_ready(rtvi):
@@ -313,6 +310,7 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
     async def on_client_disconnected(transport, client):
         logger.info("Client disconnected")
         confirmations.deny_all()
+        await recorder.interrupted()
         await runner.cancel()
 
     try:
@@ -320,6 +318,7 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
     finally:
         ACTIVE.discard(runner)
         confirmations.deny_all()
+        await recorder.interrupted()
         for task in (guard, connecting, warmup, *typed):
             if task:
                 task.cancel()
@@ -330,12 +329,7 @@ def quiet_logging() -> None:
     """The runner logs at DEBUG, which writes speech and tool results to disk."""
     level = os.getenv("LOG_LEVEL", "INFO")
     logger.remove()
-    # Pipecat's MCP client logs server error text, which can quote what a tool returned.
-    logger.add(
-        sys.stderr,
-        level=level,
-        filter=lambda r: level == "DEBUG" or r["name"] != "pipecat.services.mcp_service",
-    )
+    logger.add(sys.stderr, level=level, filter=lambda r: level == "DEBUG" or log_filter(r))
 
 
 async def bot(runner_args: RunnerArguments):

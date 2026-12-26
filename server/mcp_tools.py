@@ -103,7 +103,12 @@ def _gate(server: Server, tool: FunctionSchema, confirmations, emit, reconnect, 
 
         if needs_click:
             await report("waiting for approval")
-            if not await confirmations.ask(server.name, tool.name, arguments):
+            try:
+                approved = await confirmations.ask(server.name, tool.name, arguments)
+            except asyncio.CancelledError:
+                await report("cancelled")
+                raise
+            if not approved:
                 await report("declined")
                 await params.result_callback(DECLINED)
                 return
@@ -128,8 +133,19 @@ def _gate(server: Server, tool: FunctionSchema, confirmations, emit, reconnect, 
             return clip(text), "finished"
 
         started = time.monotonic()
+        abandoned = False  # nobody is waiting for the answer any more
+
+        def took(status: str) -> str:
+            return f"{status} after {time.monotonic() - started:.1f}s"
+
+        async def finish() -> tuple[str, str]:
+            text, status = await run()
+            if abandoned:  # an approved change outlived its session: record how it ended
+                await report(took(status))
+            return text, status
+
         await report("running")
-        task = asyncio.create_task(run())
+        task = asyncio.create_task(finish())
         if needs_click:
             writes.add(task)
             task.add_done_callback(writes.discard)
@@ -138,6 +154,11 @@ def _gate(server: Server, tool: FunctionSchema, confirmations, emit, reconnect, 
         except asyncio.CancelledError:
             if not needs_click:
                 task.cancel()
+                await report("cancelled")
+            elif task.done() and not task.exception():
+                await report(took(task.result()[1]))
+            else:
+                abandoned = True
             raise
         try:
             if done:
@@ -149,7 +170,7 @@ def _gate(server: Server, tool: FunctionSchema, confirmations, emit, reconnect, 
         except Exception as error:  # the model must always get an answer
             logger.error(f"Tool {server.name}/{tool.name}: {type(error).__name__}")
             result, status = UNKNOWN if needs_click else FAILED, "failed"
-        await report(f"{status} after {time.monotonic() - started:.1f}s")
+        await report(took(status))
         await params.result_callback(result)
 
     # Pipecat reads these. A change that was approved is not abandoned because

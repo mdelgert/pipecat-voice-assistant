@@ -111,7 +111,7 @@ async def main(folder: Path) -> None:
     servers, problems = load(settings)
     assert len(servers) == 4 and not problems, problems
 
-    asked, armed, answer = [], [True], [None]
+    asked, armed, answer, events = [], [True], [None], []
 
     async def notify(payload):
         if payload["type"] == "confirm":
@@ -123,6 +123,7 @@ async def main(folder: Path) -> None:
 
     async def emit(payload):
         assert "arguments" not in payload and "result" not in payload
+        events.append((payload["tool"], payload["status"]))
 
     session = McpTools(servers, confirmations, emit)
 
@@ -192,7 +193,19 @@ async def main(folder: Path) -> None:
         await asyncio.sleep(0.4)
         task.cancel()  # the page closed
         await asyncio.gather(task, return_exceptions=True)
+        events.clear()
         assert await finished(2)
+        for _ in range(40):  # the result reaches us after the server logs it
+            if events:
+                break
+            await asyncio.sleep(0.05)
+        assert events and events[-1][1].startswith("finished"), events
+        events.clear()
+        task = asyncio.create_task(call(tools["slow_report"], seconds=1))
+        await asyncio.sleep(0.3)
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        assert events[-1] == ("slow_report", "cancelled"), events
         print("PASS  an approved change is not cut off by a timeout or a closed page")
 
         web.terminate()

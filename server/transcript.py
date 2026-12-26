@@ -5,6 +5,8 @@ a spoken turn are recorded at the same point. `Reply` sits after it and streams
 the answer. Tool calls are attached to the reply that made them.
 """
 
+import asyncio
+
 from loguru import logger
 from pipecat.frames.frames import (
     Frame,
@@ -12,6 +14,7 @@ from pipecat.frames.frames import (
     LLMContextFrame,
     LLMFullResponseEndFrame,
     LLMFullResponseStartFrame,
+    LLMMessagesAppendFrame,
     LLMTextFrame,
 )
 from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
@@ -46,6 +49,7 @@ class Recorder:
         self._reply: dict | None = None  # the answer being built
         self._calls: dict[str, dict] = {}  # tool call id -> the message that made it
         self._streaming = False
+        self.heard = asyncio.Event()  # set as each user turn is recorded
 
     async def _send(self, payload: dict):
         try:
@@ -64,6 +68,7 @@ class Recorder:
         if key:
             await self._send({"type": "message", "message": {
                 "id": key, "chat": self.chat, "role": "user", "text": text, "activity": []}})
+        self.heard.set()
 
     def _current(self) -> dict | None:
         """The reply in progress, stored when it first has something in it."""
@@ -129,12 +134,33 @@ class Recorder:
         await self._save(message)
 
 
+class TypedTurns:
+    """Typed messages, one at a time: each cuts off the reply, as speaking over it does."""
+
+    def __init__(self, recorder: Recorder, user_aggregator, worker):
+        self._recorder, self._user, self._worker = recorder, user_aggregator, worker
+        self._one = asyncio.Lock()
+
+    async def say(self, text: str):
+        async with self._one:
+            await self._user.broadcast_interruption()
+            await self._worker.flush_pipeline()  # the partial reply goes in first
+            self._recorder.heard.clear()
+            await self._worker.queue_frames(
+                [LLMMessagesAppendFrame([{"role": "user", "content": text}], run_llm=True)]
+            )
+            try:  # until it is recorded, another interruption could drop it
+                await asyncio.wait_for(self._recorder.heard.wait(), 5)
+            except TimeoutError:
+                logger.warning("A typed message did not reach the model")
+
+
 class Hear(FrameProcessor):
     """Record each new user turn on its way to the model."""
 
-    def __init__(self, recorder: Recorder):
+    def __init__(self, recorder: Recorder, blocked: bool = False):
         super().__init__()
-        self._recorder = recorder
+        self._recorder, self._blocked = recorder, blocked
         self._last = None
 
     def already(self, messages: list):
@@ -146,6 +172,8 @@ class Hear(FrameProcessor):
         # Seen here, before the model: it ends its response before passing this on.
         if isinstance(frame, InterruptionFrame):
             await self._recorder.interrupted()
+        if isinstance(frame, LLMContextFrame) and self._blocked:
+            return  # whatever asked, nothing reaches a model that wasn't agreed to
         if isinstance(frame, LLMContextFrame) and direction == FrameDirection.DOWNSTREAM:
             messages = frame.context.get_messages()
             newest = messages[-1] if messages else None
