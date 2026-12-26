@@ -153,7 +153,8 @@ function showServers(servers) {
   const broken = servers.filter((s) => s.problem);
   const ready = servers.filter((s) => s.tools).map((s) => s.name);
   const parts = ready.length ? [`Tools: ${ready.join(", ")}`] : [];
-  parts.push(...broken.map((s) => `${s.name}: ${s.problem}`));
+  // Some messages already start with the server's name.
+  parts.push(...broken.map((s) => `${s.name}: ${s.problem.replace(`${s.name}: `, "")}`));
   $("tools").textContent = parts.join(" · ");
   $("tools").hidden = !parts.length;
   $("tools").className = broken.length ? "error" : "";
