@@ -36,3 +36,46 @@ Known and left as is:
 
 ## Stage 5: cutover (owner only)
 - [ ] Voice acceptance, cutover, rollback drill
+
+## Try it first, beside the live assistant (port 7861)
+
+```bash
+cd ~/.t3/worktrees/pipecat-voice-assistant/mcp-voice
+scripts/t3_token.sh issue        # read-only; add --write to test a send
+VOICE_CONFIG=/dev/null MCP_CONFIG="$PWD/mcp.example.json" PORT=7861 ./start.sh
+# http://localhost:7861/client/ ; afterwards:
+./stop.sh && scripts/t3_token.sh revoke
+```
+
+With `--write`, send only to a thread made for the test: an approved send can run code.
+
+## Cutover
+
+Stop with the old scripts before merging, so V1 revokes its own T3 sessions.
+
+```bash
+cd ~/source/pipecat-voice-assistant
+./stop.sh && systemctl --user stop pipecat-v1-live
+git merge --ff-only mcp-voice
+(cd server && uv sync --frozen --no-dev)
+scripts/build_client.sh
+cp -n mcp.example.json ~/.config/pipecat-voice-assistant/mcp.json
+scripts/t3_token.sh issue        # or: issue --write
+systemd-run --user --unit=pipecat-v1-live --collect --service-type=oneshot \
+  --remain-after-exit --working-directory="$PWD" "$PWD/start.sh"
+```
+
+## Rollback
+
+Revoke first: the token script does not exist in V1. V1 needs T3 0.1.17.
+
+```bash
+cd ~/source/pipecat-voice-assistant
+./stop.sh; systemctl --user stop pipecat-v1-live
+scripts/t3_token.sh revoke
+git switch --detach v1.0.0-live-20261226
+(cd server && uv sync --frozen --no-dev)
+scripts/build_client.sh
+systemd-run --user --unit=pipecat-v1-live --collect --service-type=oneshot \
+  --remain-after-exit --working-directory="$PWD" "$PWD/start.sh"
+```
