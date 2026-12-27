@@ -2,7 +2,7 @@
 
 ## 2.0.0-rc.1 (candidate, not released)
 
-A generic voice assistant with MCP tools. T3 Code is now one ordinary server.
+A generic voice assistant with MCP tools.
 
 - **Remote use:** an optional username and password over every page, API and voice
   connection, set with network access in **Settings → Access** (this computer only
@@ -14,8 +14,7 @@ A generic voice assistant with MCP tools. T3 Code is now one ordinary server.
 - Only models that are set up and switched on are offered in chats; a provider can
   have several.
 - **MCP Servers** (was Tools): each shows whether it needs no sign-in, a token or
-  OAuth; OAuth sign-in is new; offered tools are listed on opening. T3 Code is no
-  longer in `mcp.example.json` (see `docs/examples/mcp-t3.json`).
+  OAuth; OAuth sign-in is new; offered tools are listed on opening.
 - **Instructions:** view, edit and reset what the assistant is told, with profiles
   for requirements gathering, research and execution.
 - **Docker Compose** as an alternative to the native install (`docs/DOCKER.md`).

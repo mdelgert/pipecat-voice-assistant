@@ -295,7 +295,9 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
                       "blocked": blocked})
         if not blocked:
             connecting = connecting or asyncio.create_task(connect_tools())
-        await warmup
+        missing = await warmup
+        if missing and not blocked:
+            await notify({"type": "problem", "problem": missing})
 
     @worker.rtvi.event_handler("on_client_message")
     async def on_client_message(rtvi, message):

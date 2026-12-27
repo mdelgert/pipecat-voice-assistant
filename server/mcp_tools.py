@@ -14,6 +14,7 @@ import httpx2
 from loguru import logger
 from mcp import StdioServerParameters
 from mcp.client.session_group import StreamableHttpParameters
+from pipecat.adapters.llm.schemas.direct_function import tool_options
 from pipecat.adapters.llm.schemas.function_schema import FunctionSchema
 from pipecat.services.mcp_service import MCPClient
 
@@ -175,6 +176,9 @@ def _gate(server: Server, tool: FunctionSchema, confirmations, emit, reconnect, 
     call, needs_click = tool.handler, tool.name in server.confirm
     exposed = server.parameters.get(tool.name)
 
+    # A change that was approved is not abandoned because someone speaks: it carries
+    # on and its result arrives later.
+    @tool_options(cancel_on_interruption=not needs_click)
     async def handler(params):
         arguments = dict(params.arguments or {})
         if exposed is not None:
@@ -259,10 +263,6 @@ def _gate(server: Server, tool: FunctionSchema, confirmations, emit, reconnect, 
             result, status = UNKNOWN if needs_click else FAILED, "failed"
         await report(took(status))
         await params.result_callback(result)
-
-    # Pipecat reads these. A change that was approved is not abandoned because
-    # someone speaks: it carries on and its result arrives later.
-    handler._pipecat_cancel_on_interruption = not needs_click
     return handler
 
 

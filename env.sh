@@ -11,7 +11,7 @@ load_config() {
     case $key in
       PORT | VOICE_IDLE_SECONDS | KOKORO_VOICE | WHISPER_MODEL | \
         LLM_BASE_URL | LLM_MODEL | LLM_API_KEY | LLM_REASONING_EFFORT | MCP_CONFIG | \
-        VOICE_HOST | VOICE_HOSTS | PIPECAT_ICE_SERVERS | FORWARDED_ALLOW_IPS)
+        VOICE_HOST | VOICE_HOSTS | PIPECAT_ICE_SERVERS | FORWARDED_ALLOW_IPS | LOG_LEVEL)
         [[ -n ${!key:-} ]] || export "$key=$value"
         ;;
     esac
@@ -36,7 +36,3 @@ UNIT=pipecat-voice-assistant.service
 our_service() {
   grep -qxF "WorkingDirectory=$ROOT" "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/$UNIT" 2>/dev/null
 }
-
-if [ -x "$HOME/.t3/runtime/versions/0.1.17/t3" ]; then
-  export PATH="$HOME/.t3/runtime/versions/0.1.17:$PATH"
-fi

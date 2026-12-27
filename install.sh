@@ -119,7 +119,9 @@ setup_ollama() {
 
 # Keep what the user already set; replace only this key.
 save_config() {
-  local key=$1 value=$2
+  local key=$1 value=$2 old_umask
+  old_umask=$(umask)
+  umask 077
   mkdir -p "$(dirname "$VOICE_CONFIG")"
   [[ -f $VOICE_CONFIG ]] || printf '# Settings for the voice assistant. See config.env.example.\n' >"$VOICE_CONFIG"
   if grep -q "^$key=" "$VOICE_CONFIG"; then
@@ -127,6 +129,8 @@ save_config() {
   else
     printf '%s=%s\n' "$key" "$value" >>"$VOICE_CONFIG"
   fi
+  chmod 600 "$VOICE_CONFIG" # it can hold an API key
+  umask "$old_umask"
 }
 
 main "$@"

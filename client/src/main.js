@@ -204,6 +204,8 @@ function serverMessage(message) {
     fail(blocked);
     render();
     maybeStartMic();
+  } else if (message?.type === "problem") {
+    fail(message.problem);
   } else if (message?.type === "servers") {
     toolsReady = true;
     showServers(message.servers);

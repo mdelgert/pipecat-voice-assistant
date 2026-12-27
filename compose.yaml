@@ -23,6 +23,7 @@ services:
       WHISPER_MODEL:
       KOKORO_VOICE:
       VOICE_IDLE_SECONDS:
+      LOG_LEVEL:
     volumes:
       - data:/data # settings, keys, sign-in and chats
       - models:/app/models # speech models, downloaded on first start

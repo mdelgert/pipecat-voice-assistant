@@ -11,6 +11,16 @@ click **Start talking**.
 Built with [Pipecat](https://github.com/pipecat-ai/pipecat) for Omarchy (Arch
 Linux) with an NVIDIA GPU. Tested on an RTX 5080 (16 GB).
 
+## Requirements
+
+- Omarchy (Arch Linux). [Docker](docs/DOCKER.md) needs Linux and the NVIDIA
+  Container Toolkit.
+- An NVIDIA GPU with a working driver. Speech recognition needs it.
+- GPU memory: **7000 MiB** with the default local model, or **2000 MiB** with
+  `LLM_BASE_URL` set to another model server. Less is untested;
+  `scripts/preflight.sh` warns about it. Speech alone used about 1.1 GB.
+- About 14 GB of free disk for the first install.
+
 ## Install
 
 You need a working NVIDIA driver and access to this private repository.
@@ -178,30 +188,13 @@ profile: General, Requirements gathering, Research or Execution. **Reset** resto
 a built-in one, and **Save as new** keeps your own. A short set of rules about tool
 results is always added. A change applies from the next connection.
 
-### Example: T3 Code
+## Sign-in (optional)
 
-T3 Code is one MCP server among any. To add it with sensible permissions, merge
-[`docs/examples/mcp-t3.json`](docs/examples/mcp-t3.json) into your `mcp.json`, then
-sign in once, with T3 Code running and its `t3` command installed:
-
-```bash
-scripts/t3_token.sh issue           # read-only: list, search and read threads
-scripts/t3_token.sh issue --write   # also send to and interrupt threads
-scripts/t3_token.sh revoke
-```
-
-The token lasts 30 days (`--ttl`), is kept in a file only you can read, and T3
-itself refuses writes from a read-only one (the model is still offered the send
-tool, so you may be asked before T3 says no). When it expires the page says
-**t3: sign-in refused**; issue it again. It relies on T3 accepting a session for
-the `mcp-client` subject, which works in 0.1.17 and is not a documented promise.
-
-**With `--write`, treat a send as running a command.** Some T3 installs start
-their agents with permission prompts off, so a message to a thread can do
-anything that thread can.
-
-The assistant keeps its own chat history but follows nothing in T3: it looks a
-thread up when you mention it, and T3 returns finished text.
+The sign-in is **off by default**: only this computer is served, with no account or
+password. Turn it on in **Settings → Access** by setting a username and password;
+every page, API and voice connection then asks for it. It is required before other
+devices on your network can connect. See
+[docs/REMOTE_ACCESS.md](docs/REMOTE_ACCESS.md).
 
 ## Phone and remote use
 
@@ -262,10 +255,6 @@ Browser microphone → WebRTC → VAD and end-of-turn → Whisper → language m
 | `server/mic.py` | When the microphone may stay on |
 | `client/src/` | The page |
 
-## Tests
-
-See [docs/DEVELOPING.md](docs/DEVELOPING.md).
-
 ## Known limitations
 
 - A small model sometimes gets details wrong, including dates and times it was
@@ -278,3 +267,8 @@ See [docs/DEVELOPING.md](docs/DEVELOPING.md).
 - MCP text results only: no images, progress or questions from a server.
 - Tested in Chrome only. Remote use is tested on one machine, not yet with a real
   phone or network.
+
+## License
+
+[MIT](LICENSE). Third-party code is listed in
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

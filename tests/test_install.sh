@@ -19,14 +19,12 @@ stub() { printf '#!/usr/bin/env bash\n%s\n' "$2" >"$bin/$1"; chmod +x "$bin/$1";
 for name in pacman uv curl git npm claude hyprctl google-chrome-stable; do stub "$name" 'exit 0'; done
 stub nvidia-smi 'echo "16000, 12000, Test GPU"'
 stub df 'printf "Avail\n99000000\n"'  # not this machine's free space
-stub t3 'if [[ $* == *issue* ]]; then echo "t3 $*" >>"$LOG"; echo "{\"token\":\"tok\",\"sessionId\":\"sess-1\"}"; else echo "t3 $*" >>"$LOG"; fi'
 stub systemctl 'echo "systemctl $*" >>"$LOG"; [[ $* == *is-active* ]] && exit 1; exit 0'
 stub sudo 'echo "sudo $*" >>"$LOG"'
 stub ollama 'echo "ollama $*" >>"$LOG"'
 real_path=$PATH
 export PATH="$bin:$PATH"
 
-# env.sh prefers an installed T3 runtime; the throwaway HOME has none.
 export HOME="$work/home"
 mkdir -p "$HOME"
 
@@ -67,16 +65,6 @@ check "without consent nothing is downloaded" '((code != 0)) && grep -q "re-run 
 "$copy/install.sh" --nonsense >/dev/null 2>&1; code=$?
 check "a bad option is refused" '((code == 2))'
 
-# ---------- T3 sign-in ----------
-state="$work/state/pipecat-voice-assistant"
-: >"$LOG"
-"$copy/scripts/t3_token.sh" issue >/dev/null
-check "a token is issued read-only, for MCP" \
-  'grep -q -- "--subject mcp-client --scope orchestration:read --ttl 30d" "$LOG" && ! grep -q operate "$LOG"'
-check "and saved for this user only" '[[ $(stat -c %a "$state/t3-mcp.token") == 600 ]]'
-"$copy/scripts/t3_token.sh" issue --write >/dev/null
-check "signing in again revokes the old session first" 'grep -q "session revoke sess-1" "$LOG"'
-
 # ---------- launcher, service, uninstall ----------
 entry="$work/data/applications/pipecat-voice-assistant.desktop"
 unit="$work/config/systemd/user/pipecat-voice-assistant.service"
@@ -91,16 +79,17 @@ if PATH=$real_path command -v systemd-analyze >/dev/null; then
 fi
 mkdir -p "$copy/models" "$copy/logs"
 echo '{}' >"$work/config/pipecat-voice-assistant/mcp.json"
+state="$work/state/pipecat-voice-assistant"
 "$copy/uninstall.sh" --yes >/dev/null 2>&1
 check "uninstall removes service, launcher and downloads" \
   '[[ ! -e $unit && ! -e $entry && ! -e $copy/models && ! -e $copy/server/.venv ]]'
-check "and keeps settings, sign-in and the checkout" \
-  '[[ -f $config && -f $state/t3-mcp.token && -f $copy/install.sh ]]'
+check "and keeps settings and the checkout" \
+  '[[ -f $config && -f $work/config/pipecat-voice-assistant/mcp.json && -f $copy/install.sh ]]'
 mkdir -p "$work/data/pipecat-voice-assistant" && touch "$work/data/pipecat-voice-assistant/chats.db"
 "$copy/uninstall.sh" --yes >/dev/null 2>&1
 check "chat history is kept without purge" '[[ -f $work/data/pipecat-voice-assistant/chats.db ]]'
 "$copy/uninstall.sh" --yes --purge >/dev/null 2>&1
-check "purge removes settings and signs out" '[[ ! -e $config && ! -e $state ]]'
+check "purge removes settings" '[[ ! -e $config && ! -e $state ]]'
 check "and the chat history" '[[ ! -e $work/data/pipecat-voice-assistant/chats.db ]]'
 
 exit $failed

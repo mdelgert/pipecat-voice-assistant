@@ -26,10 +26,9 @@ class MicSession:
         self.on = False
         self._clock = clock
         self._last = clock()  # last speech while on, or when it went off
-        self._expired_off = False
 
     def start(self) -> None:
-        self.on, self._last, self._expired_off = True, self._clock(), False
+        self.on, self._last = True, self._clock()
 
     def stop(self) -> None:
         if self.on:
@@ -43,18 +42,6 @@ class MicSession:
     def idle_expired(self) -> bool:
         """The mic has been on with nothing said for the whole timeout."""
         return self.on and self._clock() - self._last >= self.idle
-
-    def confirmed(self) -> None:
-        """A confirmation given with the mic off lasts one timeout, like one just muted."""
-        if not self.on:
-            self._last, self._expired_off = self._clock(), False
-
-    def left_off(self) -> bool:
-        """True once, when the mic has then stayed off for the whole timeout."""
-        if self.on or self._expired_off or self._clock() - self._last < self.idle:
-            return False
-        self._expired_off = True
-        return True
 
 
 def screen_locked() -> bool | None:

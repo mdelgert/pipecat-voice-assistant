@@ -80,7 +80,6 @@ reached at its usual address. Other machines' services need `https`.
   turn the microphone off.
 - MCP servers that run a command run **inside the container**, which has `uvx` but
   not Node or your files. Run others on the host and connect by address.
-- `scripts/t3_token.sh` is for the native install. Paste a token in Settings.
 
 ## Compared with native
 

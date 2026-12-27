@@ -1,6 +1,7 @@
 """Turn a configured provider into a Pipecat language model service."""
 
 import os
+from urllib.parse import urlsplit
 
 import httpx2
 from loguru import logger
@@ -97,10 +98,13 @@ def llm_service(provider: Provider, prompt: str = SYSTEM_PROMPT):
     )
 
 
-async def warm_llm(llm, provider: Provider) -> None:
-    """Load a local model so the first reply doesn't pay the load time."""
+async def warm_llm(llm, provider: Provider) -> str:
+    """Load a local model so the first reply doesn't pay the load time.
+
+    Returns what the user can do when Ollama does not have the model, else ''.
+    """
     if not provider.local or provider.kind != "openai" or provider.problem:
-        return
+        return ""
     effort = reasoning_effort(provider)
     try:
         await llm._client.chat.completions.create(
@@ -111,6 +115,11 @@ async def warm_llm(llm, provider: Provider) -> None:
         )
     except Exception as error:
         logger.error(f"Language model warmup failed: {type(error).__name__}")
+        ollama = urlsplit(provider.base_url).port == 11434
+        if ollama and getattr(error, "status_code", None) == 404:
+            return (f"No model: Ollama does not have {provider.model}. "
+                    f"Run `ollama pull {provider.model}`, then reconnect.")
+    return ""
 
 
 def failure(error: Exception | None) -> str:

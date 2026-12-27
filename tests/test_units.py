@@ -25,16 +25,9 @@ assert not session.idle_expired()
 now[0] = 19
 assert session.idle_expired()
 session.stop()
-assert not session.idle_expired() and not session.left_off()
-now[0] = 29
-assert session.left_off() and not session.left_off()  # once
+assert not session.idle_expired()
 session.touch()  # speech heard while off doesn't count
 assert not session.on
-now[0] = 100
-session.confirmed()  # a confirmation given while off also expires
-assert not session.left_off()
-now[0] = 110
-assert session.left_off()
 
 assert idle_seconds(None) == idle_seconds("x") == idle_seconds("0") == idle_seconds("-1") == 180
 assert idle_seconds("2") == 5 and idle_seconds("999999") == 3600 and idle_seconds("60") == 60

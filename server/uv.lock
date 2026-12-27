@@ -2907,12 +2907,12 @@ dev = [
 requires-dist = [
     { name = "nvidia-cublas-cu12" },
     { name = "nvidia-cudnn-cu12", specifier = ">=9" },
-    { name = "pipecat-ai", extras = ["anthropic", "kokoro", "mcp", "openai", "runner", "silero", "webrtc", "whisper"], specifier = ">=1.19.0" },
+    { name = "pipecat-ai", extras = ["anthropic", "kokoro", "mcp", "openai", "runner", "silero", "webrtc", "whisper"], specifier = ">=1.19,<1.20" },
 ]
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "pipecat-ai", extras = ["evals"], specifier = ">=1.19.0" },
+    { name = "pipecat-ai", extras = ["evals"], specifier = ">=1.19,<1.20" },
     { name = "pyright", specifier = ">=1.1.404,<2" },
     { name = "ruff", specifier = ">=0.12.11,<1" },
 ]
