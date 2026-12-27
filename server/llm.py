@@ -7,10 +7,13 @@ import httpx2
 from loguru import logger
 from pipecat.services.openai.llm import OpenAILLMService
 
-from instructions import ALWAYS, SPOKEN
+from instructions import DEFAULT
 from settings import Provider
 
-SYSTEM_PROMPT = f"{SPOKEN} {ALWAYS}"
+# The SDKs would send these to whatever address was typed into Settings.
+for _name in ("ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_CUSTOM_HEADERS", "OPENAI_ORG_ID",
+              "OPENAI_PROJECT_ID", "OPENAI_CUSTOM_HEADERS"):
+    os.environ.pop(_name, None)
 NO_ANSWER = "Sorry, I didn't get an answer. Please ask again."
 ANTHROPIC_VERSION = "2023-06-01"
 
@@ -70,7 +73,7 @@ class LLMService(SafeErrors, OpenAILLMService):
         await self._push_llm_text(NO_ANSWER)
 
 
-def llm_service(provider: Provider, prompt: str = SYSTEM_PROMPT):
+def llm_service(provider: Provider, prompt: str = DEFAULT):
     if provider.kind == "anthropic":
         from anthropic import AsyncAnthropic
         from pipecat.services.anthropic.llm import AnthropicLLMService

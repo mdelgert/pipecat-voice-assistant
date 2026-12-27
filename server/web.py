@@ -190,14 +190,14 @@ def add_api(app, store, providers, servers, instructions=None, oauth=None) -> No
     async def list_instructions():
         return instructions.listing()
 
-    @app.put("/api/instructions/{key}")
-    async def save_instructions(key: str, request: Request):
-        instructions.save(key, await _body(request))
+    @app.put("/api/instructions")
+    async def save_instructions(request: Request):
+        instructions.save(await _body(request))
         return instructions.listing()
 
-    @app.delete("/api/instructions/{key}")
-    async def reset_instructions(key: str):
-        instructions.reset(key)
+    @app.delete("/api/instructions")
+    async def reset_instructions():
+        instructions.reset()
         return instructions.listing()
 
 
@@ -211,7 +211,7 @@ def add_page(app, folder, voices: list[str], default: str, idle: int, preview, a
     @app.get("/api/voices")
     async def list_voices():
         return {"voices": voices, "default": default, "idleSeconds": idle,
-                "signedIn": auth.enabled}
+                "signedIn": auth.enabled, "username": auth.username if auth.enabled else ""}
 
     @app.get("/api/voices/{voice}/preview")
     async def voice_preview(voice: str):

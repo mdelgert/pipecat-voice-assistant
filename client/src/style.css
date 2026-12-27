@@ -80,6 +80,12 @@ body { flex-direction: row; }
 }
 .sidebar-open #sidebar { display: flex; }
 #chats { list-style: none; margin: 0; padding: 0; overflow-y: auto; flex: 1; }
+.side-head { display: flex; gap: 8px; }
+.side-head #new-chat { flex: 1; }
+#sidebar-close, #scrim { display: none; }
+#sign-out { border-top: 1px solid var(--line); padding-top: 8px; overflow-wrap: anywhere; }
+#sign-out .hint { margin: 0 0 6px; }
+#sign-out button { width: 100%; }
 #chats li { display: flex; align-items: center; border-radius: 8px; border-left: 3px solid transparent; }
 #chats li:hover { background: var(--hover); }
 #chats li.active { background: rgb(65 105 225 / 0.18); border-left-color: var(--primary); }
@@ -201,7 +207,7 @@ dialog::backdrop { background: rgb(0 0 0 / 0.6); }
 .row { display: flex; gap: 8px; margin-top: 6px; }
 select { flex: 1; min-width: 0; background: var(--bg); }
 .hint { color: var(--dim); font-size: 0.85rem; }
-.done { display: block; margin-left: auto; }
+.dialog-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 dialog h2 { margin: 0 0 8px; font-size: 1.05rem; }
 .row.end { justify-content: flex-end; }
 pre#confirm-arguments {
@@ -214,13 +220,17 @@ pre#confirm-arguments {
   padding: 8px 12px;
   font-size: 0.8rem;
 }
-.tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 12px; border-bottom: 1px solid var(--line); }
+.tabs { display: flex; gap: 4px; margin-bottom: 12px; border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }
+.tabs button { flex: none; white-space: nowrap; padding-inline: 8px; }
 .tabs button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; }
 .tabs button[aria-selected="true"] { border-bottom-color: var(--primary); }
 [role="tabpanel"] { min-height: 16rem; }
-#tab-models > label, #tab-models div > label { display: block; margin-top: 8px; font-size: 0.85rem; color: var(--dim); }
-#tab-models > input, #tab-models > select, #p-new-id-row input, .server > input, #tab-models .row input { width: 100%; display: block; }
-#tab-models > select, #tab-models .row { flex: none; width: 100%; }
+.field { display: block; margin-top: 8px; }
+.field > span { display: block; font-size: 0.85rem; color: var(--dim); }
+.field > :is(input, select, textarea), .server > input { display: block; width: 100%; }
+#p-list { margin-top: 10px; }
+#p-add { margin-top: 4px; }
+#p-list .server summary b { overflow-wrap: anywhere; }
 label.check { display: flex; gap: 8px; align-items: flex-start; margin-top: 10px; font-size: 0.85rem; }
 input[type="checkbox"] { flex: none; accent-color: var(--primary); }
 select option { background: #0a0a0a; }
@@ -244,8 +254,8 @@ select option { background: #0a0a0a; }
 #a-fields { border: 0; margin: 0; padding: 0; min-width: 0; }
 #a-fields input:not([type="checkbox"]) { display: block; width: 100%; }
 #a-state { margin: 0 0 8px; overflow-wrap: anywhere; }
-#tab-instructions > :is(input, select, textarea) { display: block; width: 100%; }
 #i-text { resize: vertical; min-height: 8rem; font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+.actions .remove:disabled { opacity: 0.4; }
 .badge { display: block; font-size: 0.75rem; color: var(--dim); }
 .badge[data-kind="ok"] { color: #4ade80; }
 .badge[data-kind="warn"] { color: #fbbf24; }
@@ -256,13 +266,18 @@ select option { background: #0a0a0a; }
 .tools code { overflow-wrap: anywhere; }
 .tools small { display: block; color: var(--dim); font-size: 0.75rem; max-height: 2.6em; overflow: hidden; }
 .tools select { flex: none; width: auto; }
-.done { margin-top: 12px; }
 
 /* A narrow window: history slides over the chat, and the buttons lose their words. */
 @media (max-width: 760px) {
   #sidebar { position: fixed; inset: 0 auto 0 0; z-index: 5; box-shadow: 0 0 40px #000; }
+  #sidebar-close { display: block; }
+  .sidebar-open #scrim { display: block; position: fixed; inset: 0; z-index: 4; background: rgb(0 0 0 / 0.5); }
+  #chats button { opacity: 1; }
+  #settings { width: 100%; max-width: 100%; height: 100dvh; max-height: 100dvh; margin: 0; border: 0; border-radius: 0; padding: 14px; }
   #top { flex-wrap: wrap; }
-  #provider { order: 5; flex-basis: 100%; }
+  /* A second row for the model, and the tool warning beside it. */
+  #provider { order: 5; flex: 1 1 0; }
+  .chip { order: 6; max-width: 45%; }
   #composer .label { display: none; }
   #composer { flex-wrap: wrap; }
   #input { flex-basis: 100%; }

@@ -108,7 +108,7 @@ with sync_playwright() as p:
     page.wait_for_function("() => document.querySelector('#preview').textContent === 'Preview'",
                            timeout=15000)
     check("mic stays off after preview", mic_track(page) is None)
-    page.click("#settings .done")
+    page.click("#settings-done")
     page.click("#mute")
 
     # The fake mic asks a question after the switch: that reply must use it.

@@ -80,7 +80,7 @@ with sync_playwright() as p:
     page.wait_for_selector("body[data-mic=off]", timeout=10000)
     check("locking the phone or switching app releases the mic", True)
 
-    page.click("#settings-open")
+    page.click("#sidebar-toggle")
     page.click("#sign-out button")
     page.wait_for_url(f"{BASE}/login")
     check("signing out returns to the sign-in page", True)

@@ -6,6 +6,7 @@ Needs no GPU, real model, T3 or browser, and makes no outside request.
 """
 
 import asyncio
+import json
 import os
 import socket
 import stat
@@ -170,21 +171,25 @@ def check_api(folder: Path, port: int):
     assert not providers.save("thief", {"base_url": "https://x.example", "model": "m",
                                         "key_from": "fake"}).key
 
-    shown = client.get("/api/instructions").json()
-    assert [p["id"] for p in shown["profiles"]] == [
-        "default", "requirements", "research", "execution"]
-    client.put("/api/instructions/research", json={"text": "Only haiku.", "active": True})
     mine = Instructions(folder / "api")
-    assert mine.prompt() == f"Only haiku.\n\n{shown['always']}", "the safety rules stay"
-    assert client.put("/api/instructions/default", json={"text": " "}).status_code == 400
-    assert client.put("/api/instructions/default", json={"text": "x" * 5000}).status_code == 400
-    client.delete("/api/instructions/research")
-    assert "Only haiku" not in mine.prompt()
-
-    client.put("/api/instructions/custom-1", json={"name": "Mine", "text": "x", "active": True})
-    client.delete("/api/instructions/custom-1")
-    client.put("/api/instructions/custom-1", json={"name": "Other", "text": "y"})
-    assert client.get("/api/instructions").json()["active"] == "default"
+    shown = client.get("/api/instructions").json()
+    assert shown["text"] == shown["default"] and not shown["changed"]
+    client.put("/api/instructions", json={"text": "Only haiku."})
+    assert mine.prompt() == "Only haiku.", "nothing is added to it"
+    assert client.put("/api/instructions", json={"text": " "}).status_code == 400
+    assert client.put("/api/instructions", json={"text": "x" * 7000}).status_code == 400
+    assert client.delete("/api/instructions").json()["text"] == shown["default"]
+    # An old file of profiles becomes the one prompt, once, and is kept.
+    legacy = folder / "legacy"
+    legacy.mkdir()
+    old = {"active": "custom-1", "profiles": {"custom-1": {"name": "Mine", "text": "Only haiku."}}}
+    (legacy / "instructions.json").write_text(json.dumps(old))
+    moved = Instructions(legacy)
+    assert moved.prompt().startswith("Only haiku.\n\n") and "Never invent" in moved.prompt()
+    assert json.loads((legacy / "instructions.json.bak").read_text()) == old
+    assert json.loads((legacy / "instructions.json").read_text())["text"] == moved.prompt()
+    (legacy / "instructions.json").write_text(json.dumps({"active": "research", "profiles": {}}))
+    assert moved.prompt() == shown["default"], "a built-in that was never edited needs nothing"
 
     forgotten = []
 

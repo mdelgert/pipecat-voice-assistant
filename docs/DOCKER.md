@@ -30,7 +30,7 @@ page. It keeps Python, Node and the speech models out of the host.
 
 ```bash
 git clone git@github.com:mdelgert/pipecat-voice-assistant.git
-cd pipecat-voice-assistant        # git switch mcp-voice, until it is merged
+cd pipecat-voice-assistant
 docker compose up -d --build
 docker compose logs -f voice      # first start downloads 1.9 GB of speech models
 ```

@@ -10,9 +10,17 @@
   </head>
   <body data-state="connecting">
     <aside id="sidebar" aria-label="Chat history">
-      <button id="new-chat" type="button" class="pill primary">New chat</button>
+      <div class="side-head">
+        <button id="new-chat" type="button" class="pill primary">New chat</button>
+        <button id="sidebar-close" type="button" class="quiet" aria-label="Close chat history">✕</button>
+      </div>
       <ul id="chats"></ul>
+      <form id="sign-out" method="post" action="/logout" hidden>
+        <p class="hint">Signed in as <b id="who"></b></p>
+        <button>Sign out</button>
+      </form>
     </aside>
+    <div id="scrim"></div>
     <div id="page">
       <header id="top">
         <button id="sidebar-toggle" type="button" class="quiet" aria-label="Show or hide chat history" title="Chat history" aria-controls="sidebar">☰</button>
@@ -50,7 +58,10 @@
     </div>
 
     <dialog id="settings" aria-labelledby="settings-title">
-      <h2 id="settings-title">Settings</h2>
+      <div class="dialog-head">
+        <h2 id="settings-title">Settings</h2>
+        <button id="settings-done" type="button">✕ Close</button>
+      </div>
       <div class="tabs" role="tablist">
         <button type="button" role="tab" data-tab="voice" aria-selected="true">Voice</button>
         <button type="button" role="tab" data-tab="models" aria-selected="false">Models</button>
@@ -66,27 +77,16 @@
           <select id="voice"></select>
           <button id="preview" type="button">Preview</button>
         </div>
-        <p class="hint">A new voice applies from the next reply.</p>
+        <p class="hint">Applies from the next reply.</p>
         <label class="check"><input id="mic-start" type="checkbox" /> Turn the microphone on when I open a chat</label>
-        <p class="hint">Off unless you tick it. Applies to this browser.</p>
+        <p class="hint">For this browser only.</p>
       </section>
 
       <section id="tab-models" role="tabpanel" hidden>
-        <label for="p-list">Provider</label>
-        <select id="p-list"></select>
-        <div id="p-new-id-row"><label for="p-new-id">Short id</label><input id="p-new-id" maxlength="32" placeholder="for example my-server" /></div>
-        <label for="p-name">Name</label><input id="p-name" maxlength="200" />
-        <label for="p-kind">Protocol</label>
-        <select id="p-kind"><option value="openai">OpenAI compatible</option><option value="anthropic">Anthropic (Claude)</option></select>
-        <label for="p-url">Address</label><input id="p-url" type="url" />
-        <label for="p-model">Model</label><input id="p-model" list="p-models" autocomplete="off" placeholder="Test the connection to list models" /><datalist id="p-models"></datalist>
-        <label for="p-key">API key</label>
-        <div class="row"><input id="p-key" type="password" autocomplete="off" /><button id="p-forget" type="button">Forget</button></div>
-        <label class="check"><input id="p-off" type="checkbox" /> Sends data off this computer, even though its address is local</label>
-        <label class="check"><input id="p-enabled" type="checkbox" /> Offer in chats</label>
-        <label class="check"><input id="p-default" type="checkbox" /> Use for new chats</label>
-        <div class="row"><button id="p-save" type="button" class="primary">Save</button><button id="p-test" type="button">Save and test</button><button id="p-remove" type="button">Remove</button></div>
-        <div class="row"><button id="p-copy" type="button">Add another model from this provider</button></div>
+        <label id="p-default-row" class="field"><span>New chats use</span><select id="p-default"></select></label>
+        <div id="p-list"></div>
+        <button id="p-add" type="button" class="primary">Add a model</button>
+        <div id="p-form" hidden></div>
         <p id="p-result" class="hint" role="status"></p>
         <p class="hint">Keys are stored on this computer in a file only you can read, and are never sent back to this page.</p>
       </section>
@@ -105,14 +105,10 @@
       </section>
 
       <section id="tab-instructions" role="tabpanel" hidden>
-        <label for="i-list">Profile</label>
-        <select id="i-list"></select>
-        <label for="i-name">Name</label><input id="i-name" maxlength="60" />
-        <label for="i-text">What the assistant is told</label>
-        <textarea id="i-text" rows="8"></textarea>
-        <div class="row wrap"><button id="i-use" type="button" class="primary">Use this profile</button><button id="i-save" type="button">Save</button><button id="i-new" type="button">Save as new</button><button id="i-reset" type="button">Reset</button></div>
+        <label class="field"><span>What the assistant is told</span><textarea id="i-text" rows="12"></textarea></label>
+        <div class="actions"><button id="i-save" type="button" class="primary">Save</button><button id="i-reset" type="button" class="remove">Restore default</button></div>
         <p id="i-result" class="hint" role="status"></p>
-        <p class="hint">Always added, to keep tool results in their place: <span id="i-always"></span></p>
+        <p class="hint">Used for every chat. Which tools may run, your approval clicks and your consent are enforced by the app, whatever this says.</p>
       </section>
 
       <section id="tab-access" role="tabpanel" hidden>
@@ -122,7 +118,7 @@
           <label for="a-password">New password (10 characters or more)</label><input id="a-password" type="password" autocomplete="new-password" />
           <label for="a-again">New password again</label><input id="a-again" type="password" autocomplete="new-password" />
           <div id="a-current-row"><label for="a-current">Current password (needed for any change here)</label><input id="a-current" type="password" autocomplete="current-password" /></div>
-          <div class="row wrap"><button id="a-save" type="button" class="primary">Save sign-in</button><button id="a-remove" type="button">Remove sign-in</button></div>
+          <div class="actions"><button id="a-save" type="button" class="primary">Save sign-in</button><button id="a-remove" type="button" class="remove">Remove sign-in</button></div>
           <label class="check"><input id="a-lan" type="checkbox" /> Let other devices on my network connect</label>
           <label for="a-names">Names used by an HTTPS reverse proxy (optional, comma separated)</label><input id="a-names" autocapitalize="none" placeholder="voice.example.com" />
           <div class="row"><button id="a-network" type="button">Save network access</button></div>
@@ -146,8 +142,6 @@
         <div id="events-list"></div>
       </section>
       </section>
-      <button id="settings-done" type="button" class="done">Done</button>
-      <form id="sign-out" method="post" action="/logout" hidden><button>Sign out</button></form>
     </dialog>
 
     <dialog id="confirm" aria-labelledby="confirm-title">
@@ -155,7 +149,7 @@
         <h2 id="confirm-title">Allow this action?</h2>
         <p><strong id="confirm-tool"></strong> on <strong id="confirm-server"></strong></p>
         <pre id="confirm-arguments" tabindex="0"></pre>
-        <p class="hint">Saying yes doesn't count. It is refused if you wait too long or the screen locks.</p>
+        <p class="hint">Saying yes doesn't count. It is refused <span id="confirm-left">if you wait too long</span>, or if the screen locks.</p>
         <div class="row end">
           <button value="deny" autofocus>Deny</button>
           <button value="allow" id="confirm-allow" class="danger">Allow once</button>

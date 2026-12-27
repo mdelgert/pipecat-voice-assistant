@@ -148,7 +148,7 @@ try:
         wait(page, "() => document.querySelector('#preview').textContent === 'Preview'", 20000)
         page.wait_for_timeout(1000)
         check("and leaves it off", off(page))
-        page.click("#settings .done")
+        page.click("#settings-done")
 
         start(page)
         calls = mic(page)["calls"]

@@ -5,7 +5,16 @@
  */
 import { api, el } from "./api.js";
 
-const NEW = "+new";
+// What can be added. A preset's id is used for its first model.
+const TYPES = [
+  ["ollama", "Ollama (this computer)"],
+  ["openai", "OpenAI"],
+  ["anthropic", "Claude"],
+  ["litellm", "LiteLLM"],
+  ["custom-openai", "Custom endpoint (OpenAI compatible)"],
+  ["custom-anthropic", "Custom endpoint (Anthropic compatible)"],
+];
+const HOSTED = ["ollama", "openai", "anthropic"]; // their address is under Advanced
 // How each state of a server looks, and the one thing to do about it.
 const SERVER_STATE = {
   connected: { kind: "ok" },
@@ -33,10 +42,8 @@ export function createSettings({ changed }) {
   const $ = (id) => document.getElementById(id);
   const dirty = new Set(); // "model", "instructions", "server:name"
   let providers = { default: "", providers: [] };
-  let selected = null;
-  let copying = null; // the provider a new model is being added from
-  let instructions = { active: "default", profiles: [], always: "" };
-  let profile = null;
+  let adder = null; // the add-a-model form: { source, type, id (once saved), fields }
+  let instructions = { text: "" };
 
   const say = (id, text, bad = false) => {
     $(id).textContent = text;
@@ -56,122 +63,305 @@ export function createSettings({ changed }) {
 
   /* ---------- models ---------- */
 
-  const current = () => providers.providers.find((p) => p.id === selected);
-
-  function fill() {
-    const p = current();
-    const from = !p && copying;
-    const shown = p ?? from;
-    const custom = !p || !p.builtin;
-    dirty.delete("model");
-    $("p-new-id-row").hidden = !!p;
-    $("p-new-id").value = "";
-    $("p-name").value = p?.name ?? from?.name ?? "";
-    $("p-kind").value = shown?.kind ?? "openai";
-    $("p-kind").disabled = !custom;
-    $("p-url").value = shown?.base_url ?? "";
-    $("p-model").value = p?.model ?? "";
-    $("p-key").value = "";
-    $("p-key").placeholder = p?.has_key
-      ? "Saved. Leave empty to keep it"
-      : from?.has_key
-        ? `Uses the key saved for ${from.name}`
-        : "None saved";
-    $("p-forget").hidden = !p?.has_key;
-    $("p-off").checked = !!shown?.off_machine;
-    $("p-enabled").checked = p ? p.enabled : true;
-    $("p-default").checked = !!p && providers.default === p.id;
-    $("p-remove").hidden = !p;
-    $("p-remove").textContent = custom ? "Remove" : "Reset";
-    $("p-copy").hidden = !p || !!p.problem;
-    $("p-models").replaceChildren();
-    say("p-result", p ? p.problem : "");
-  }
-
-  function list() {
-    const group = (label, members) =>
-      members.length
-        ? el("optgroup", { label },
-            ...members.map((p) => new Option(p.model ? `${p.name} · ${p.model}` : p.name, p.id)))
-        : null;
-    const all = providers.providers;
-    $("p-list").replaceChildren(
-      ...[
-        group("Models offered in chats", all.filter((p) => p.offered)),
-        group("Turned off", all.filter((p) => !p.problem && !p.enabled)),
-        group("Available to set up", all.filter((p) => p.problem)),
-        new Option("Add a custom endpoint…", NEW),
-      ].filter(Boolean)
-    );
-    $("p-list").value = current() ? selected : NEW;
-    fill();
-  }
-
-  async function save(extra = {}) {
-    const id = current() ? selected : $("p-new-id").value.trim().toLowerCase();
-    if (!id) throw new Error("Give the endpoint a short id.");
-    if (!current() && providers.providers.some((p) => p.id === id)) throw new Error("That id is taken.");
-    const body = {
-      name: $("p-name").value || id,
-      base_url: $("p-url").value,
-      model: $("p-model").value,
-      off_machine: $("p-off").checked,
-      enabled: $("p-enabled").checked,
-      default: $("p-default").checked,
-      ...extra,
-    };
-    if (!$("p-kind").disabled) body.kind = $("p-kind").value;
-    if ($("p-key").value) body.key = $("p-key").value;
-    else if (!current() && copying) body.key_from = copying.id;
-    providers = await api("PUT", path("providers", id), body);
-    selected = id;
-    copying = null;
-    changed();
-    list();
-  }
-
-  $("tab-models").addEventListener("input", (event) => {
-    if (event.target.id !== "p-list") dirty.add("model");
-  });
-  $("p-list").onchange = () => {
-    if (!discard("model")) {
-      $("p-list").value = current() ? selected : NEW;
-      return;
+  const byId = (id) => providers.providers.find((p) => p.id === id);
+  // Presets nobody has touched are not rows; "Add a model" offers them. One with anything
+  // saved is a row, so adding and cancelling can never overwrite or delete it.
+  const isSetUp = (p) =>
+    p.saved || p.offered || !p.builtin || p.has_key || p.id === "env" || providers.default === p.id;
+  const loopback = (address) => {
+    try {
+      return LOOPBACK.includes(new URL(address).hostname);
+    } catch {
+      return false;
     }
-    selected = $("p-list").value;
-    copying = null;
-    fill();
   };
-  $("p-copy").onclick = () => {
-    if (!discard("model")) return;
-    copying = current();
-    selected = NEW;
-    list();
-    $("p-new-id").focus();
-    say("p-result", "Give it a short id and a model name, then Save and test.");
-  };
-  $("p-save").onclick = guard("p-result", async () => {
-    await save();
-    say("p-result", current().problem || "Saved.");
-  });
-  $("p-forget").onclick = guard("p-result", async () => {
-    await save({ forget_key: true });
-    say("p-result", "Key removed.");
-  });
-  $("p-test").onclick = guard("p-result", async () => {
-    await save();
-    say("p-result", "Testing…");
-    const result = await api("POST", path("providers", selected, "/test"), {});
-    $("p-models").replaceChildren(...result.models.map((m) => new Option(m, m)));
-    say("p-result", result.detail, !result.ok);
-  });
-  $("p-remove").onclick = guard("p-result", async () => {
-    if (!confirm("Remove these settings and the saved key?")) return;
-    providers = await api("DELETE", path("providers", selected));
-    selected = providers.default;
+  const field = (label, input) => el("label", { className: "field" }, el("span", {}, label), input);
+  const box = (input, label) => el("label", { className: "check" }, input, ` ${label}`);
+
+  function readiness(p) {
+    if (!p.model) return ["warn", "Needs a model"];
+    if (p.problem) return ["warn", "Needs a key"];
+    if (!p.enabled) return ["", "Off"];
+    // "Ready" means set up. Nothing is tested until you ask.
+    return p.local
+      ? ["ok", "Ready · stays on this computer"]
+      : ["warn", `Ready · sends chats to ${new URL(p.base_url).host}`];
+  }
+
+  /** The inputs for one model, and what they send to the server. */
+  function modelFields(p, { custom, advanced, keyless, keyHint }) {
+    const inputs = {
+      name: el("input", { value: p.name, maxLength: 200 }),
+      kind: el("select", {}, new Option("OpenAI compatible", "openai"), new Option("Anthropic (Claude)", "anthropic")),
+      url: el("input", { type: "url", value: p.base_url }),
+      model: el("input", { value: p.model, autocomplete: "off", placeholder: "Test to list models, or type a name" }),
+      key: el("input", { type: "password", autocomplete: "off",
+        placeholder: p.has_key ? "Saved. Leave empty to keep it" : keyHint }),
+      off: el("input", { type: "checkbox", checked: p.off_machine }),
+    };
+    inputs.kind.value = p.kind;
+    const models = el("datalist", { id: `models-${Math.random().toString(36).slice(2)}` });
+    inputs.model.setAttribute("list", models.id);
+    const address = field("Address", inputs.url);
+    const more = el("button", { type: "button", className: "link", textContent: "Advanced: change the address" });
+    address.hidden = advanced;
+    more.hidden = !advanced;
+    more.onclick = () => {
+      address.hidden = false;
+      more.hidden = true;
+      inputs.url.focus();
+    };
+    const off = box(inputs.off, "Sends data off this computer, even though its address is local");
+    off.hidden = !loopback(p.base_url);
+    inputs.url.addEventListener("input", () => (off.hidden = !loopback(inputs.url.value)));
+    const key = field("API key", inputs.key);
+    key.hidden = keyless && !p.has_key;
+    const body = () => ({
+      ...(custom ? { name: inputs.name.value.trim(), kind: inputs.kind.value } : {}),
+      base_url: inputs.url.value,
+      off_machine: inputs.off.checked,
+      ...(inputs.key.value ? { key: inputs.key.value } : {}),
+    });
+    const connection = [
+      ...(custom ? [field("Name", inputs.name), field("Protocol", inputs.kind)] : []),
+      address, key, off, more,
+    ];
+    const model = [field("Model", inputs.model), models];
+    const offer = (names) => models.replaceChildren(...names.map((m) => new Option(m, m)));
+    return { inputs, connection, model, body, offer };
+  }
+
+  const test = (id) => api("POST", path("providers", id, "/test"), {});
+
+  function modelCard(p, open) {
+    const key = `model:${p.id}`;
+    const fields = modelFields(p, {
+      custom: !p.builtin,
+      advanced: p.builtin && HOSTED.includes(p.id),
+      keyless: p.id === "ollama",
+      keyHint: "None saved",
+    });
+    const enabled = el("input", { type: "checkbox", checked: p.enabled });
+    const result = el("p", { className: "hint", role: "status" });
+    const show = (text, bad = false) => {
+      result.textContent = text;
+      result.classList.toggle("error", bad);
+    };
+    const [kind, words] = readiness(p);
+    const badge = el("span", { className: "badge", textContent: words });
+    badge.dataset.kind = kind;
+    const save = async (extra = {}) => {
+      providers = await api("PUT", path("providers", p.id),
+        { ...fields.body(), model: fields.inputs.model.value, enabled: enabled.checked, ...extra });
+      dirty.delete(key);
+      changed();
+    };
+    const button = (label, work, props = {}) => {
+      const node = el("button", { type: "button", textContent: label, ...props });
+      node.onclick = async () => {
+        try {
+          await work();
+        } catch (error) {
+          show(error.message, true);
+        }
+      };
+      return node;
+    };
+    const forget = p.has_key
+      ? button("Forget key", async () => {
+          await save({ forget_key: true });
+          listModels(p.id, "Key removed.");
+        }, { className: "link" })
+      : null;
+    // An environment or Ollama entry stays listed after its settings are cleared.
+    const stays = p.id === "ollama" || p.id === "env";
+    const node = el("details", { className: "server", open },
+      el("summary", {}, el("span", { className: "what" },
+        el("b", {}, p.model ? `${p.name} · ${p.model}` : p.name), badge)),
+      ...fields.model, ...fields.connection, forget,
+      box(enabled, "Offer in chats"),
+      el("div", { className: "actions" },
+        button("Save", async () => {
+          await save();
+          listModels(p.id, "Saved.");
+        }, { className: "primary" }),
+        button("Test", async () => {
+          await save();
+          show("Testing…");
+          const found = await test(p.id);
+          fields.offer(found.models);
+          show(found.detail, !found.ok);
+          const now = byId(p.id);
+          badge.textContent = found.ok ? readiness(now)[1] : found.detail;
+          badge.dataset.kind = found.ok ? readiness(now)[0] : "bad";
+        }),
+        button("Add another model", async () => openAdder(p)),
+        button(stays ? "Reset" : "Remove", async () => {
+          if (!confirm(`${stays ? "Reset" : "Remove"} ${p.name} and forget its saved key?`)) return;
+          providers = await api("DELETE", path("providers", p.id));
+          dirty.delete(key);
+          changed();
+          listModels();
+        }, { className: "remove" })),
+      result);
+    node.addEventListener("input", () => dirty.add(key));
+    node.dataset.id = p.id;
+    node.show = show;
+    return node;
+  }
+
+  /** Draw the rows and the default picker. `message` is shown on the row `open`. */
+  function listModels(open = null, message = "") {
+    const kept = new Map([...$("p-list").children].map((n) => [n.dataset.id, n]));
+    const rows = providers.providers.filter((p) => isSetUp(p) && p.id !== adder?.id).map((p) => {
+      const old = kept.get(p.id);
+      if (old && dirty.has(`model:${p.id}`)) return old; // unsaved edits stay
+      const node = modelCard(p, p.id === open || !!old?.open);
+      if (p.id === open) node.show(message);
+      return node;
+    });
+    $("p-list").replaceChildren(...rows);
+    const offered = providers.providers.filter((p) => p.offered);
+    $("p-default").replaceChildren(
+      ...offered.map((p) => new Option(`${p.name} · ${p.model}`, p.id)));
+    $("p-default").value = providers.default;
+    $("p-default-row").hidden = !offered.length;
+  }
+
+  $("p-default").onchange = guard("p-result", async () => {
+    providers = await api("PUT", path("providers", $("p-default").value), { default: true });
     changed();
-    list();
+    listModels();
+    say("p-result", "New chats will use it.");
   });
+
+  /** A free id: the preset's own for its first model, else one made from the name. */
+  function newId(type, name) {
+    const preset = byId(type);
+    if (preset && !isSetUp(preset)) return type;
+    const base = preset
+      ? type
+      : name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 28) || "custom";
+    if (!preset && !byId(base)) return base;
+    let n = 2;
+    while (byId(`${base}-${n}`)) n++;
+    return `${base}-${n}`;
+  }
+
+  /** Forget an entry that "Connect" saved but Save never finished. */
+  async function cancelAdder() {
+    const pending = adder?.id;
+    adder = null;
+    dirty.delete("model:new");
+    $("p-form").replaceChildren();
+    $("p-form").hidden = true;
+    $("p-add").hidden = false;
+    if (!pending) return;
+    providers = await api("DELETE", path("providers", pending));
+    changed();
+    listModels();
+  }
+
+  /** The add form. `source` is the model another is being added from. */
+  async function openAdder(source = null) {
+    if (adder && !discard("model:new")) return;
+    await cancelAdder();
+    adder = { source, id: null };
+    $("p-form").hidden = false;
+    $("p-add").hidden = true;
+    say("p-result", "");
+    const cancel = el("button", { type: "button", textContent: "Cancel" });
+    cancel.onclick = guard("p-result", cancelAdder);
+    if (source) return chooseType(source.builtin && byId(source.id) ? source.id : `custom-${source.kind}`, cancel);
+    const type = el("select", {}, new Option("Choose…", ""), ...TYPES.map(([v, label]) => new Option(label, v)));
+    type.onchange = () => type.value && chooseType(type.value, cancel, type);
+    $("p-form").replaceChildren(field("Add a model from", type), el("div", { className: "actions" }, cancel));
+    type.focus();
+  }
+
+  async function chooseType(type, cancel, picker = null) {
+    if (adder.id) {
+      // Another type after all: drop what was saved for the first.
+      const { source } = adder;
+      await cancelAdder();
+      adder = { source, id: null };
+      $("p-form").hidden = false;
+      $("p-add").hidden = true;
+    }
+    const { source } = adder;
+    const custom = type.startsWith("custom-") || !!source;
+    const start = source ?? byId(type) ?? {
+      name: "", kind: type.slice("custom-".length), base_url: "", model: "", off_machine: false,
+    };
+    const fields = modelFields(
+      { ...start, has_key: false, ...(source ? { name: `${source.name} 2`, model: "" } : {}) },
+      {
+        custom,
+        advanced: !source && HOSTED.includes(type),
+        keyless: type === "ollama",
+        keyHint: source?.has_key ? `Uses the key saved for ${source.name}` : "",
+      });
+    const model = el("div", { hidden: true }, ...fields.model);
+    const body = () => ({
+      ...fields.body(),
+      ...(custom ? {} : { name: start.name }),
+      ...(source ? { key_from: source.id } : {}),
+    });
+    const connect = el("button", { type: "button", className: "primary", textContent: "Connect" });
+    const save = el("button", { type: "button", textContent: "Save", hidden: true });
+    connect.onclick = guard("p-result", async () => {
+      if (custom && !fields.inputs.name.value.trim()) throw new Error("Enter a name.");
+      const mine = adder;
+      const id = mine.id ?? newId(type, fields.inputs.name.value);
+      // Only a preset's own id brings its protocol with it.
+      const protocol = id === type || custom ? {} : { kind: start.kind };
+      // Saved switched off, so it can be tested before chats may use it.
+      providers = await api("PUT", path("providers", id), { ...body(), ...protocol, enabled: false });
+      if (adder !== mine) {
+        // Cancelled or closed while it was being saved.
+        providers = await api("DELETE", path("providers", id));
+        return listModels();
+      }
+      mine.id = id;
+      changed();
+      listModels();
+      say("p-result", "Connecting…");
+      const found = await test(id);
+      if (adder !== mine) return;
+      fields.offer(found.models);
+      if (!fields.inputs.model.value) fields.inputs.model.value = byId(id).model || found.models[0] || "";
+      model.hidden = save.hidden = false;
+      connect.textContent = "Test again";
+      connect.classList.remove("primary");
+      save.classList.add("primary");
+      // A listed model that is not yet chosen is not a failed connection.
+      say("p-result", found.detail, !found.ok && !found.models.length);
+    });
+    save.onclick = guard("p-result", async () => {
+      const name = fields.inputs.model.value.trim();
+      if (!name) throw new Error("Choose a model.");
+      const mine = adder;
+      const id = mine.id;
+      mine.id = null; // being kept: Cancel no longer deletes it
+      try {
+        providers = await api("PUT", path("providers", id), { ...body(), model: name, enabled: true });
+      } catch (error) {
+        mine.id = id;
+        throw error;
+      }
+      if (adder === mine) await cancelAdder();
+      changed();
+      listModels(id, byId(id).problem || "Added.");
+    });
+    const chosen = picker ? [field("Add a model from", picker)] : [el("p", {}, `Another model from ${source.name}`)];
+    $("p-form").replaceChildren(
+      ...chosen, ...fields.connection, model,
+      el("div", { className: "actions" }, connect, save, cancel));
+    $("p-form").oninput = (event) => event.target !== picker && dirty.add("model:new");
+    $("p-form").querySelector("input:not([type=checkbox])")?.focus();
+  }
+
+  $("p-add").onclick = guard("p-result", () => openAdder());
 
   /* ---------- MCP servers ---------- */
 
@@ -399,79 +589,27 @@ export function createSettings({ changed }) {
 
   /* ---------- instructions ---------- */
 
-  const chosen = () => instructions.profiles.find((p) => p.id === profile);
-
-  function fillProfile() {
-    const p = chosen();
+  function showInstructions() {
     dirty.delete("instructions");
-    $("i-name").value = p.name;
-    $("i-text").value = p.text;
+    $("i-text").value = instructions.text;
     $("i-text").maxLength = instructions.limit;
-    $("i-always").textContent = instructions.always;
-    $("i-use").disabled = p.id === instructions.active;
-    $("i-reset").textContent = p.builtin ? "Reset" : "Remove";
-    $("i-reset").disabled = p.builtin && !p.changed;
-    say("i-result", p.id === instructions.active ? "In use." : "Not in use.");
+    $("i-reset").disabled = !instructions.changed;
+    say("i-result", "");
   }
 
-  function listProfiles() {
-    $("i-list").replaceChildren(
-      ...instructions.profiles.map(
-        (p) => new Option(`${p.name}${p.id === instructions.active ? " (in use)" : ""}`, p.id))
-    );
-    if (!chosen()) profile = instructions.active;
-    $("i-list").value = profile;
-    fillProfile();
-  }
-
-  async function saveProfile(id, extra = {}) {
-    instructions = await api("PUT", path("instructions", id), {
-      name: $("i-name").value,
-      text: $("i-text").value,
-      ...extra,
-    });
-    profile = id;
-    if (id === instructions.active) changed();
-    listProfiles();
-  }
-
-  $("tab-instructions").addEventListener("input", (event) => {
-    if (event.target.id !== "i-list") dirty.add("instructions");
-  });
-  $("i-list").onchange = () => {
-    if (!discard("instructions")) {
-      $("i-list").value = profile;
-      return;
-    }
-    profile = $("i-list").value;
-    fillProfile();
-  };
+  $("i-text").addEventListener("input", () => dirty.add("instructions"));
   $("i-save").onclick = guard("i-result", async () => {
-    await saveProfile(profile);
+    instructions = await api("PUT", "instructions", { text: $("i-text").value });
+    changed();
+    showInstructions();
     say("i-result", "Saved.");
   });
-  $("i-use").onclick = guard("i-result", async () => {
-    await saveProfile(profile, { active: true });
-    changed();
-  });
-  $("i-new").onclick = guard("i-result", async () => {
-    const taken = new Set(instructions.profiles.map((p) => p.id));
-    let n = 1;
-    while (taken.has(`custom-${n}`)) n++;
-    if (instructions.profiles.some((p) => p.name === $("i-name").value)) {
-      $("i-name").value = `${$("i-name").value} ${n + 1}`.slice(0, 60);
-    }
-    await saveProfile(`custom-${n}`);
-    say("i-result", "Saved as a new profile.");
-  });
   $("i-reset").onclick = guard("i-result", async () => {
-    const p = chosen();
-    const question = p.builtin ? `Put "${p.name}" back as it was?` : `Remove "${p.name}"?`;
-    if (!confirm(question)) return;
-    const active = p.id === instructions.active;
-    instructions = await api("DELETE", path("instructions", p.id));
-    if (active) changed();
-    listProfiles();
+    if (!confirm("Replace your instructions with the default ones?")) return;
+    instructions = await api("DELETE", "instructions");
+    changed();
+    showInstructions();
+    say("i-result", "Default restored.");
   });
 
   /* ---------- access ---------- */
@@ -499,8 +637,8 @@ export function createSettings({ changed }) {
     $("a-names").value = a.names.join(", ");
     $("a-names").disabled = $("a-network").disabled = !a.enabled;
     if (a.fixed) say("a-result", "VOICE_HOST is set, so it decides who can connect.");
-    const signOut = $("sign-out");
-    signOut.hidden = !a.enabled;
+    $("sign-out").hidden = !a.enabled;
+    $("who").textContent = a.username;
   }
 
   /** After a change that restarts the server, wait until it answers again. */
@@ -559,21 +697,23 @@ export function createSettings({ changed }) {
       dirty.clear();
       // Nothing from last time may be edited while this loads.
       $("p-list").replaceChildren();
-      $("i-list").replaceChildren();
       $("t-list").replaceChildren();
+      $("i-text").value = "";
+      await cancelAdder();
+      say("p-result", "");
       adding(false);
       await this.providers();
-      selected = provider ?? providers.default;
-      copying = null;
-      list();
+      // Open the model in use if it still needs something.
+      listModels(byId(provider)?.problem ? provider : null);
       instructions = await api("GET", "instructions");
-      profile = instructions.active;
-      listProfiles();
+      showInstructions();
       say("a-result", "");
       access = await api("GET", "access");
       fillAccess();
       await loadServers();
     },
-    unsaved: () => dirty.size > 0 || !!$("t-name").value || !!$("t-url").value,
+    // Closing for good: nothing half added is left behind.
+    closing: () => cancelAdder(),
+    unsaved: () => dirty.size > 0 || !!adder?.id || !!$("t-name").value || !!$("t-url").value,
   };
 }

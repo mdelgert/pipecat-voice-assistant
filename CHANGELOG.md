@@ -15,8 +15,19 @@ A generic voice assistant with MCP tools.
   have several.
 - **MCP Servers** (was Tools): each shows whether it needs no sign-in, a token or
   OAuth; OAuth sign-in is new; offered tools are listed on opening.
-- **Instructions:** view, edit and reset what the assistant is told, with profiles
-  for requirements gathering, research and execution.
+- **Instructions:** one editable system prompt, with a default to restore. The
+  earlier profiles are gone; an edited one in use is carried over and the old file
+  kept. An unedited Requirements, Research or Execution choice becomes the default.
+- **Models** are listed like MCP servers: add by type, connect, pick a model.
+- MCP sign-in states say what to do next, a server that cannot register apps asks
+  for a token, and a sign-in revoked mid-chat is reported. An empty tool result is
+  no longer called a failure, and a refused write no longer counts as done.
+- **Fixes:** no more stuck "Thinking…" after a model error; closing the chat list
+  on phones; screen-lock muting when a computer opens the page by its network
+  name; restart and stop wait for an approved change; sign-in codes are left out
+  of the access log; logs are private and start over; keys are not sent over plain
+  http by `start.sh`; `ANTHROPIC_AUTH_TOKEN`, `OPENAI_ORG_ID` and similar variables
+  no longer reach the providers you enter.
 - **Docker Compose** as an alternative to the native install (`docs/DOCKER.md`).
 - `Dockerfile.amd` and `compose.amd.yaml` for AMD GPUs. **Experimental and
   untested on an AMD GPU:** the image builds and CPU checks pass, but speech

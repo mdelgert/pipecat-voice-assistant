@@ -70,17 +70,19 @@ On Linux with the NVIDIA Container Toolkit: `docker compose up -d --build`. See
   reply off. The violet bars move with the assistant's voice.
 - **Under a reply**, "tool calls" opens to show which tools ran, how long they
   took and the names of what was sent, never the values or results.
-- **Settings**: voice and microphone, models, MCP servers, instructions and
-  diagnostics. Done, Esc or a click outside returns to your chat; unsaved edits
-  are asked about first.
+- **Settings**: voice and microphone, models, MCP servers, instructions, access
+  and diagnostics. Close, Esc or a click outside returns to your chat; unsaved
+  edits are asked about first. When sign-in is on, **Sign out** is at the foot of
+  the chat list.
 
 ## Models
 
-Choose in the header; set up in **Settings → Models**. **Save and test** lists the
-provider's models without sending anything you said. Providers you have not set up
-are listed as **Available to set up** and stay out of the header; untick **Offer in
-chats** to hide one you have. **Add another model from this provider** makes a
-second entry that shares its address and key.
+Choose in the header; set up in **Settings → Models**. **Add a model**, pick the
+type, and **Connect**: that lists the provider's models without sending anything
+you said, then pick one and **Save**. Each row says whether it is set up and where
+your chats go; **Ready** does not mean tested, so use **Test** for that. **New
+chats use** picks the default. Untick **Offer in chats** to keep a model without
+offering it, and **Add another model** to reuse its address and key.
 
 | Provider | Needs | Tested against |
 |---|---|---|
@@ -107,7 +109,7 @@ All in `~/.config/pipecat-voice-assistant/`, readable by you alone:
 | `config.env` | `KEY=value` lines, below ([example](config.env.example)) |
 | `providers.json`, `secrets.json` | Providers from the page, and their keys |
 | `mcp.json`, `tokens/`, `oauth/` | MCP servers and their sign-ins |
-| `instructions.json` | Your changes to the assistant's instructions |
+| `instructions.json` | Your instructions, if you changed them |
 | `auth.json`, `sessions.json`, `network.json` | The sign-in (hashed) and who may connect |
 
 Chats are in `~/.local/share/pipecat-voice-assistant/chats.db`. Keys and tokens
@@ -196,10 +198,17 @@ connection limit; reconnect after it has finished.
 
 ## Instructions
 
-**Settings → Instructions** shows what the assistant is told. Edit it, or pick a
-profile: General, Requirements gathering, Research or Execution. **Reset** restores
-a built-in one, and **Save as new** keeps your own. A short set of rules about tool
-results is always added. A change applies from the next connection.
+**Settings → Instructions** holds the one set of instructions used for every chat.
+Edit and **Save**, or **Restore default**. A change applies from the next
+connection. What the assistant may do does not depend on this text: tools you have
+not allowed are never offered, "Ask first" needs your click, and a remote model
+needs your consent. (The voice library adds a short note of its own about tools
+that are still running.)
+
+If you had edited a profile of an earlier version and it was in use, your text
+becomes your instructions, with the tool rules after it, and the old file is kept
+as `instructions.json.bak`. A built-in profile you never edited, Research for
+example, is replaced by the default.
 
 ## Sign-in (optional)
 
@@ -261,7 +270,7 @@ Browser microphone → WebRTC → VAD and end-of-turn → Whisper → language m
 | `server/transcript.py` | What gets recorded and streamed to the page |
 | `server/store.py` | Chats in SQLite |
 | `server/settings.py` | Providers, keys, MCP servers |
-| `server/instructions.py`, `oauth.py` | What the assistant is told; OAuth sign-in |
+| `server/instructions.py`, `oauth.py` | The system prompt; OAuth sign-in |
 | `server/web.py` | The API |
 | `server/guard.py`, `auth.py`, `access.py` | Who gets in: origin checks, sign-in, sessions, the Access settings |
 | `server/mcp_config.py`, `mcp_tools.py` | Tool rules, confirmation and limits |

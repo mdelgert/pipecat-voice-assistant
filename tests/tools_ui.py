@@ -54,8 +54,11 @@ with tempfile.TemporaryDirectory() as temporary, sync_playwright() as p:
             page.on("pageerror", lambda e: errors.append(str(e)))
             page.goto(url)
             page.wait_for_selector("#mute:not([disabled])", timeout=30000)
-            page.wait_for_function(
-                "() => document.querySelector('#tools').textContent.includes('notes')")
+            # Send is enabled only once the tool servers have connected.
+            page.fill("#input", "x")
+            page.wait_for_selector("#send:not([disabled])", timeout=30000)
+            page.fill("#input", "")
+            check(f"{answer}: no warning while the tool server works", page.is_hidden("#tools"))
             page.click("#mute")
             page.wait_for_selector("#confirm[open]", timeout=60000)
             shown = page.inner_text("#confirm-arguments")

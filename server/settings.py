@@ -112,6 +112,7 @@ class Provider:
     off_machine: bool
     key: str  # never leaves the server
     enabled: bool = True
+    saved: bool = False  # has settings of its own in providers.json
 
     @property
     def offered(self) -> bool:
@@ -144,7 +145,7 @@ class Provider:
             "id": self.id, "name": self.name, "kind": self.kind, "base_url": self.base_url,
             "model": self.model, "off_machine": self.off_machine, "has_key": bool(self.key),
             "local": self.local, "origin": self.origin, "problem": self.problem,
-            "enabled": self.enabled, "offered": self.offered,
+            "enabled": self.enabled, "offered": self.offered, "saved": self.saved,
             "builtin": self.id in PRESETS or self.id == "env",
         }
 
@@ -198,6 +199,7 @@ class Providers:
                 base_url=base_url, model=str(entry.get("model") or ""),
                 off_machine=bool(entry.get("off_machine")), key=secret,
                 enabled=entry.get("enabled") is not False,
+                saved=key in saved,
             )
         return result
 

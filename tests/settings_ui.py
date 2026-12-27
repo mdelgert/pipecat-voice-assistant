@@ -77,8 +77,9 @@ try:
         def settings(tab):
             page.click("#settings-open")
             page.click(f"[role=tab][data-tab={tab}]")
-            page.wait_for_selector("#p-list option", state="attached")
-            page.wait_for_selector("#i-list option", state="attached")
+            # The server cards are drawn last.
+            page.wait_for_selector("#p-list details", state="attached")
+            page.wait_for_function("() => document.querySelector('#t-file').textContent")
 
         def done_and_reconnect():
             """Close Settings after a change and wait for the new session."""
@@ -108,44 +109,91 @@ try:
         check("back in the same chat, with the typed text",
               page.input_value("#input") == "a half written message")
         settings("models")
-        page.fill("#p-name", "Renamed but not saved")
+        row = page.locator("#p-list details[data-id=ollama]")
+        row.locator("summary").click()
+        row.get_by_label("Model", exact=True).fill("not-saved")
         answers[0] = False
         outside()
         check("an unsaved edit is asked about", asked and "unsaved" in asked[-1])
         check("saying no keeps the panel and the edit",
-              is_open() and page.input_value("#p-name") == "Renamed but not saved")
+              is_open() and row.get_by_label("Model", exact=True).input_value() == "not-saved")
         page.keyboard.press("Escape")
         check("Escape asks too", is_open() and len(asked) == 2)
         page.keyboard.press("Escape")
         check("and again", is_open() and len(asked) == 3)
         answers[0] = True
         page.click("#settings-done")
+        page.wait_for_selector("#settings[open]", state="detached")
         check("saying yes discards", not is_open())
 
-        print("--- which models are offered")
+        print("--- models")
         ready()
         options = page.locator("#provider option").all_inner_texts()
         check("only set-up models are in the header", len(options) == 1
               and options[0].startswith("Ollama"), options)
         settings("models")
-        groups = page.eval_on_selector_all("#p-list optgroup", "g => g.map(x => x.label)")
-        check("the others are listed as available to set up", "Available to set up" in groups)
-        page.click("#p-copy")
-        page.fill("#p-new-id", "second")
-        page.fill("#p-model", "other-model")
-        page.click("#p-save")
-        page.wait_for_function("() => document.querySelector('#p-result').textContent === 'Saved.'")
+        check("only set-up models are listed", page.locator("#p-list details").count() == 1)
+        check("set up is not called tested",
+              "Ready · stays on this computer" in page.inner_text("#p-list"))
+        form = page.locator("#p-form")
+
+        def stored():
+            path = CONFIG / "providers.json"
+            return json.loads(path.read_text()).get("providers", {}) if path.exists() else {}
+
+        def connect(kind):
+            page.click("#p-add")
+            page.select_option("#p-form select", kind)
+            form.get_by_role("button", name="Connect").click()
+            page.wait_for_function(
+                "() => !['', 'Connecting…'].includes(document.querySelector('#p-result').textContent)",
+                timeout=30000)
+
+        connect("ollama")
+        check("Connect saves it switched off", stored().get("ollama-2", {}).get("enabled") is False)
+        form.get_by_role("button", name="Cancel").click()
+        page.wait_for_selector("#p-add:visible")
+        page.wait_for_function("() => document.querySelector('#p-form').hidden")
+        time.sleep(0.5)
+        check("Cancel leaves nothing behind", "ollama-2" not in stored()
+              and page.locator("#p-list details").count() == 1, stored())
+
+        # A preset with saved settings but no key stays a row, and is never reused.
+        connect("openai")
+        form.get_by_role("button", name="Cancel").click()
+        page.wait_for_function("() => document.querySelector('#p-form').hidden")
+        time.sleep(0.5)
+        check("cancelling a hosted model leaves nothing", "openai" not in stored(), stored())
+        connect("anthropic")
+        form.get_by_role("button", name="Cancel").click()
+        time.sleep(0.5)
+
+        connect("ollama")
+        form.get_by_role("button", name="Save", exact=True).click()
+        page.wait_for_selector("#p-list details[data-id=ollama-2]")
         done_and_reconnect()
         page.wait_for_function("() => document.querySelectorAll('#provider option').length === 2")
         check("a second model of a provider appears", True)
         settings("models")
-        page.select_option("#p-list", "second")
-        page.uncheck("#p-enabled")
-        page.click("#p-save")
-        page.wait_for_function("() => document.querySelector('#p-result').textContent === 'Saved.'")
+        page.select_option("#p-default", "ollama-2")
+        page.wait_for_function("() => document.querySelector('#p-result').textContent.includes('New chats')")
+        check("the default is chosen above the list",
+              json.loads((CONFIG / "providers.json").read_text()).get("default") == "ollama-2")
+        second = page.locator("#p-list details[data-id=ollama-2]")
+        second.locator("summary").click()
+        second.get_by_label("Offer in chats").uncheck()
+        second.get_by_role("button", name="Save", exact=True).click()
+        page.wait_for_function("() => /Off/.test(document.querySelector("
+                               "'#p-list details[data-id=ollama-2] .badge').textContent)")
         done_and_reconnect()
         page.wait_for_function("() => document.querySelectorAll('#provider option').length === 1")
         check("a model turned off leaves the header", True)
+        settings("models")
+        second.locator("summary").click()
+        second.get_by_role("button", name="Remove").click()
+        second.wait_for(state="detached")
+        check("and can be removed", "ollama-2" not in stored())
+        done_and_reconnect()
 
         print("--- MCP servers")
         settings("tool-servers")
@@ -238,8 +286,8 @@ try:
         print("--- instructions")
         page.click("[role=tab][data-tab=instructions]")
         original = page.input_value("#i-text")
-        check("the current instructions are shown", "voice assistant" in original)
-        check("four profiles come ready", page.locator("#i-list option").count() == 4)
+        check("the current instructions are shown", "voice assistant" in original
+              and "Never invent" in original)
         page.fill("#i-text", "End every reply with the word banana.")
         page.click("#i-save")
         page.wait_for_function("() => document.querySelector('#i-result').textContent === 'Saved.'")
@@ -276,6 +324,13 @@ try:
         check("unticked, it is muted again", page.get_attribute("body", "data-mic") == "off")
 
         page.set_viewport_size({"width": 390, "height": 760})
+        time.sleep(0.5)
+        page.click("#sidebar-toggle")
+        page.mouse.click(370, 400)
+        check("on a phone, a tap beside the chat list closes it", page.is_hidden("#sidebar"))
+        page.click("#sidebar-toggle")
+        page.click("#sidebar-close")
+        check("and so does its close button", page.is_hidden("#sidebar"))
         settings("tool-servers")
         time.sleep(1)
         page.screenshot(path=HERE.parent / "logs/e2e/settings-phone.png")

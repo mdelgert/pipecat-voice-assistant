@@ -170,7 +170,9 @@ function showServers(servers) {
   for (const { name, tools, problem } of servers) log.add("mcp server", { name, tools, problem });
 }
 
-function ask({ id, server, tool, arguments: args }) {
+let countdown = null;
+
+function ask({ id, server, tool, arguments: args, seconds }) {
   const dialog = $("confirm");
   closeQuestion();
   question = id;
@@ -181,16 +183,24 @@ function ask({ id, server, tool, arguments: args }) {
   $("confirm-allow").disabled = true;
   setTimeout(() => question === id && ($("confirm-allow").disabled = false), 700);
   dialog.returnValue = "";
+  let left = seconds;
+  const tick = () => ($("confirm-left").textContent = left > 0 ? `in ${left--} seconds` : "now");
+  if (left) {
+    tick();
+    countdown = setInterval(tick, 1000);
+  }
   dialog.showModal();
   log.add("confirmation asked", { server, tool });
 }
 
 function closeQuestion() {
+  clearInterval(countdown);
   question = null;
   if ($("confirm").open) $("confirm").close("");
 }
 
 $("confirm").onclose = () => {
+  clearInterval(countdown);
   if (question === null) return;
   const ok = $("confirm").returnValue === "allow";
   if (phase === "ready") client?.sendClientMessage("confirm", { id: question, ok });
@@ -205,6 +215,10 @@ function serverMessage(message) {
     fail(blocked);
     render();
     maybeStartMic();
+  } else if (message?.type === "reply-failed") {
+    // Nothing will be spoken, so stop saying "Thinking…".
+    if (activity === "thinking") activity = "listening";
+    render();
   } else if (message?.type === "problem") {
     fail(message.problem);
   } else if (message?.type === "servers") {
@@ -420,7 +434,7 @@ async function connect({ auto = false } = {}) {
       endpoint: `${location.origin}/start`,
       requestData: {
         transport: "webrtc",
-        body: { voice, chat, remote: !LOCAL_PAGE, provider: providerId, consent: shared.includes(provider()?.origin) ? provider().origin : null },
+        body: { voice, chat, remote: !LOCAL_PAGE && matchMedia("(pointer: coarse)").matches, provider: providerId, consent: shared.includes(provider()?.origin) ? provider().origin : null },
       },
     });
     await starting;
@@ -534,10 +548,11 @@ async function openChat(id) {
   transcript.show(found?.messages ?? []);
   history.select(chat);
   showProviders();
-  if (matchMedia("(max-width: 760px)").matches) sidebar(false);
+  if (narrow.matches) sidebar(false);
   await connect({ auto: true });
 }
 
+const narrow = matchMedia("(max-width: 760px)");
 const history = createHistory({
   list: $("chats"),
   open: (id) => id !== chat && openChat(id),
@@ -569,6 +584,7 @@ async function loadVoices() {
     const { voices, default: fallback } = info;
     idleSeconds = info.idleSeconds ?? idleSeconds;
     $("sign-out").hidden = !info.signedIn;
+    $("who").textContent = info.username ?? "";
     select.replaceChildren(...voices.map((id) => new Option(voiceName(id), id)));
     const saved = stored.get(VOICE_KEY);
     voice = voices.includes(saved) ? saved : fallback;
@@ -627,8 +643,9 @@ $("settings-open").onclick = () => openSettings();
 $("tools").onclick = () => openSettings("tool-servers");
 
 // Done, Escape and a click outside all close it, and none drops an edit unasked.
-function closeSettings() {
+async function closeSettings() {
   if (settings.unsaved() && !confirm("Discard your unsaved changes?")) return;
+  await settings.closing().catch((error) => fail(error.message));
   $("settings").close();
 }
 const outside = (event) => {
@@ -671,6 +688,10 @@ $("provider").onchange = async () => {
 };
 $("new-chat").onclick = () => openChat(null);
 $("sidebar-toggle").onclick = () => sidebar(!document.body.classList.contains("sidebar-open"), true);
+$("sidebar-close").onclick = $("scrim").onclick = () => sidebar(false, true);
+addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && narrow.matches && !document.querySelector("dialog[open]")) sidebar(false);
+});
 $("input").oninput = () => {
   $("input").style.height = "auto";
   $("input").style.height = `${Math.min($("input").scrollHeight, 160)}px`;
@@ -707,9 +728,8 @@ document.addEventListener("visibilitychange", () => {
 addEventListener("pageshow", (event) => event.persisted && connect());
 
 // The list lies over the chat in a narrow window, so it does not stay open into one.
-matchMedia("(max-width: 760px)").addEventListener("change", (event) => event.matches && sidebar(false));
-const wide = !matchMedia("(max-width: 760px)").matches;
-sidebar(wide && stored.get(SIDEBAR_KEY) !== "closed");
+narrow.addEventListener("change", (event) => event.matches && sidebar(false));
+sidebar(!narrow.matches && stored.get(SIDEBAR_KEY) !== "closed");
 await loadVoices();
 try {
   providers = await settings.providers();
