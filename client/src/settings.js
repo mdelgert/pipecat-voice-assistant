@@ -6,14 +6,28 @@
 import { api, el } from "./api.js";
 
 const NEW = "+new";
-const BADGE = {
-  connected: "ok",
-  command: "",
-  oauth: "warn",
-  token: "warn",
-  unreachable: "bad",
-  error: "bad",
+// How each state of a server looks, and the one thing to do about it.
+const SERVER_STATE = {
+  connected: { kind: "ok" },
+  command: { kind: "", action: "Test" },
+  signin: { kind: "warn", action: "Sign in" },
+  expired: { kind: "warn", action: "Sign in again" },
+  token: { kind: "warn", action: "Add token" },
+  refused: { kind: "bad", action: "Replace token" },
+  unreachable: { kind: "bad", action: "Retry" },
+  error: { kind: "bad", action: "Retry" },
 };
+const LOOPBACK = ["localhost", "127.0.0.1", "[::1]"];
+
+/** Why this browser cannot complete a server's sign-in, or "". */
+function signInElsewhere(state, port) {
+  if (LOOPBACK.includes(location.hostname)) return "";
+  if (location.protocol !== "https:") return "Sign in over https, or on the computer running the assistant.";
+  const at = state.signin_at ? new URL(state.signin_at).hostname : "";
+  return LOOPBACK.includes(at)
+    ? `This server signs you in on the computer running the assistant. Open http://127.0.0.1:${port}/client/ in a browser there and sign in.`
+    : "";
+}
 
 export function createSettings({ changed }) {
   const $ = (id) => document.getElementById(id);
@@ -168,6 +182,7 @@ export function createSettings({ changed }) {
     const rules = { ...server.tools };
     let state = null; // the last answer about its sign-in
     let listed = false;
+    let wantsToken = false;
     const result = el("p", { className: "hint", role: "status" });
     const show = (text, bad = false) => {
       result.textContent = text;
@@ -180,7 +195,9 @@ export function createSettings({ changed }) {
     const token = server.command
       ? null
       : el("input", { type: "password", autocomplete: "off", ariaLabel: `Token for ${server.name}`,
-          placeholder: server.has_token ? "Saved. Paste a new token to replace it" : "Token, only if it needs one" });
+          placeholder: server.has_token ? "Saved. Paste a new token to replace it" : "Token" });
+    const useToken = server.command ? null : el("button", { type: "button", className: "link", textContent: "Use a token instead" });
+    const blocked = el("p", { className: "callout", hidden: true });
     const tools = el("ul", { className: "tools" });
     const row = (name, description = "") => {
       const choice = el("select", { ariaLabel: `Permission for ${name}` },
@@ -200,7 +217,7 @@ export function createSettings({ changed }) {
     const badge = el("span", { className: "badge" });
     const count = () => {
       const used = Object.values(rules).filter((r) => r !== "off").length;
-      summary.textContent = ` ${enabled.checked ? "" : "(off) "}· ${used} ${used === 1 ? "tool" : "tools"} in use`;
+      summary.textContent = ` ${enabled.checked ? "" : "(off) "}· ${used} ${used === 1 ? "tool" : "tools"}`;
     };
     count();
 
@@ -214,8 +231,8 @@ export function createSettings({ changed }) {
       count();
       changed();
     };
-    const button = (label, work) => {
-      const node = el("button", { type: "button", textContent: label });
+    const button = (label, work, props = {}) => {
+      const node = el("button", { type: "button", textContent: label, ...props });
       node.onclick = async () => {
         try {
           await work();
@@ -225,7 +242,7 @@ export function createSettings({ changed }) {
       };
       return node;
     };
-    const oauth = button("Sign in with OAuth", async () => {
+    const signIn = async () => {
       // Signing in leaves this page, and whatever else is being edited with it.
       const others = [...dirty].some((k) => k !== key) || $("t-name").value || $("t-url").value;
       if (others && !confirm("Discard your other unsaved changes and go to the sign-in page?")) return;
@@ -233,13 +250,6 @@ export function createSettings({ changed }) {
       show("Opening the sign-in page…");
       const { url: address } = await api("POST", path("tools", server.name, "/signin"), {});
       location.assign(address);
-    });
-    oauth.hidden = true;
-    const status = (next) => {
-      state = next;
-      badge.textContent = next.detail;
-      badge.dataset.kind = BADGE[next.state] ?? "";
-      oauth.hidden = next.state !== "oauth";
     };
     const listTools = async () => {
       show("Connecting…");
@@ -250,12 +260,44 @@ export function createSettings({ changed }) {
       tools.replaceChildren(...found.tools.map((t) => row(t.name, t.description)));
       show(`${found.tools.length} tools offered. Choose which to use, then Save.`);
     };
-    const test = button("Test and list tools", async () => {
-      await save();
-      await listTools();
-    });
-    const forget = (server.has_token || server.oauth) && !server.command
-      ? button("Sign out", async () => {
+    // The one thing to do next, on the closed card.
+    const action = button("", async () => {
+      if (state.state === "signin" || state.state === "expired") return signIn();
+      node.open = true;
+      if (state.state === "token" || state.state === "refused") return token.focus();
+      if (state.state === "command") return listTools();
+      await check();
+    }, { className: "action", hidden: true });
+    const status = (next) => {
+      state = next;
+      const look = SERVER_STATE[next.state] ?? { kind: "" };
+      badge.textContent = next.detail;
+      badge.dataset.kind = look.kind;
+      const signing = next.state === "signin" || next.state === "expired";
+      const why = signing ? signInElsewhere(next, access?.port) : "";
+      blocked.textContent = why;
+      blocked.hidden = !why;
+      action.textContent = look.action ?? "";
+      action.hidden = !look.action;
+      action.disabled = !!why;
+      action.classList.toggle("primary", signing);
+      if (token) {
+        token.hidden = !(wantsToken || server.has_token || next.state === "token" || next.state === "refused");
+        useToken.hidden = !token.hidden;
+      }
+    };
+    if (token) {
+      token.hidden = !server.has_token;
+      useToken.hidden = !!server.has_token;
+      useToken.onclick = () => {
+        wantsToken = true;
+        token.hidden = false;
+        useToken.hidden = true;
+        token.focus();
+      };
+    }
+    const signOut = (server.has_token || server.oauth) && !server.command
+      ? button(`Sign out of ${server.name}`, async () => {
           await api("PUT", path("tools", server.name), { forget_token: true });
           dirty.delete(key);
           changed();
@@ -263,20 +305,26 @@ export function createSettings({ changed }) {
         })
       : null;
     const node = el("details", { className: "server" },
-      el("summary", {}, el("b", {}, server.name), summary, badge),
+      el("summary", {},
+        el("span", { className: "what" }, el("b", {}, server.name), summary, badge),
+        action),
+      blocked,
       el("label", { className: "check" }, enabled, " Enabled"),
-      url, token,
+      url, token, useToken,
       server.command ? el("p", { className: "hint" }, `Runs the command ${server.command} (see mcp.json)`) : null,
       tools,
-      el("div", { className: "row wrap" },
-        test,
+      el("p", { className: "hint" }, "“Ask first” needs your click. Use it for anything that changes something."),
+      el("div", { className: "actions" },
         button("Save", async () => {
           await save();
           show("Saved.");
           await check();
+        }, { className: "primary" }),
+        button("Test", async () => {
+          await save();
+          await listTools();
         }),
-        oauth,
-        forget,
+        signOut,
         button("Remove", async () => {
           if (!confirm(`Remove ${server.name}?`)) return;
           await api("DELETE", path("tools", server.name));
@@ -284,8 +332,10 @@ export function createSettings({ changed }) {
           node.remove();
           changed();
           await loadServers();
-        })),
+        }, { className: "remove" })),
       result);
+    // A button on the summary must not also open or close the card.
+    action.addEventListener("click", (event) => event.preventDefault());
     node.addEventListener("input", () => dirty.add(key));
     // Show what an address offers without having to ask. Commands run only on request.
     node.addEventListener("toggle", () => {
@@ -320,14 +370,25 @@ export function createSettings({ changed }) {
     }
   }
 
-  $("t-add").onclick = guard("t-result", async () => {
+  const adding = (open) => {
+    $("t-form").hidden = !open;
+    $("t-add").hidden = open;
+    $("t-name").value = $("t-url").value = "";
+    say("t-result", "");
+  };
+  $("t-add").onclick = () => {
+    adding(true);
+    $("t-name").focus();
+  };
+  $("t-cancel").onclick = () => adding(false);
+  $("t-connect").onclick = guard("t-result", async () => {
     const name = $("t-name").value.trim();
     if (!name || !$("t-url").value) throw new Error("Enter a name and an address.");
     if ([...$("t-list").children].some((n) => n.dataset.name === name)) {
       throw new Error("That name is taken.");
     }
     await api("PUT", path("tools", name), { url: $("t-url").value });
-    $("t-name").value = $("t-url").value = "";
+    adding(false);
     changed();
     await loadServers();
     const added = [...$("t-list").children].find((n) => n.dataset.name === name);
@@ -500,7 +561,7 @@ export function createSettings({ changed }) {
       $("p-list").replaceChildren();
       $("i-list").replaceChildren();
       $("t-list").replaceChildren();
-      $("t-name").value = $("t-url").value = "";
+      adding(false);
       await this.providers();
       selected = provider ?? providers.default;
       copying = null;

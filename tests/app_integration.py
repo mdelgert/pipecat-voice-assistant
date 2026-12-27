@@ -205,6 +205,23 @@ def check_api(folder: Path, port: int):
     second.put("/api/tools/a", json={"token": "pasted"})
     assert forgotten == [address] and not servers.server("a").oauth
 
+    class SignsInHere:
+        async def start(self, url, origin, session_id, data):
+            return "http://127.0.0.1:1/authorize"
+
+    third = FastAPI()
+    add_api(third, store, Providers(folder / "api"), servers, oauth=SignsInHere())
+    third = TestClient(third, base_url="http://localhost:1")
+
+    def sign_in(origin):
+        return third.post("/api/tools/a/signin", json={}, headers={"origin": origin})
+
+    assert sign_in("http://localhost:1").status_code == 200
+    refused = sign_in("http://192.168.1.50:1")
+    assert refused.status_code == 400 and "https" in refused.json()["detail"]
+    refused = sign_in("https://voice.example.com")
+    assert refused.status_code == 400 and "127.0.0.1" in refused.json()["detail"]
+
     client.put("/api/tools/gone", json={"url": "http://127.0.0.1:1/mcp"})
     assert client.get("/api/tools/gone/status").json()["status"]["state"] == "unreachable"
     finish = client.get("/api/oauth/abc/callback?code=x&state=y")

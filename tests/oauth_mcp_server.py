@@ -1,7 +1,7 @@
 """An MCP server behind a small OAuth sign-in, for tests: metadata, dynamic client
 registration, an authorization page that approves at once, and tokens with PKCE.
 
-    oauth_mcp_server.py PORT
+    oauth_mcp_server.py PORT [--no-registration]
 """
 
 import base64
@@ -45,13 +45,16 @@ async def app(scope, receive, send):
         return await answer(JSONResponse(
             {"resource": f"{BASE}/mcp", "authorization_servers": [BASE]}))
     if path == "/.well-known/oauth-authorization-server":
-        return await answer(JSONResponse({
+        metadata = {
             "issuer": BASE, "authorization_endpoint": f"{BASE}/authorize",
             "token_endpoint": f"{BASE}/token", "registration_endpoint": f"{BASE}/register",
             "response_types_supported": ["code"], "code_challenge_methods_supported": ["S256"],
             "grant_types_supported": ["authorization_code", "refresh_token"],
             "token_endpoint_auth_methods_supported": ["none"],
-            "authorization_response_iss_parameter_supported": True}))
+            "authorization_response_iss_parameter_supported": True}
+        if "--no-registration" in sys.argv:
+            del metadata["registration_endpoint"]
+        return await answer(JSONResponse(metadata))
     if path == "/register":
         body = await request.json()
         return await answer(JSONResponse(

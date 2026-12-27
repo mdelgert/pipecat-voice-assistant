@@ -16,13 +16,24 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "server"))
 
+import httpx2  # noqa: E402
 from loguru import logger  # noqa: E402
 from pipecat.services.llm_service import FunctionCallParams  # noqa: E402
 from pipecat.services.openai.base_llm import BaseOpenAILLMService as OpenAILLMService  # noqa: E402
 
 from llm import NO_ANSWER, LLMService  # noqa: E402
 from mcp_config import MAX_RESULT, Confirmations, load  # noqa: E402
-from mcp_tools import DECLINED, TIMED_OUT, UNKNOWN, McpTools  # noqa: E402
+from mcp_tools import (  # noqa: E402
+    DECLINED,
+    ERRORED,
+    NO_CONTENT,
+    SIGNED_OUT,
+    TIMED_OUT,
+    UNKNOWN,
+    McpTools,
+    probe,
+)
+from oauth import OAuth  # noqa: E402
 
 logger.remove()
 TOKEN = "test-token-not-secret"
@@ -101,7 +112,7 @@ async def main(folder: Path) -> None:
     settings.write_text(json.dumps({"mcpServers": {
         "notes": {"url": url, "bearerTokenFile": str(token_file), "timeout": 2,
                   "allow": ["list_notes", "read_note", "slow_report", "long_text"],
-                  "confirm": ["delete_note", "slow_write"]},
+                  "confirm": ["delete_note", "slow_write", "say_nothing", "refuse"]},
         "badtoken": {"url": url, "headers": {"authorization": "Bearer wrong"},
                      "allow": ["list_notes"]},
         "down": {"url": f"http://127.0.0.1:{free_port()}/mcp", "allow": ["x"]},
@@ -134,10 +145,11 @@ async def main(folder: Path) -> None:
         tools = {t.name: t for t in await session.connect()}
         status = {s["name"]: s for s in session.status}
         assert set(tools) == {"list_notes", "read_note", "slow_report", "long_text",
-                              "delete_note", "slow_write", "secret_admin"}  # fmt: skip
-        assert status["notes"]["tools"] == 6 and not status["notes"]["problem"]
-        assert status["badtoken"]["tools"] == 0 and status["badtoken"]["problem"] == "sign-in refused", status
-        assert status["down"]["tools"] == 0 and status["down"]["problem"]
+                              "delete_note", "slow_write", "say_nothing", "refuse",
+                              "secret_admin"}  # fmt: skip
+        assert status["notes"]["tools"] == 8 and not status["notes"]["problem"]
+        assert status["badtoken"]["tools"] == 0 and status["badtoken"]["state"] == "refused", status
+        assert status["down"]["tools"] == 0 and status["down"]["state"] == "unreachable"
         print("PASS  discovery; bad token and dead server only lose their own tools")
 
         assert "milk" in await call(tools["read_note"], name="shopping")
@@ -166,6 +178,14 @@ async def main(folder: Path) -> None:
         assert tools["delete_note"].handler._pipecat_cancel_on_interruption is False
         assert tools["read_note"].handler._pipecat_cancel_on_interruption is True
         print("PASS  an approved delete runs once and is not cancelled by barge-in")
+
+        events.clear()
+        assert await call(tools["say_nothing"]) == NO_CONTENT
+        assert events[-1][1].startswith("finished"), events
+        refused = await call(tools["refuse"])
+        assert refused.startswith(ERRORED), refused
+        assert events[-1][1].startswith("failed"), events
+        print("PASS  an empty result is success, and a server's refusal is a failure")
 
         long = await call(tools["long_text"])
         assert len(long) < MAX_RESULT + 20 and long.endswith("[cut off]")
@@ -228,7 +248,71 @@ async def main(folder: Path) -> None:
         web.kill()
 
 
+async def sign_in(folder: Path) -> None:
+    """A server with its own sign-in: offered, used, revoked, and one we can't join."""
+    port, closed = free_port(), free_port()
+
+    def start(port, *flags):
+        process = subprocess.Popen([sys.executable, HERE / "oauth_mcp_server.py", str(port), *flags])
+        for _ in range(100):
+            try:
+                socket.create_connection(("127.0.0.1", port), 0.2).close()
+                break
+            except OSError:
+                time.sleep(0.1)
+        return process
+
+    web, other = start(port), start(closed, "--no-registration")
+    try:
+        url = f"http://127.0.0.1:{port}/mcp"
+        oauth = OAuth(folder / "oauth")
+        settings = folder / "oauth.json"
+        entry = {"url": url, "allow": ["who_am_i"]}
+        settings.write_text(json.dumps({"mcpServers": {"cloud": entry}}))
+        server = load(settings)[0][0]
+        found = await probe(server, oauth)
+        assert found["state"] == "signin" and found["signin_at"].endswith("/authorize"), found
+
+        address = await oauth.start(url, "http://127.0.0.1:9", "browser", {"server": "cloud"})
+        async with httpx2.AsyncClient() as http:
+            back = (await http.get(address)).headers["location"]
+        await oauth.finish(back, "browser")
+        settings.write_text(json.dumps({"mcpServers": {"cloud": {**entry, "auth": "oauth"}}}))
+        server = load(settings)[0][0]
+        assert (await probe(server, oauth))["state"] == "connected"
+        print("PASS  an OAuth server is recognised from its own answers and signed in to")
+
+        events = []
+
+        async def emit(payload):
+            events.append(payload)
+
+        session = McpTools([server], Confirmations(emit, lambda: True), emit, oauth)
+        tool = (await session.connect())[0]
+        assert "test user" in await call(tool)
+        web.terminate()  # its tokens are gone with it
+        web.wait()
+        web = start(port)
+        events.clear()
+        assert await call(tool) == SIGNED_OUT
+        told = [e for e in events if e["type"] == "servers"]
+        assert told and told[-1]["servers"][0]["state"] == "expired", events
+        assert (await probe(server, oauth))["state"] == "expired"
+        await session.close()
+        print("PASS  a sign-in revoked mid-session is reported, and asked for again")
+
+        settings.write_text(json.dumps({"mcpServers": {
+            "code": {"url": f"http://127.0.0.1:{closed}/mcp", "allow": ["who_am_i"]}}}))
+        found = await probe(load(settings)[0][0], oauth)
+        assert found["state"] == "token" and "sign up" in found["detail"], found
+        print("PASS  a server that lets no app register asks for a token instead")
+    finally:
+        web.kill()
+        other.kill()
+
+
 with tempfile.TemporaryDirectory() as temporary:
     asyncio.run(empty_answers())
     asyncio.run(asyncio.wait_for(main(Path(temporary)), 120))
+    asyncio.run(asyncio.wait_for(sign_in(Path(temporary)), 60))
 print("MCP integration checks passed")

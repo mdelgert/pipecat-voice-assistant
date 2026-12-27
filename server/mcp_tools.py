@@ -7,6 +7,7 @@ apart from the arguments shown in a confirmation question.
 
 import asyncio
 import dataclasses
+import re
 import time
 from urllib.parse import urlsplit
 
@@ -29,9 +30,14 @@ UNKNOWN = "The connection failed. It may or may not have happened. Do not repeat
 FAILED = "The tool could not be called."
 WRITE_GRACE = 30  # how long a closing session waits for an approved change to finish
 
-# Pipecat's MCPClient hands errors to the model as ordinary results.
-CLIENT_ERROR = ("Error calling MCP tool ", "Sorry, could not call the MCP tool")
+# The library's error texts that mean the server dropped our session.
 STALE_SESSION = ("Session not found", "Session terminated")
+NO_CONTENT = "Done. The tool returned nothing."
+ERRORED = "The tool reported an error: "
+SIGNED_OUT = ("This server's sign-in is no longer accepted. Ask the user to sign in again "
+              "under Settings, MCP servers.")
+# States in which only the user can get us back in.
+NEEDS_USER = ("signin", "expired", "token", "refused")
 
 
 PROTOCOL = "2025-06-18"
@@ -46,6 +52,31 @@ class NotSignedIn(ConfigError):
     pass
 
 
+@dataclasses.dataclass
+class Outcome:
+    """How a tool call ended, which the library's plain text result does not say."""
+
+    status: str  # finished, errored (the server said no) or lost (no answer)
+    text: str
+
+
+class Client(MCPClient):
+    """Pipecat's client, answering with an Outcome.
+
+    Left alone it treats an empty result as a failure and a result the server
+    marked as an error as a success.
+    """
+
+    async def _call_tool(self, function_name, arguments, result_callback):
+        arguments = {**(arguments or {}), **self._tools_arguments.get(function_name, {})}
+        results, error = await self._run_tool(function_name, arguments)
+        if error is not None:
+            return await result_callback(Outcome("lost", error))
+        text = self._results_text(function_name, results)
+        failed = getattr(results, "is_error", getattr(results, "isError", False))
+        await result_callback(Outcome("errored" if failed else "finished", text))
+
+
 async def headers_for(server: Server, oauth) -> dict[str, str]:
     if not server.url:
         return {}
@@ -58,39 +89,40 @@ async def headers_for(server: Server, oauth) -> dict[str, str]:
     return headers
 
 
-def _client(server: Server, headers: dict, everything: bool = False) -> MCPClient:
+def _client(server: Server, headers: dict, everything: bool = False) -> Client:
     if server.url:
         params = StreamableHttpParameters(url=server.url, headers=headers)
     else:
         params = StdioServerParameters(
             command=server.command, args=server.args, env=server.env or None
         )
-    return MCPClient(
+    return Client(
         server_params=params,
         tools_filter=None if everything else server.tools,  # None: list them all
         tools_arguments=server.arguments,
     )
 
 
+def _answer(state: str, detail: str, **more) -> dict:
+    return {"state": state, "detail": detail, **more}
+
+
 async def probe(server: Server, oauth=None) -> dict:
     """What the server wants from us: nothing, the sign-in we have, or one we lack.
 
-    Says hello and runs nothing. `state` is connected, token, oauth, unreachable,
-    error or command (a local program, which only a test can check).
+    Says hello and runs nothing. It asks the server, whether local or remote.
+    `state` is connected, signin, expired, token, refused, unreachable, error or
+    command (a local program, which only a test can check).
     """
-    def answer(state: str, detail: str) -> dict:
-        return {"state": state, "detail": detail}
-
     if not server.url:
-        return answer("command", "Runs on this computer; test it to check")
+        return _answer("command", "Runs a command on this computer; test it to check")
+    missing = None
     try:
         headers = await headers_for(server, oauth)
     except SignInUnreachable:
-        return answer("unreachable", "Could not reach its sign-in service")
-    except NotSignedIn:
-        return answer("oauth", "Sign in needed (OAuth)")
-    except ConfigError:
-        return answer("token", "Sign in needed: the token is missing")
+        return _answer("unreachable", "Could not reach its sign-in service")
+    except ConfigError as error:  # nothing to send: still ask what it wants
+        headers, missing = {}, error
     signed = any(k.lower() == "authorization" for k in headers)
     try:
         async with httpx2.AsyncClient(trust_env=False, timeout=8) as http:
@@ -103,32 +135,69 @@ async def probe(server: Server, oauth=None) -> dict:
                 session = response.headers.get("mcp-session-id")
             if session:
                 await http.delete(server.url, headers={**headers, "mcp-session-id": session})
-            if status < 300:
+            if status < 300 and not missing:
                 if server.oauth:
-                    return answer("connected", "Connected, signed in with OAuth")
-                return answer("connected", "Connected, signed in" if signed
-                              else "Connected, no sign-in needed")
-            if status not in (401, 403):
-                return answer("error", f"The address answered HTTP {status}; is it an MCP server?")
-            if server.oauth or "resource_metadata" in challenge or await _offers_oauth(
-                    http, server.url):
-                return answer("oauth", "Sign in needed (OAuth)")
-            return answer("token", "The token was refused" if signed else "Sign in needed: a token")
+                    return _answer("connected", "Connected, signed in")
+                return _answer("connected", "Connected, signed in with a token" if signed
+                               else "Connected, no sign-in needed")
+            if status >= 300 and status not in (401, 403):
+                return _answer("error", f"The address answered HTTP {status}; is it an MCP server?")
+            found = await _sign_in_offer(http, server.url, challenge)
     except httpx2.HTTPError:
-        return answer("unreachable", "Could not reach the address")
+        return _answer("unreachable", "Could not reach the address")
+    if found and not found["register"]:
+        return _answer("token", "Needs a token: this server does not let apps sign up")
+    if server.oauth:
+        return _answer("expired", "Sign-in expired or revoked",
+                       signin_at=(found or {}).get("signin_at", ""))
+    if found or "resource_metadata" in challenge:
+        return _answer("signin", "Sign in needed", signin_at=(found or {}).get("signin_at", ""))
+    if isinstance(missing, ConfigError):
+        return _answer("token", "Needs a token: the saved one is missing")
+    return _answer("refused", "The token was refused") if signed else _answer(
+        "token", "Needs a token")
 
 
-async def _offers_oauth(http, url: str) -> bool:
+async def _json_at(http, url: str) -> dict | None:
+    try:
+        response = await http.get(url)
+        data = response.json() if response.status_code == 200 else None
+    except (httpx2.HTTPError, httpx2.InvalidURL, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+async def _sign_in_offer(http, url: str, challenge: str) -> dict | None:
+    """The OAuth sign-in a server advertises: where, and whether we may register."""
     parts = urlsplit(url)
     base = f"{parts.scheme}://{parts.netloc}"
-    for path in (f"/.well-known/oauth-protected-resource{parts.path}",
-                 "/.well-known/oauth-protected-resource",
-                 "/.well-known/oauth-authorization-server"):
-        response = await http.get(base + path)
-        if response.status_code == 200 and response.headers.get("content-type", "").startswith(
-                "application/json"):
-            return True
-    return False
+    named = re.search(r'resource_metadata="([^"]+)"', challenge)
+    resource = None
+    for address in ([named[1]] if named else []) + [
+        f"{base}/.well-known/oauth-protected-resource{parts.path}",
+        f"{base}/.well-known/oauth-protected-resource",
+    ]:
+        resource = await _json_at(http, address)
+        if resource:
+            break
+    servers = (resource or {}).get("authorization_servers") or [base]
+    issuer = urlsplit(str(servers[0]))
+    root, path = f"{issuer.scheme}://{issuer.netloc}", issuer.path.rstrip("/")
+    for address in (f"{root}/.well-known/oauth-authorization-server{path}",
+                    f"{root}{path}/.well-known/openid-configuration"):
+        metadata = await _json_at(http, address)
+        if metadata and metadata.get("authorization_endpoint"):
+            return {"signin_at": str(metadata["authorization_endpoint"]),
+                    "register": bool(metadata.get("registration_endpoint"))}
+    return {"signin_at": "", "register": True} if resource else None
+
+
+async def why(server: Server, oauth) -> dict:
+    """Why a connection that failed did so, in the words used everywhere."""
+    found = await probe(server, oauth)
+    if found["state"] in ("connected", "command"):
+        return _answer("error", "Could not connect")
+    return found
 
 
 async def discover(server: Server, oauth=None) -> tuple[list[dict], str]:
@@ -141,12 +210,9 @@ async def discover(server: Server, oauth=None) -> tuple[list[dict], str]:
             {"name": t.name, "description": (t.description or "")[:300]}
             for t in schema.standard_tools
         ], ""
-    except ConfigError as error:
-        return [], str(error)
-    except Exception as error:
+    except Exception as error:  # the text can hold URLs or headers
         logger.error(f"MCP {server.name}: {type(error).__name__}")
-        refused = server.url and await _refused(server, oauth)
-        return [], "sign-in refused" if refused else "could not connect"
+        return [], (await why(server, oauth))["detail"]
     finally:
         if client:
             try:
@@ -155,19 +221,8 @@ async def discover(server: Server, oauth=None) -> tuple[list[dict], str]:
                 logger.warning(f"MCP close: {type(error).__name__}")
 
 
-async def _refused(server: Server, oauth) -> bool:
-    """Whether the server turns our credentials away. The SDK's error doesn't say."""
-    try:
-        async with httpx2.AsyncClient(trust_env=False, timeout=5) as http:
-            headers = await headers_for(server, oauth)
-            response = await http.post(server.url, headers=headers, json={})
-    except (httpx2.HTTPError, ConfigError):
-        return False
-    return response.status_code in (401, 403)
-
-
 def _gate(server: Server, tool: FunctionSchema, confirmations, emit, reconnect, writes: set,
-          renewed):
+          renewed, signed_out):
     """The tool's handler, behind its rules.
 
     An approved change runs in its own task: nothing that happens here (a closed
@@ -203,25 +258,30 @@ def _gate(server: Server, tool: FunctionSchema, confirmations, emit, reconnect, 
                 await params.result_callback(DECLINED)
                 return
 
-        async def once() -> str:
+        async def once() -> Outcome:
             results = []
 
             async def collect(result, **kwargs):
                 results.append(result)
 
             await call(dataclasses.replace(params, arguments=arguments, result_callback=collect))
-            return str(results[-1]) if results else ""
+            return results[-1]
 
         async def run() -> tuple[str, str]:
-            text = await once()
-            if text.startswith(CLIENT_ERROR) and (
-                    any(s in text for s in STALE_SESSION) or await renewed()):
+            outcome = await once()
+            if outcome.status == "lost" and (
+                    any(s in outcome.text for s in STALE_SESSION) or await renewed()):
                 await reconnect()  # restarted, or its sign-in had expired
                 if not needs_click:
-                    text = await once()
-            if text.startswith(CLIENT_ERROR):
-                return (UNKNOWN if needs_click else FAILED), "failed"
-            return clip(text), "finished"
+                    outcome = await once()
+            if outcome.status == "lost":
+                out = await signed_out()
+                if needs_click:
+                    return UNKNOWN, "failed"
+                return SIGNED_OUT if out else FAILED, "failed"
+            if outcome.status == "errored":
+                return ERRORED + clip(outcome.text), "failed"
+            return clip(outcome.text) if outcome.text else NO_CONTENT, "finished"
 
         started = time.monotonic()
         abandoned = False  # nobody is waiting for the answer any more
@@ -297,14 +357,12 @@ class McpTools:
             client = _client(server, await headers_for(server, self._oauth))
             self._clients.append(client)
             schema = await asyncio.wait_for(client.tools(), CONNECT_TIMEOUT)
-            hooks = self._reconnector(server, client), self._renewal(server, client)
-            return server, [(t, hooks) for t in schema.standard_tools], ""
-        except ConfigError as error:
-            return server, [], str(error)
         except Exception as error:  # the text can hold URLs or headers
             logger.error(f"MCP {server.name}: {type(error).__name__}")
-            refused = server.url and await _refused(server, self._oauth)
-            return server, [], "sign-in refused" if refused else "could not connect"
+            return server, [], await why(server, self._oauth)
+        hooks = (self._reconnector(server, client), self._renewal(server, client),
+                 self._signed_out(server))
+        return server, [(t, hooks) for t in schema.standard_tools], None
 
     def _renewal(self, server: Server, client: MCPClient):
         """Whether the sign-in this connection was opened with has since been replaced.
@@ -322,38 +380,64 @@ class McpTools:
 
         return renewed
 
+    def _signed_out(self, server: Server):
+        """After a failed call: if only the user can get us back in, tell the page."""
+        async def signed_out() -> bool:
+            if not server.url:
+                return False
+            found = await probe(server, self._oauth)
+            if found["state"] not in NEEDS_USER:
+                return False
+            for entry in self.status:
+                if entry["name"] == server.name:
+                    entry.update(state=found["state"], problem=found["detail"])
+            await self._emit({"type": "servers", "servers": self.status})
+            return True
+
+        return signed_out
+
     def _reconnector(self, server: Server, client: MCPClient):
+        lock, done = asyncio.Lock(), [0]
+
         async def reconnect():
-            logger.info(f"MCP {server.name}: reconnecting")
-            try:
-                await client.close()
-                if server.oauth:  # the token may have been renewed
-                    client._server_params.headers = await headers_for(server, self._oauth)
-                await asyncio.wait_for(client.start(), CONNECT_TIMEOUT)
-            except Exception as error:
-                logger.error(f"MCP {server.name}: {type(error).__name__}")
+            before = done[0]
+            async with lock:
+                if done[0] != before:  # a call running beside this one already did
+                    return
+                logger.info(f"MCP {server.name}: reconnecting")
+                try:
+                    await client.close()
+                    if server.oauth:  # the token may have been renewed
+                        client._server_params.headers = await headers_for(server, self._oauth)
+                    await asyncio.wait_for(client.start(), CONNECT_TIMEOUT)
+                    done[0] += 1
+                except Exception as error:
+                    logger.error(f"MCP {server.name}: {type(error).__name__}")
 
         return reconnect
 
     async def connect(self) -> list[FunctionSchema]:
         taken: set[str] = set()
-        for server, tools, problem in await asyncio.gather(*map(self._connect, self._servers)):
+        for server, tools, failure in await asyncio.gather(*map(self._connect, self._servers)):
             added = []
-            for tool, (reconnect, renewed) in tools:
+            for tool, (reconnect, renewed, signed_out) in tools:
                 if tool.name in taken:
                     logger.warning(f"MCP {server.name}: {tool.name} is already provided; skipped")
                     continue
                 taken.add(tool.name)
                 gate = _gate(server, tool, self._confirmations, self._emit, reconnect,
-                             self._writes, renewed)
+                             self._writes, renewed, signed_out)
                 added.append(_expose(server, tool, gate))
+            state = failure["state"] if failure else "connected"
+            problem = failure["detail"] if failure else ""
             missing = sorted(set(server.tools) - {t.name for t, _ in tools})
             if missing and not problem:
                 logger.warning(f"MCP {server.name}: not offered: {', '.join(missing)}")
                 problem = "no listed tool is offered" if not added else ""
+                state = "error" if problem else state
             self.tools += added
             self.status.append(
-                {"name": server.name, "tools": len(added), "problem": problem}
+                {"name": server.name, "tools": len(added), "problem": problem, "state": state}
             )
             logger.info(f"MCP {server.name}: {len(added)} tools {problem}".rstrip())
         return self.tools

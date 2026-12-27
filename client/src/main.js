@@ -157,15 +157,16 @@ function render() {
 
 let question = null; // the confirmation on screen
 
+/** Say nothing while every tool server works; otherwise one button that leads to the fix. */
 function showServers(servers) {
   const broken = servers.filter((s) => s.problem);
-  const ready = servers.filter((s) => s.tools).map((s) => s.name);
-  const parts = ready.length ? [`Tools: ${ready.join(", ")}`] : [];
-  // Some messages already start with the server's name.
-  parts.push(...broken.map((s) => `${s.name}: ${s.problem.replace(`${s.name}: `, "")}`));
-  $("tools").textContent = parts.join(" · ");
-  $("tools").hidden = !parts.length;
-  $("tools").className = broken.length ? "error" : "";
+  const need = (s) => ({ signin: "sign in", expired: "sign in again", token: "needs token", refused: "token refused" })[s.state] ?? "unavailable";
+  // A problem in mcp.json itself already says which server and why.
+  $("tools").textContent = broken.length === 1
+    ? `⚠ ${broken[0].name === "settings" ? broken[0].problem : `${broken[0].name}: ${need(broken[0])}`}`
+    : `⚠ ${broken.length} tool servers need attention`;
+  $("tools").title = broken.map((s) => `${s.name}: ${s.problem.replace(`${s.name}: `, "")}`).join("\n");
+  $("tools").hidden = !broken.length;
   for (const { name, tools, problem } of servers) log.add("mcp server", { name, tools, problem });
 }
 
@@ -623,6 +624,7 @@ async function openSettings(tab) {
   await settings.open(providerId).catch((error) => fail(error.message));
 }
 $("settings-open").onclick = () => openSettings();
+$("tools").onclick = () => openSettings("tool-servers");
 
 // Done, Escape and a click outside all close it, and none drops an edit unasked.
 function closeSettings() {
@@ -704,6 +706,8 @@ document.addEventListener("visibilitychange", () => {
 });
 addEventListener("pageshow", (event) => event.persisted && connect());
 
+// The list lies over the chat in a narrow window, so it does not stay open into one.
+matchMedia("(max-width: 760px)").addEventListener("change", (event) => event.matches && sidebar(false));
 const wide = !matchMedia("(max-width: 760px)").matches;
 sidebar(wide && stored.get(SIDEBAR_KEY) !== "closed");
 await loadVoices();

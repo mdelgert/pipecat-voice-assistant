@@ -152,14 +152,24 @@ try:
         check("no server is assumed", page.locator("#t-list details").count() == 0)
 
         def add(name, port):
+            page.click("#t-add")
             page.fill("#t-name", name)
             page.fill("#t-url", f"http://127.0.0.1:{port}/mcp")
-            page.click("#t-add")
+            page.click("#t-connect")
             page.wait_for_selector(f"details[data-name={name}] .badge[data-kind]", timeout=20000)
             page.wait_for_function(
                 "n => !document.querySelector(`details[data-name=${n}] .badge`)"
                 ".textContent.startsWith('Checking')", arg=name)
             return page.locator(f"details[data-name={name}]")
+
+        page.click("#t-add")
+        page.fill("#t-name", "half")
+        page.click("#t-cancel")
+        check("cancelling an added server leaves nothing", page.locator("#t-form").is_hidden()
+              and page.locator("#t-list details").count() == 0)
+
+        def press(card, name):
+            card.get_by_role("button", name=name, exact=True).click()
 
         open_one = add("open", plain)
         check("a local server needing no sign-in says so",
@@ -172,27 +182,28 @@ try:
         outside()
         check("an unsaved tool choice is asked about", is_open() and asked)
         answers[0] = True
-        open_one.get_by_role("button", name="Save").click()
+        press(open_one, "Save")
         page.wait_for_function("() => document.querySelector('[data-name=open] [role=status]')"
                                ".textContent === 'Saved.'")
 
         keyed = add("keyed", token)
         check("a server wanting a token says so",
-              "a token" in keyed.locator(".badge").inner_text())
+              "Needs a token" in keyed.locator(".badge").inner_text())
         keyed.locator("input[type=password]").fill("tool-token")
-        keyed.get_by_role("button", name="Test and list tools").click()
+        press(keyed, "Test")
         keyed.locator(".tools li").first.wait_for(timeout=20000)
         check("the token signs in", "signed in" in keyed.locator(".badge").inner_text())
 
         signed = add("cloud", oauth)
-        check("an OAuth server is recognised",
-              "OAuth" in signed.locator(".badge").inner_text())
-        signed.get_by_role("button", name="Sign in with OAuth").click()
+        check("a server with its own sign-in is recognised",
+              "Sign in needed" in signed.locator(".badge").inner_text())
+        check("and no token is asked for", signed.locator("input[type=password]").is_hidden())
+        signed.locator("summary .action").click()
         page.wait_for_selector("#settings[open] details[data-name=cloud] .badge[data-kind=ok]",
                                timeout=30000)
         signed = page.locator("details[data-name=cloud]")
         check("signing in comes back to the MCP tab, signed in",
-              "OAuth" in signed.locator(".badge").inner_text())
+              "signed in" in signed.locator(".badge").inner_text())
         entry = json.loads((CONFIG / "mcp.json").read_text())["mcpServers"]["cloud"]
         check("no token is written to mcp.json", entry.get("auth") == "oauth"
               and set(entry) <= {"url", "auth", "allow", "confirm"}, entry)
@@ -202,20 +213,27 @@ try:
         signed.evaluate("n => n.open = true")
         signed.locator(".tools li").first.wait_for(timeout=20000)
         signed.locator("select[aria-label='Permission for who_am_i']").select_option("allow")
-        signed.get_by_role("button", name="Save").click()
+        press(signed, "Save")
         page.wait_for_function("() => document.querySelector('[data-name=cloud] [role=status]')"
                                ".textContent === 'Saved.'")
         done_and_reconnect()
-        page.wait_for_function(
-            "() => /Tools: [^·]*cloud/.test(document.querySelector('#tools').textContent)",
-            timeout=30000)
-        check("a voice session connects with the OAuth sign-in", True, page.inner_text("#tools"))
+        time.sleep(3)
+        check("a voice session connects with the OAuth sign-in",
+              "cloud" not in (page.inner_text("#tools") if page.locator("#tools").is_visible() else ""))
         settings("tool-servers")
         signed = page.locator("details[data-name=cloud]")
         signed.evaluate("n => n.open = true")
-        signed.get_by_role("button", name="Sign out").click()
+        press(signed, "Sign out of cloud")
         page.wait_for_selector("details[data-name=cloud] .badge[data-kind=warn]", timeout=20000)
         check("signing out asks for sign-in again", True)
+        done_and_reconnect()
+        page.wait_for_function("() => /cloud|servers/.test(document.querySelector('#tools').textContent)",
+                               timeout=30000)
+        check("the header offers the fix", "need attention" in page.inner_text("#tools"),
+              page.inner_text("#tools"))
+        page.click("#tools")
+        page.wait_for_selector("#settings[open] details[data-name=cloud]")
+        check("and it opens the MCP tab", page.locator("#tab-tool-servers").is_visible())
 
         print("--- instructions")
         page.click("[role=tab][data-tab=instructions]")

@@ -5,6 +5,7 @@ guard.py decides who gets this far. No GPU or model is needed to import this.
 
 import hashlib
 import html
+from urllib.parse import urlsplit
 
 from fastapi import HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
@@ -13,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from guard import cookie_name
 from instructions import Instructions
 from llm import test_provider
-from mcp_config import ConfigError
+from mcp_config import LOOPBACK, ConfigError
 from mcp_tools import discover, probe
 
 
@@ -160,8 +161,17 @@ def add_api(app, store, providers, servers, instructions=None, oauth=None) -> No
         origin = request.headers.get("origin")  # guard.py checked it names this page
         if not oauth or not server.url or not origin:
             raise ConfigError("This server has no sign-in page")
+        page = urlsplit(origin)
+        here = page.hostname in LOOPBACK
+        if page.scheme != "https" and not here:
+            raise ConfigError("Sign in over https, or on the computer running the assistant.")
         url = await oauth.start(server.url, origin, _session_id(request),
                                 {"server": name, "url": servers.entry(name)["url"]})
+        if not here and urlsplit(url).hostname in LOOPBACK:
+            port = (request.scope.get("server") or ("", ""))[1]
+            raise ConfigError(
+                "This server signs you in on the computer running the assistant. Open "
+                f"http://127.0.0.1:{port}/client/ in a browser there and sign in.")
         return {"url": url}
 
     @app.get("/api/oauth/{issuer}/callback")

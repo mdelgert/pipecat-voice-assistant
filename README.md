@@ -130,22 +130,30 @@ The environment wins over the file.
 
 ## MCP servers
 
-Without any server the assistant only talks. In **Settings → MCP Servers**, add a
-server by address: `http://127.0.0.1:port/mcp` for one on this computer, `https`
-for any other. Its status says what it needs:
+Without any server the assistant only talks. In **Settings → MCP Servers**, choose
+**Add a server** and give its address: `http://127.0.0.1:port/mcp` for one on this
+computer, `https` for any other. The assistant asks the server what it needs,
+wherever it is:
 
 | Status | What to do |
 |---|---|
 | Connected, no sign-in needed | Nothing |
-| Sign in needed: a token | Paste the token, then **Test and list tools** |
-| Sign in needed (OAuth) | **Sign in with OAuth**; the server's page sends you back |
+| Sign in needed | **Sign in**; the server's page sends you back |
+| Sign-in expired or revoked | **Sign in again** |
+| Needs a token | **Add token**, paste it, then **Test** |
+| The token was refused | Paste a new one |
 | Could not reach the address | Check the server is running and the address |
 
 Open a server to see the tools it offers, set the ones you want to **Ask first** or
-**Run without asking**, and **Save**. Everything starts off. OAuth tokens are kept
-in the `oauth/` folder beside your settings and renewed by themselves; **Sign out**
-deletes them. OAuth needs a server that lets clients register themselves, and has
-been tried against a test server only.
+**Run without asking**, and **Save**. Everything starts off. When a server needs
+attention, a button in the header takes you there.
+
+OAuth tokens are kept in the `oauth/` folder beside your settings, and renewed by
+themselves where the server allows it; otherwise you are asked to sign in again
+when they expire. **Sign out of …** deletes them. A server whose sign-in page is
+on this computer (a local server such as T3 Code) can only be signed in to from a
+browser on this computer, at `http://127.0.0.1:port/client/`. A server that does
+not let apps register themselves needs a token instead.
 
 The page writes `mcp.json`. A server that runs a local command can only be added
 there by hand, so that a web page can never decide what your computer runs.

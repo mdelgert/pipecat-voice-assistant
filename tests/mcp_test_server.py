@@ -74,6 +74,20 @@ def secret_admin() -> str:
     return "should not happen"
 
 
+@server.tool()
+def say_nothing() -> str:
+    """Change something and answer with nothing."""
+    record("say_nothing")
+    return ""
+
+
+@server.tool()
+def refuse() -> str:
+    """Always says no."""
+    record("refuse")
+    raise ValueError("That is not allowed.")
+
+
 def with_token(app, token: str):
     async def guarded(scope, receive, send):
         if scope["type"] == "http":
