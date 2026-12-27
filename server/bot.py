@@ -9,6 +9,7 @@ the cache and CUDA library paths.
 
 import asyncio
 import json
+import logging
 import os
 import socket
 import sys
@@ -46,7 +47,7 @@ from guard import Guard, is_loopback
 from instructions import Instructions
 from llm import llm_service, log_filter, warm_llm
 from mcp_config import Confirmations, load
-from mcp_tools import McpTools
+from mcp_tools import WRITE_GRACE, McpTools
 from mic import MicSession, idle_seconds, screen_locked
 from oauth import OAuth
 from settings import Providers, ToolServers, data_dir
@@ -77,6 +78,8 @@ INSTRUCTIONS = Instructions()
 OAUTH = OAuth()
 # Only one page may use the microphone; a newer one ends the older session.
 ACTIVE: dict = {}  # the running session: its runner and how to end it
+TAKEOVER = asyncio.Lock()  # one change of who is active at a time
+RUNNING: set[asyncio.Task] = set()  # sessions not yet wound up, approved changes included
 
 
 class MetricsFile(BaseObserver):
@@ -204,8 +207,13 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
         finally:
             await runner.cancel()
 
-    await end_sessions("Voice was connected from another window or device.")
-    ACTIVE[runner] = end_session
+    # Under one lock, or two pages connecting together would both stay.
+    async with TAKEOVER:
+        await _end_active("Voice was connected from another window or device.")
+        ACTIVE[runner] = end_session
+    task = asyncio.current_task()
+    RUNNING.add(task)
+    task.add_done_callback(RUNNING.discard)
     await runner.add_workers(worker)
 
     # The desktop's screen lock is about someone at the desk. A phone signed in from
@@ -276,6 +284,7 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
     @llm.event_handler("on_error")
     async def on_llm_error(llm, error):
         await recorder.problem(error.error)  # already in safe words
+        await notify({"type": "reply-failed"})
 
     connecting = None
     typed: set[asyncio.Task] = set()
@@ -354,6 +363,7 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
             if task:
                 task.cancel()
         await tools.close()
+        RUNNING.discard(asyncio.current_task())
 
 
 def quiet_logging() -> None:
@@ -361,6 +371,17 @@ def quiet_logging() -> None:
     level = os.getenv("LOG_LEVEL", "INFO")
     logger.remove()
     logger.add(sys.stderr, level=level, filter=lambda r: level == "DEBUG" or log_filter(r))
+
+
+class NoQuery(logging.Filter):
+    """A sign-in comes back with its code in the address; keep that out of the log."""
+
+    def filter(self, entry: logging.LogRecord) -> bool:
+        if isinstance(entry.args, tuple) and len(entry.args) > 2:
+            args = list(entry.args)
+            args[2] = str(args[2]).partition("?")[0]
+            entry.args = tuple(args)
+        return True
 
 
 async def bot(runner_args: RunnerArguments):
@@ -374,6 +395,11 @@ async def bot(runner_args: RunnerArguments):
 
 
 async def end_sessions(reason: str = "You signed out."):
+    async with TAKEOVER:
+        await _end_active(reason)
+
+
+async def _end_active(reason: str):
     for end_session in list(ACTIVE.values()):
         await end_session(reason)
 
@@ -412,6 +438,8 @@ async def restart():
     """Start over in the same process, to listen where the settings now say."""
     await asyncio.sleep(0.3)  # let the answer reach the page
     await end_sessions("Restarting to apply the network setting. Connect again in a moment.")
+    if RUNNING:  # an approved change may still be running
+        await asyncio.wait(set(RUNNING), timeout=WRITE_GRACE + 5)
     logger.info("Restarting to apply the network setting")
     os.execv(sys.executable, sys.orig_argv)
 
@@ -427,4 +455,7 @@ if __name__ == "__main__":
     add_api(app, STORE, PROVIDERS, SERVERS, INSTRUCTIONS, OAUTH)
     add_access(app, AUTH, listening, restart)
     add_page(app, CLIENT_DIR, VOICES, DEFAULT_VOICE, IDLE_SECONDS, preview, AUTH)
+    logging.getLogger("uvicorn.access").addFilter(NoQuery())
+    # The runner sets DEBUG logging as it starts; put ours back before the first request.
+    app.router.on_startup.append(quiet_logging)
     main()

@@ -165,8 +165,9 @@ def clip(value) -> str:
 class Confirmations:
     """Ask on screen before a tool that changes something. One question at a time.
 
-    `notify` sends a message to the page. `armed` says whether someone is there:
-    the microphone is on. Silence, a lock, Mute or a closed page all mean no.
+    `notify` sends a message to the page. `armed` says whether anyone can be there
+    to answer: not while the screen is locked. No answer, a lock, Mute or a closed
+    page all mean no.
     """
 
     def __init__(self, notify, armed, timeout: float = 30.0):

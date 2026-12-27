@@ -10,7 +10,7 @@ fi
 pid="$(cat "$PIDFILE")"
 if [[ -r /proc/$pid/cmdline ]] && tr '\0' ' ' </proc/$pid/cmdline | grep -q 'bot.py'; then
   kill "$pid"
-  for _ in $(seq 20); do kill -0 "$pid" 2>/dev/null || break; sleep 0.5; done
+  for _ in $(seq 72); do kill -0 "$pid" 2>/dev/null || break; sleep 0.5; done # approved changes get 30 s
   kill -0 "$pid" 2>/dev/null && kill -9 "$pid"
   echo "Stopped (pid $pid)"
 else
