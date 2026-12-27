@@ -83,6 +83,64 @@ so only across a network you trust. Put `FORWARDED_ALLOW_IPS=<proxy address>` in
 **Never put a proxy or tunnel in front without a sign-in.** One that rewrites `Host`
 and adds no forwarding header looks exactly like this computer.
 
+## Example: a proxy on another machine
+
+The proxy ends HTTPS and forwards plain HTTP to the assistant's computer. Below,
+the proxy is `192.168.1.5`, the assistant's computer is `192.168.1.40` and the
+name is `voice.example.com`. Use your own.
+
+**1. The sign-in.** Set it in Settings → Access on the assistant's computer
+(Docker: `http://localhost:<port>/client/` there too).
+
+**2. The assistant.** Either tick network access and add the name in Settings →
+Access, or set it in a file. A file wins over the page. Native: `config.env`.
+Docker: `.env` beside `compose.yaml`.
+
+```
+PORT=7862
+VOICE_HOST=0.0.0.0
+VOICE_HOSTS=voice.example.com
+FORWARDED_ALLOW_IPS=192.168.1.5
+```
+
+`VOICE_HOSTS` is names only: no `https://`, no port. With `VOICE_HOST=0.0.0.0` and
+no sign-in the server refuses to start. Then restart (`./stop.sh && ./start.sh`,
+or `docker compose up -d`).
+
+**3. The firewall,** on the assistant's computer. Allow only the proxy, one rule
+for each port. With ufw:
+
+```bash
+sudo ufw allow from 192.168.1.5 to any port 7862 proto tcp comment 'voice proxy'
+sudo ufw status | grep 7862
+```
+
+Docker's host networking does not get around the firewall, so the container needs
+this rule as much as a native install does.
+
+**4. The proxy.** Forward `voice.example.com` to `http://192.168.1.40:7862` (scheme
+`http`, not `https`), with a certificate for the name, using the headers shown
+above. In Nginx Proxy Manager: a proxy host with that scheme, address and port,
+and an SSL certificate with **Force SSL**.
+
+**5. Check it,** from another machine: `curl -sI https://voice.example.com/client/`
+answers `401` or `303`. Both mean the server was reached and wants a sign-in.
+
+| Symptom | Likely cause |
+|---|---|
+| Hangs, then `504` | The firewall drops the proxy: `sudo journalctl -k \| grep 'UFW BLOCK' \| grep DPT=7862` |
+| `502` | Nothing listens on that address and port: `ss -ltn` should show `0.0.0.0:7862`, not `127.0.0.1:7862` |
+| `403 Forbidden` | The name is not in `VOICE_HOSTS` or Settings → Access |
+| `403 Set up a sign-in first` | No sign-in on that copy. Native and Docker have separate ones |
+| Page works, voice stays on "Connecting" | UDP between the browser and this computer is blocked (below) |
+
+## One voice session at a time
+
+Only one voice session at a time has been observed. Each server is written to work
+that way: a newer page takes over, and the older one says "Voice was connected from
+another window or device." **Whether that is the cause of what was observed has not
+been verified.** Native and Docker copies are separate servers.
+
 ## The voice path
 
 | Traffic | Path |

@@ -85,6 +85,10 @@ Host networking means `127.0.0.1` inside the container is this computer: the pag
 is served only here by default, and Ollama or an MCP server running on the host is
 reached at its usual address. Other machines' services need `https`.
 
+To reach it from other devices, including through a proxy on another machine, see
+[the worked example](REMOTE_ACCESS.md#example-a-proxy-on-another-machine): without
+those settings it listens on `127.0.0.1` only.
+
 ## What differs from native
 
 - **Screen lock is not detected.** The idle timeout and the Mute button are what

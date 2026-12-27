@@ -18,7 +18,9 @@ A generic voice assistant with MCP tools.
 - **Instructions:** view, edit and reset what the assistant is told, with profiles
   for requirements gathering, research and execution.
 - **Docker Compose** as an alternative to the native install (`docs/DOCKER.md`).
-- `Dockerfile.amd` and `compose.amd.yaml` for AMD GPUs; not yet run on one.
+- `Dockerfile.amd` and `compose.amd.yaml` for AMD GPUs. **Experimental and
+  untested on an AMD GPU:** the image builds and CPU checks pass, but speech
+  recognition and a spoken conversation have never been run on one.
 - One dark chat: type or talk, with a live transcript and the violet bars above
   the input. Royal blue accents.
 - Chats are saved locally in SQLite, with a collapsible history panel: new,
@@ -34,11 +36,21 @@ A generic voice assistant with MCP tools.
   by default.
 - MCP servers in `mcp.json`, deny by default, with on-screen confirmation for
   anything listed under `confirm`.
-- One screen: the waveform. The transcript and text box are gone.
 - **Removed:** T3 mode, the dedicated thread, Follow T3, pinned threads, Chat and
   Developer modes, and the private T3 WebSocket client. `VOICE_MODE`, `T3_*` and
   `OLLAMA_*` settings are ignored.
 - The log no longer records speech or tool results.
+- `LOG_LEVEL` can be set in `config.env` or for Compose.
+- When Ollama does not have the chosen model, connecting says which
+  `ollama pull` to run.
+- `config.env` written by the installer is readable by you alone.
+- Pipecat is held to 1.19.
+- Licensed under GPL version 3.
+- **Upgrading from an earlier candidate:** `scripts/t3_token.sh` and its example
+  settings are removed. If you issued a token with it, revoke it with
+  `t3 auth session revoke`.
+- Documented: a proxy on another machine, the firewall rule it needs, and
+  troubleshooting (`docs/REMOTE_ACCESS.md`).
 
 ## 1.0.0-rc.1 (candidate, not released)
 
