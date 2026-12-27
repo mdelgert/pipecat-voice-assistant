@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Remove what install.sh added for this checkout. Leaves the checkout itself, T3 Code,
-# its threads, Ollama and system packages alone.
+# Remove what install.sh added for this checkout. Leaves the checkout itself,
+# Ollama, system packages and anything behind the MCP servers alone.
 #   --yes     remove downloads without asking
-#   --purge   also remove saved settings and the voice thread's record
+#   --purge   also remove settings, keys and chat history
 set -uo pipefail
 source "$(dirname "$0")/env.sh"
 yes=0 purge=0
@@ -25,22 +25,23 @@ confirm() {
 "$ROOT/scripts/service.sh" disable
 "$ROOT/scripts/launcher.sh" remove
 "$ROOT/stop.sh"
-if [[ -f $ROOT/logs/t3-developer ]]; then
-  echo "The T3 voice thread's tools could not be locked; keeping downloads and logs. See $ROOT/logs/t3-developer"
-  exit 1
-fi
 if confirm "Delete downloaded packages, models, the built page and logs in $ROOT?"; then
   rm -rf -- "${ROOT:?}/server/.venv" "${ROOT:?}/client/node_modules" "${ROOT:?}/client/dist" \
     "${ROOT:?}/models" "${ROOT:?}/logs"
   echo "Removed downloads."
 fi
 config="$(dirname "$VOICE_CONFIG")"
-state="${T3_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/pipecat-voice-assistant}"
+state="${XDG_STATE_HOME:-$HOME/.local/state}/pipecat-voice-assistant"
+data="${VOICE_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/pipecat-voice-assistant}"
 if ((purge)); then
-  rm -f -- "${VOICE_CONFIG:?}" "${state:?}/t3-thread.json" "${state:?}/t3-attachment.json"
-  rmdir -- "$config" "$state" 2>/dev/null
-  echo "Removed settings and state."
+  rm -f -- "${VOICE_CONFIG:?}" "${config:?}/mcp.json" "${config:?}/providers.json" \
+    "${config:?}/secrets.json" \
+    "${config:?}/instructions.json" "${config:?}/auth.json" "${config:?}/sessions.json" "${config:?}/network.json" \
+    "${data:?}/chats.db" "${data:?}/chats.db-wal" "${data:?}/chats.db-shm"
+  rm -rf -- "${config:?}/tokens" "${config:?}/oauth"
+  rmdir -- "$config" "$state" "$data" 2>/dev/null
+  echo "Removed settings and chat history."
 else
-  echo "Kept settings in $config and state in $state (--purge removes them)."
+  echo "Kept settings in $config and chats in $data (--purge removes them)."
 fi
 echo "To finish, delete $ROOT."

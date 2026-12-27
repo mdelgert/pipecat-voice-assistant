@@ -1,4 +1,4 @@
-"""Checks that need no T3 or browser: server/.venv/bin/python tests/test_units.py"""
+"""Checks that need no model, GPU or browser: python3 tests/test_units.py"""
 
 import asyncio
 import json
@@ -9,64 +9,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "server"))
 
-import t3_client  # noqa: E402
+from mcp_config import Confirmations, clip, load, trim_history  # noqa: E402
 from mic import MicSession, idle_seconds, screen_locked  # noqa: E402
-from selection import parent_of_subagent, reconcile  # noqa: E402
-from speakable import Speakable  # noqa: E402
-from t3_client import T3Client, T3Error, T3Unsent  # noqa: E402
-
-PROJECTS = [{"id": "p", "title": "App"}]
-
-
-def thread(id, title, at=None, **extra):
-    return {"id": id, "projectId": "p", "title": title, "opens": at and {"openedAt": at}, **extra}
-
-
-def window(title):
-    return {"title": title}
-
-
-def pick(threads, *titles):
-    guess = reconcile(threads, PROJECTS, [window(t) for t in titles])
-    return guess["threadId"] if guess["confirmed"] else None
-
-
-a, b, twin = thread("a", "One", 1), thread("b", "Two", 2), thread("c", "Two", 1)
-assert pick([a, b], "App / Two") == "b"
-assert pick([a, b], "App / One") == "a"  # another window, or a visit not sent
-assert pick([a, b, twin], "App / Two") == "b"  # one window: the last opened twin
-assert pick([a, b, twin], "App / Two", "App / One") is None
-assert pick([a, b], "T3 Code") is None  # draft or settings page
-assert pick([a, b]) is None
-assert pick([a, thread("b", "Two", 2, archivedAt="x")], "App / Two") is None
-assert pick([a, thread("b", "Two", 2, deletedAt="x")], "App / One") == "a"
-
-kid = thread("k", "Kid", lineage={"parentThreadId": "a", "relationshipToParent": "subagent"})
-fork = thread("f", "Fork", lineage={"parentThreadId": "a", "relationshipToParent": "fork"})
-assert parent_of_subagent("k", [a, kid]) == "a"
-assert parent_of_subagent("f", [a, fork]) == "f"
-
-speak = Speakable()
-assert speak("Here is **the** fix.\n\n") == ["Here is the fix."]
-assert speak("```python\nx = 1\n\n") == ["I put some code in the T3 thread."]
-assert speak("y = 2\n\n") == []  # still inside the block
-assert speak("```\n\nThat is all.\n\n") == ["That is all."]
-assert speak("~~~\nz\n~~~\nDone.") == ["I put some code in the T3 thread.", "Done."]
-
-async def stale_speech() -> None:
-    """Speech begun before the attachment changed is sent nowhere."""
-    client = T3Client()
-    before = client.target
-    client.release()
-    try:
-        async for _ in client.reply("hello", before):
-            pass
-    except T3Unsent:
-        return
-    raise AssertionError("stale speech was not refused")
-
-
-asyncio.run(stale_speech())
 
 # ---------- the microphone ----------
 now = [0.0]
@@ -81,16 +25,9 @@ assert not session.idle_expired()
 now[0] = 19
 assert session.idle_expired()
 session.stop()
-assert not session.idle_expired() and not session.left_off()
-now[0] = 29
-assert session.left_off() and not session.left_off()  # once
+assert not session.idle_expired()
 session.touch()  # speech heard while off doesn't count
 assert not session.on
-now[0] = 100
-session.confirmed()  # a confirmation given while off also expires
-assert not session.left_off()
-now[0] = 110
-assert session.left_off()
 
 assert idle_seconds(None) == idle_seconds("x") == idle_seconds("0") == idle_seconds("-1") == 180
 assert idle_seconds("2") == 5 and idle_seconds("999999") == 3600 and idle_seconds("60") == 60
@@ -107,26 +44,87 @@ with tempfile.TemporaryDirectory() as temporary:
     assert screen_locked() is None
     os.environ["PATH"] = original
 
-    # ---------- consent and tools ----------
-    folder = Path(temporary, "scratch", "voice")
-    folder.mkdir(parents=True)
-    t3_client.THREAD_FILE = Path(temporary, "t3-thread.json")
-    t3_client.THREAD_FILE.write_text(json.dumps({"threadId": "t", "folder": str(folder)}))
-    client = T3Client()
-    client.consented, client.mode = True, "developer"
-    client.revoke_consent()
-    client.lock_down()
-    assert not client.consented and client.mode == "unknown"
-    assert "Bash" in (folder / ".claude" / "settings.json").read_text()
 
-    async def refused() -> None:
-        for attempt in (client.attach("other"), client.follow_t3()):
-            try:
-                await attempt
-            except T3Error:
-                continue
-            raise AssertionError("attached without a confirmation")
+# ---------- MCP settings ----------
+def settings(folder: Path, servers) -> tuple:
+    path = folder / "mcp.json"
+    path.write_text(servers if isinstance(servers, str) else json.dumps({"mcpServers": servers}))
+    return load(path)
 
-    asyncio.run(refused())
 
+with tempfile.TemporaryDirectory() as temporary:
+    folder = Path(temporary)
+    assert load(folder / "absent.json") == ([], [])
+    assert settings(folder, "{")[1]
+    ok = {"url": "http://127.0.0.1:1/mcp", "allow": ["a"], "confirm": ["b"]}
+    servers, problems = settings(folder, {"ok": ok, "off": {**ok, "disabled": True}})
+    assert [s.name for s in servers] == ["ok"] and servers[0].tools == ["a", "b"] and not problems
+    for bad in (
+        {"url": "http://127.0.0.1:1/mcp"},  # nothing listed must not mean everything
+        {"url": "http://example.com/mcp", "allow": ["a"]},  # plain http off this computer
+        {"url": "file:///etc/passwd", "allow": ["a"]},
+        {"allow": ["a"]},
+        {**ok, "command": "x"},
+        {**ok, "allow": "a"},
+        {**ok, "parameters": ["a"]},
+        {**ok, "arguments": {"a": 1}},
+        {**ok, "headers": {"authorization": "${NOT_SET_ANYWHERE}"}},
+    ):
+        servers, problems = settings(folder, {"bad": bad, "ok": ok})
+        assert [s.name for s in servers] == ["ok"] and len(problems) == 1, bad
+    os.environ["VOICE_TEST_TOKEN"] = "abc"
+    servers, _ = settings(folder, {"s": {**ok, "bearerTokenFile": str(folder / "token"),
+                                         "headers": {"x": "${VOICE_TEST_TOKEN}"}}})  # fmt: skip
+    try:
+        servers[0].request_headers()
+        raise AssertionError("connected without a token")
+    except Exception as error:
+        assert "not signed in" in str(error)
+    (folder / "token").write_text("t\n")
+    assert servers[0].request_headers() == {"x": "abc", "authorization": "Bearer t"}
+    assert load(Path(__file__).resolve().parent.parent / "mcp.example.json")[1] == []
+
+assert clip('{"a": null, "b": "", "c": false, "d": [{"e": []}]}') == '{"c":false,"d":[{}]}'
+assert clip("plain") == "plain" and clip("x" * 9000).endswith("[cut off]")
+
+turns = [{"role": r} for r in "user assistant tool assistant user assistant user".split()]
+assert trim_history(turns, 3) == turns and trim_history(turns, 2) == turns[4:]
+
+
+async def confirmations() -> None:
+    sent, armed = [], [True]
+
+    async def notify(payload):
+        sent.append(payload)
+
+    ask = Confirmations(notify, lambda: armed[0], timeout=0.2)
+
+    async def question():
+        task = asyncio.create_task(ask.ask("s", "t", {"a": 1}))
+        await asyncio.sleep(0.01)
+        return task, sent[-1]["id"]
+
+    for value, expected in ((True, True), (False, False), ("true", False), (1, False)):
+        task, key = await question()
+        ask.answer(key, value)
+        assert await task is expected, value
+    task, key = await question()
+    ask.answer("confirm-999", True)  # an old or invented id approves nothing
+    ask.answer(None, True)
+    assert await task is False  # timed out
+    first, key = await question()
+    second = asyncio.create_task(ask.ask("s", "u", {}))  # queued behind the first
+    ask.deny_all()
+    assert await first is False and await second is False
+    task, key = await question()
+    armed[0] = False  # the microphone went off before the click arrived
+    ask.answer(key, True)
+    assert await task is False
+    before = len(sent)
+    assert await ask.ask("s", "t", {}) is False and len(sent) == before
+    armed[0] = True
+    assert await ask.ask("s", "t", {"a": "x" * 9000}) is False and len(sent) == before
+
+
+asyncio.run(confirmations())
 print("unit checks passed")

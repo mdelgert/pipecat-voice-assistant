@@ -231,6 +231,25 @@ wheels = [
 ]
 
 [[package]]
+name = "anthropic"
+version = "1.17.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "anyio" },
+    { name = "docstring-parser" },
+    { name = "httpx2" },
+    { name = "jiter" },
+    { name = "opentelemetry-api" },
+    { name = "pydantic" },
+    { name = "sniffio" },
+    { name = "typing-extensions" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/4e/66/4ec271f7607460005276bb09b0d1c749a9ed0cead35a488a8676f15ed6d5/anthropic-1.17.0.tar.gz", hash = "sha256:dcf77a74dde89a9fd12405fca798b012725a107f7c9488454234a74e275c2163", size = 1756371, upload-time = "2026-10-20T22:13:35.117Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/98/9d/b4d4e46ec05bf19bcfd46c1417337e7cf42b9ecb95c3c63f295e2e9fee4b/anthropic-1.17.0-py3-none-any.whl", hash = "sha256:ccb98b85e1a14f81cf1e2ba348393f341f342bad9e07e014f96c9b69f853aaa7", size = 2094718, upload-time = "2026-10-20T22:13:32.585Z" },
+]
+
+[[package]]
 name = "anyio"
 version = "4.16.0"
 source = { registry = "https://pypi.org/simple" }
@@ -1906,6 +1925,12 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/d5/76/065b985741857b145f8b3bec92548f39ae1781d52f58e21c583c5a34ca46/mcp-2.4.1-py3-none-any.whl", hash = "sha256:172d0b4eca9ec477363d66482792d4f94fffed40d63983403bf4ed9d179f0681", size = 515883, upload-time = "2026-12-23T00:59:11.54Z" },
 ]
 
+[package.optional-dependencies]
+cli = [
+    { name = "python-dotenv" },
+    { name = "typer" },
+]
+
 [[package]]
 name = "mcp-types"
 version = "2.4.1"
@@ -2766,6 +2791,9 @@ wheels = [
 ]
 
 [package.optional-dependencies]
+anthropic = [
+    { name = "anthropic" },
+]
 evals = [
     { name = "jinja2" },
     { name = "kokoro-onnx" },
@@ -2780,6 +2808,9 @@ evals = [
 kokoro = [
     { name = "kokoro-onnx" },
     { name = "requests" },
+]
+mcp = [
+    { name = "mcp", extra = ["cli"] },
 ]
 openai = [
     { name = "httpx", extra = ["http2"] },
@@ -2857,14 +2888,12 @@ wheels = [
 
 [[package]]
 name = "pipecat-voice-assistant"
-version = "1.0.0rc1"
+version = "2.0.0rc1"
 source = { virtual = "." }
 dependencies = [
-    { name = "httpx" },
     { name = "nvidia-cublas-cu12" },
     { name = "nvidia-cudnn-cu12" },
-    { name = "pipecat-ai", extra = ["kokoro", "openai", "runner", "webrtc", "whisper"] },
-    { name = "websockets" },
+    { name = "pipecat-ai", extra = ["anthropic", "kokoro", "mcp", "openai", "runner", "webrtc", "whisper"] },
 ]
 
 [package.dev-dependencies]
@@ -2876,16 +2905,14 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "httpx" },
     { name = "nvidia-cublas-cu12" },
     { name = "nvidia-cudnn-cu12", specifier = ">=9" },
-    { name = "pipecat-ai", extras = ["kokoro", "openai", "runner", "silero", "webrtc", "whisper"], specifier = ">=1.19.0" },
-    { name = "websockets" },
+    { name = "pipecat-ai", extras = ["anthropic", "kokoro", "mcp", "openai", "runner", "silero", "webrtc", "whisper"], specifier = ">=1.19,<1.20" },
 ]
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "pipecat-ai", extras = ["evals"], specifier = ">=1.19.0" },
+    { name = "pipecat-ai", extras = ["evals"], specifier = ">=1.19,<1.20" },
     { name = "pyright", specifier = ">=1.1.404,<2" },
     { name = "ruff", specifier = ">=0.12.11,<1" },
 ]

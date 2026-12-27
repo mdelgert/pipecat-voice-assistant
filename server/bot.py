@@ -1,44 +1,32 @@
-"""Pipecat voice agent (official web quickstart, local speech services).
+"""The voice and text session.
 
-Pipeline: SmallWebRTC -> Silero VAD / Smart Turn -> Whisper -> Ollama -> Kokoro.
-With VOICE_MODE=t3 a thread in the local T3 Code server answers instead of Ollama.
-Start it with ../start.sh, which sets the cache and CUDA library paths.
+Pipeline: SmallWebRTC -> Silero VAD / Smart Turn -> Whisper -> LLM -> Kokoro.
+One session is one page, one chat and one model provider; switching either
+reconnects. Speech is local; the model is whichever provider the page chose, with
+the tools of the MCP servers in mcp.json. Start it with ../start.sh, which sets
+the cache and CUDA library paths.
 """
 
 import asyncio
-import io
 import json
 import os
+import socket
+import sys
 import time
-import urllib.request
-from functools import cache
-from pathlib import Path
-from urllib.parse import urlsplit
 
 # ONNX Runtime (VAD, turn detection, Kokoro) reports to Microsoft unless this is
 # set before it is first imported.
 os.environ["ORT_DISABLE_TELEMETRY"] = "1"
 
-import numpy as np
-import soundfile as sf
-from dotenv import load_dotenv
-from fastapi import HTTPException, Response
-from fastapi.staticfiles import StaticFiles
-from faster_whisper import WhisperModel
-from kokoro_onnx import Kokoro
 from loguru import logger
+from pipecat.adapters.llm.schemas.tools_schema import ToolsSchema
 from pipecat.frames.frames import (
     BotSpeakingFrame,
     BotStartedSpeakingFrame,
     BotStoppedSpeakingFrame,
-    Frame,
-    InputAudioRawFrame,
-    LLMRunFrame,
     MetricsFrame,
     TranscriptionFrame,
     TTSSpeakFrame,
-    TTSUpdateSettingsFrame,
-    UninterruptibleFrame,
 )
 from pipecat.metrics.metrics import ProcessingMetricsData, TTFBMetricsData
 from pipecat.observers.base_observer import BaseObserver, FramePushed
@@ -47,136 +35,48 @@ from pipecat.pipeline.pipeline import Pipeline
 from pipecat.pipeline.worker import PipelineParams, PipelineWorker
 from pipecat.processors.aggregators.llm_context import LLMContext
 from pipecat.processors.aggregators.llm_response_universal import LLMContextAggregatorPair
-from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
 from pipecat.runner.types import RunnerArguments
 from pipecat.runner.utils import create_transport
-from pipecat.services.kokoro.tts import KokoroTTSService
-from pipecat.services.ollama.llm import OLLamaLLMService
-from pipecat.services.whisper.stt import WhisperSTTService
-from pipecat.transcriptions.language import Language
 from pipecat.transports.base_transport import BaseTransport, TransportParams
 from pipecat.workers.runner import WorkerRunner
 
+from access import add_access
+from auth import Auth
+from guard import Guard, is_loopback
+from instructions import Instructions
+from llm import llm_service, log_filter, warm_llm
+from mcp_config import Confirmations, load
+from mcp_tools import McpTools
 from mic import MicSession, idle_seconds, screen_locked
-from t3_client import T3Client, T3Error
-from t3_voice import T3VoiceProcessor
+from oauth import OAuth
+from settings import Providers, ToolServers, data_dir
+from speech import (
+    DEFAULT_VOICE,
+    ROOT,
+    VOICES,
+    MicGate,
+    VoiceUpdateFrame,
+    preview,
+    stt_service,
+    tts_service,
+    voice_settings,
+)
+from store import Store
+from transcript import Hear, Recorder, Reply, TypedTurns, past_messages
+from web import add_api, add_page
 
-load_dotenv()  # the environment and the saved config win over server/.env
-
-MODE = os.getenv("VOICE_MODE", "local")
-if MODE not in ("local", "t3"):
-    raise SystemExit("VOICE_MODE must be local or t3")
-T3 = T3Client() if MODE == "t3" else None  # shared by every session
-if T3:
-    T3.clean_up()
-    T3.revoke_old_sessions()
-
-ROOT = Path(__file__).resolve().parent.parent
-OLLAMA_URL = os.getenv("OLLAMA_URL", "http://127.0.0.1:11434")
-OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen3.5:4b")
-WHISPER_MODEL = os.getenv("WHISPER_MODEL", "large-v3-turbo")
-KOKORO_VOICE = os.getenv("KOKORO_VOICE", "af_heart")
-KOKORO_DIR = ROOT / "models" / "kokoro"
 CLIENT_DIR = ROOT / "client" / "dist"
 IDLE_SECONDS = idle_seconds(os.getenv("VOICE_IDLE_SECONDS"))
-# Only one page may use the microphone; a newer one ends the older session.
-ACTIVE: set[WorkerRunner] = set()
-PREVIEW_TEXT = "Hi, this is how I sound. What would you like to talk about?"
 METRICS_FILE = ROOT / "logs" / "metrics.jsonl"
-
-SYSTEM_PROMPT = (
-    "You are a helpful voice assistant running entirely on the user's own computer. "
-    "Your replies are spoken aloud: use plain sentences with no emojis, lists or markdown. "
-    "Keep replies to one to three short sentences unless the user asks for more."
-)
-
-# Models load once per process and are shared by every session, so reconnecting
-# (or opening a second tab) never puts a second Whisper on the GPU.
-logger.info(f"Loading Whisper {WHISPER_MODEL} on CUDA")
-_whisper = WhisperModel(WHISPER_MODEL, device="cuda", compute_type="int8_float16")
-list(_whisper.transcribe(np.zeros(16000, dtype=np.float32), language="en")[0])  # warm CUDA
-
-
-class SharedWhisperSTTService(WhisperSTTService):
-    """WhisperSTTService that reuses the process-wide model."""
-
-    _discard_up_to = 0
-
-    def _load(self):
-        self._model = _whisper
-
-    def discard_pending(self):
-        """Forget speech that hasn't been transcribed and passed on yet."""
-        self._speech_buffer.stop()
-        self._discard_up_to = self._segment_count
-
-    async def _push_segment_frames(self, audio: bytes):
-        if self._transcribing_segment > self._discard_up_to:
-            await super()._push_segment_frames(audio)
-
-
-class MicGate(FrameProcessor):
-    """Drop microphone audio unless the user has turned the microphone on."""
-
-    def __init__(self):
-        super().__init__()
-        self.muted = True  # until the client's Start talking
-        self._rate = 16000
-
-    async def process_frame(self, frame: Frame, direction: FrameDirection):
-        await super().process_frame(frame, direction)
-        if isinstance(frame, InputAudioRawFrame):
-            self._rate = frame.sample_rate
-            if self.muted:
-                return
-        await self.push_frame(frame, direction)
-
-    async def mute(self):
-        """Close the gate, then end any half-heard speech with a second of silence.
-
-        With the browser sending nothing, voice activity detection would
-        otherwise stay in mid-sentence and join it to what is said after unmuting.
-        """
-        self.muted = True
-        chunk = bytes(self._rate // 50 * 2)
-        for _ in range(50):
-            await self.push_frame(InputAudioRawFrame(chunk, self._rate, 1))
-
-
-_kokoro = Kokoro(str(KOKORO_DIR / "kokoro-v1.0.onnx"), str(KOKORO_DIR / "voices-v1.0.bin"))
-# Replies are in English, so offer only the American and British voices.
-VOICES = [v for v in _kokoro.get_voices() if v.startswith(("af_", "am_", "bf_", "bm_"))]
-DEFAULT_VOICE = KOKORO_VOICE if KOKORO_VOICE in VOICES else "af_heart"
-
-
-def voice_settings(voice: str) -> KokoroTTSService.Settings:
-    language = Language.EN_GB if voice.startswith("b") else Language.EN
-    return KokoroTTSService.Settings(voice=voice, language=language)
-
-
-class VoiceUpdateFrame(TTSUpdateSettingsFrame, UninterruptibleFrame):
-    """A voice change that survives an interruption happening around it."""
-
-
-class SharedKokoroTTSService(KokoroTTSService):
-    """KokoroTTSService that reuses one ONNX session (CPU, so no extra VRAM)."""
-
-    def __init__(self, **kwargs):
-        super().__init__(
-            model_path=str(KOKORO_DIR / "kokoro-v1.0.onnx"),
-            voices_path=str(KOKORO_DIR / "voices-v1.0.bin"),
-            **kwargs,
-        )
-        self._kokoro = _kokoro
-
-
-def warm_llm() -> None:
-    """Load the LLM into Ollama so the first reply doesn't pay the load time."""
-    body = json.dumps({"model": OLLAMA_MODEL, "keep_alive": "10m"}).encode()
-    try:
-        urllib.request.urlopen(f"{OLLAMA_URL}/api/generate", body, timeout=120).read()
-    except OSError as error:
-        logger.error(f"Ollama warmup failed at {OLLAMA_URL}: {error}")
+MAX_TYPED = 8000
+PROVIDERS = Providers()
+SERVERS = ToolServers()
+STORE = Store(data_dir() / "chats.db")
+AUTH = Auth()
+INSTRUCTIONS = Instructions()
+OAUTH = OAuth()
+# Only one page may use the microphone; a newer one ends the older session.
+ACTIVE: dict = {}  # the running session: its runner and how to end it
 
 
 class MetricsFile(BaseObserver):
@@ -215,34 +115,49 @@ def record(**fields) -> None:
         file.write(json.dumps({"time": round(time.time(), 3), **fields}) + "\n")
 
 
+def blocked_reason(provider, chat: dict | None, consent: str | None) -> str:
+    """Why this session must not call the model, or ''."""
+    if not provider.enabled:
+        return f"{provider.name} is turned off. Choose another model, or turn it on in Settings."
+    if provider.problem:
+        return f"{provider.name}: {provider.problem.lower()}. Set it up in Settings."
+    agreed = {consent, *(chat["shared"] if chat else [])}
+    if not provider.local and provider.origin not in agreed:
+        return f"Nothing is sent to {provider.name} until you agree to share this chat."
+    return ""
+
+
 async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> None:
-    """Run the voice bot for one session."""
+    """Run one session."""
     body = runner_args.body if isinstance(runner_args.body, dict) else {}
     voice = body.get("voice") if body.get("voice") in VOICES else DEFAULT_VOICE
-    logger.info(f"Starting bot with voice {voice} ({MODE} mode)")
-    warmup = asyncio.create_task(T3.connect() if T3 else asyncio.to_thread(warm_llm))
+    chat_id = body.get("chat") if isinstance(body.get("chat"), str) else None
+    chat = STORE.chat(chat_id) if chat_id else None
+    provider = PROVIDERS.get(body.get("provider") or (chat and chat["provider"]))
+    consent = body.get("consent") if body.get("consent") == provider.origin else None
+    blocked = blocked_reason(provider, chat, consent)
+    logger.info(f"Starting session with voice {voice}, model {provider.model}")
+    if not provider.local:
+        logger.warning("This session sends the chat and tool results off this computer")
+    if chat and not blocked:
+        STORE.use(chat["id"], provider.id, consent)
 
-    stt = SharedWhisperSTTService(
-        settings=WhisperSTTService.Settings(model=WHISPER_MODEL, language="en"),
-    )
-    if T3:
-        llm = T3VoiceProcessor(T3)
-    else:
-        llm = OLLamaLLMService(
-            base_url=f"{OLLAMA_URL}/v1",
-            settings=OLLamaLLMService.Settings(
-                model=OLLAMA_MODEL,
-                system_instruction=SYSTEM_PROMPT,
-                # Qwen 3.5 thinks by default, which delays speech by many seconds.
-                extra={"reasoning_effort": "none"},
-            ),
-        )
-    tts = SharedKokoroTTSService(settings=voice_settings(voice))
+    stt = stt_service()
+    llm = llm_service(provider, INSTRUCTIONS.prompt())
+    warmup = asyncio.create_task(warm_llm(llm, provider))
+    tts = tts_service(voice)
 
-    context = LLMContext()
+    past = past_messages(STORE.messages(chat["id"])) if chat else []
+    context = LLMContext(list(past))
     # Defaults give Silero VAD, Smart Turn v3 end-of-turn and interruptions.
     user_aggregator, assistant_aggregator = LLMContextAggregatorPair(context)
 
+    async def notify(payload: dict):
+        await worker.rtvi.send_server_message(payload)
+
+    recorder = Recorder(STORE, notify, chat and chat["id"], provider, consent)
+    hear = Hear(recorder, bool(blocked))
+    hear.already(context.get_messages())
     gate = MicGate()
     mic = MicSession(IDLE_SECONDS)
     pipeline = Pipeline(
@@ -251,7 +166,9 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
             gate,
             stt,
             user_aggregator,
+            hear,
             llm,
+            Reply(recorder),
             tts,
             transport.output(),
             assistant_aggregator,
@@ -278,49 +195,35 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
         observers=[latency, MetricsFile(), Activity(mic)],
     )
     runner = WorkerRunner(handle_sigint=runner_args.handle_sigint)
-    for previous in list(ACTIVE):
-        await previous.cancel()
-    ACTIVE.add(runner)
+
+    async def end_session(reason: str):
+        """Tell the page first: it can take minutes to notice a closed connection."""
+        try:
+            await notify({"type": "ended", "reason": reason})
+            await asyncio.sleep(0.3)  # let it leave
+        finally:
+            await runner.cancel()
+
+    await end_sessions("Voice was connected from another window or device.")
+    ACTIVE[runner] = end_session
     await runner.add_workers(worker)
 
-    def t3_listener(name, data):
-        kind = "t3-mode" if name == "mode" else "t3-event"
-        payload = {"type": kind, **data} if name == "mode" else {"type": kind, "name": name, "data": data}
-        task = asyncio.create_task(worker.rtvi.send_server_message(payload))
-        sends.add(task)
-        task.add_done_callback(sends.discard)
+    # The desktop's screen lock is about someone at the desk. A phone signed in from
+    # elsewhere locks itself, and the page releases its microphone then.
+    remote = body.get("remote") is True
+    password = AUTH.stamp()
+    locked = False
+    # A change needs a click on the page; a locked screen means nobody is there.
+    confirmations = Confirmations(notify, lambda: not locked)
 
-    sends: set[asyncio.Task] = set()
+    async def emit(event: dict):
+        if event.get("type") == "tool":
+            await recorder.tool(event["call"], event["server"], event["tool"],
+                                event["status"], event["fields"])
+        else:  # a question for the page
+            await notify(event)
 
-    async def interrupt():
-        """Stop the reply. Sent from the step before the LLM, as barge-in is: a
-        processor's own broadcast would not cancel the reply it is reading."""
-        await user_aggregator.broadcast_interruption()
-
-    async def t3_do(action):
-        """Run a change to the T3 attachment, then report where it ended up."""
-        try:
-            await action
-        except T3Error as error:
-            logger.error(f"T3: {error}")
-            T3.emit("error", message=str(error))
-            T3.announce()
-
-    async def watch_attachment():
-        looks = 0
-        while True:
-            await asyncio.sleep(0.5)
-            looks += 1
-            try:
-                move = await T3.follow_step() if T3.follow else None
-                if move:
-                    T3.release()  # the old turn keeps running
-                    await interrupt()  # but is heard no more
-                    await t3_do(T3.move(*move))
-                elif looks % 6 == 0:
-                    await T3.check()
-            except (T3Error, ConnectionError, TimeoutError) as error:
-                logger.warning(f"T3 watch: {type(error).__name__}: {error}")
+    tools = McpTools([], confirmations, emit, OAUTH)
 
     async def silence():
         """Close the gate and forget anything half-heard."""
@@ -329,120 +232,103 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
         await user_aggregator.reset()
         await gate.mute()
 
-    def withdraw():
-        """Nobody is known to be there: ask again, and take the tools back."""
-        if T3:
-            T3.revoke_consent()
-            T3.lock_down()
-
     async def mic_off(reason: str):
         logger.info(f"Microphone off: {reason}")
         await silence()
-        withdraw()
-        await worker.rtvi.send_server_message({"type": "mic-off", "reason": reason})
+        await notify({"type": "mic-off", "reason": reason})
 
     async def guard_microphone():
-        locked = False
+        nonlocal locked
         looks = 0
         while True:
             await asyncio.sleep(0.5)
             looks += 1
             try:
-                if looks % 4 == 0:
+                if looks % 4 == 0 and AUTH.stamp() != password:
+                    logger.info("The password changed; ending the session")
+                    await end_session("The sign-in password changed.")
+                    return
+                if looks % 4 == 0 and not remote:
                     was, locked = locked, await asyncio.to_thread(screen_locked) is True
                     if locked and not was:
+                        confirmations.deny_all()
                         await mic_off("locked")
                 if mic.idle_expired():
                     await mic_off("idle")
-                elif mic.left_off():
-                    withdraw()
             except Exception as error:  # the guard must outlive any one failure
                 logger.error(f"Microphone guard: {type(error).__name__}: {error}")
                 await silence()
 
-    watcher = guard = None
+    async def connect_tools():
+        nonlocal tools
+        servers, problems = load(SERVERS.path)
+        for problem in problems:
+            logger.error(f"MCP settings: {problem}")
+        tools = McpTools(servers, confirmations, emit, OAUTH)
+        context.set_tools(ToolsSchema(standard_tools=await tools.connect()))
+        problems = [{"name": "settings", "tools": 0, "problem": p} for p in problems]
+        await notify({"type": "servers", "servers": tools.status + problems})
+
+    @llm.event_handler("on_function_calls_started")
+    async def on_tools_started(llm, calls):
+        await worker.queue_frames([TTSSpeakFrame("One moment.", append_to_context=False)])
+
+    @llm.event_handler("on_error")
+    async def on_llm_error(llm, error):
+        await recorder.problem(error.error)  # already in safe words
+
+    connecting = None
+    typed: set[asyncio.Task] = set()
     mic_requests = 0
+
+    turns = TypedTurns(recorder, user_aggregator, worker)
+
+    async def say(text: str):
+        if connecting:
+            await asyncio.wait({connecting})  # so the first message has its tools
+        await turns.say(text)
 
     @worker.rtvi.event_handler("on_client_ready")
     async def on_client_ready(rtvi):
-        nonlocal guard, watcher
-        guard = guard or asyncio.create_task(guard_microphone())
-        if T3:
-            T3.revoke_consent()  # a confirmation never carries to a new page
-            T3.listeners.add(t3_listener)
-            watcher = watcher or asyncio.create_task(watch_attachment())
-            # Greet at once, without spending a T3 turn; speak again only on failure.
-            greeting = TTSSpeakFrame("Ready to talk with T3.", append_to_context=False)
-            await worker.queue_frames([greeting])
-            try:
-                await warmup
-                await t3_do(T3.reset())  # the voice thread starts without tools
-            except T3Error as error:
-                logger.error(f"T3: {error}")
-                T3.emit("error", message=str(error))
-                failure = TTSSpeakFrame("I can't reach T3 right now.", append_to_context=False)
-                await worker.queue_frames([failure])
-            return
-        await warmup
-        context.add_message({"role": "user", "content": "Greet me in one short sentence."})
-        await worker.queue_frames([LLMRunFrame()])
+        nonlocal connecting
+        await notify({"type": "session", "chat": recorder.chat, "provider": provider.public(),
+                      "blocked": blocked})
+        if not blocked:
+            connecting = connecting or asyncio.create_task(connect_tools())
+        missing = await warmup
+        if missing and not blocked:
+            await notify({"type": "problem", "problem": missing})
 
     @worker.rtvi.event_handler("on_client_message")
     async def on_client_message(rtvi, message):
+        nonlocal mic_requests
+        if message.type == "stop-speaking":
+            await user_aggregator.broadcast_interruption()
+            return
         if not isinstance(message.data, dict):
             return
-        if message.type == "set-mode" and T3:
-            mode = message.data.get("mode")
-            if mode == "developer" and message.data.get("confirmed") is not True:
-                return
-            if mode in ("chat", "developer"):
-                await interrupt()  # stop the reply in progress
-                await t3_do(T3.set_mode(mode))
-            return
-        if message.type == "list-threads" and T3:
-            try:
-                threads = await T3.threads()
-            except T3Error as error:
-                T3.emit("error", message=str(error))
-                return
-            await rtvi.send_server_message({"type": "t3-threads", "threads": threads})
-            return
-        if message.type in ("set-target", "start-fresh") and T3:
-            if message.data.get("confirmed") is True:
-                mic.confirmed()
-            thread_id = message.data.get("threadId")
-            if thread_id is not None and not isinstance(thread_id, str):
-                return
-            T3.release()  # the old turn keeps running
-            await interrupt()  # but is heard no more
-            if message.type == "start-fresh":
-                await t3_do(T3.start_fresh())
-            elif message.data.get("follow") is True:
-                await t3_do(T3.follow_t3(message.data.get("confirmed") is True))
-            else:
-                await t3_do(T3.attach(thread_id, message.data.get("confirmed") is True))
-            return
-        if message.type == "mic":
-            nonlocal mic_requests
+        if message.type == "confirm":
+            confirmations.answer(message.data.get("id"), message.data.get("ok"))
+        elif message.type == "text" and not blocked:
+            text = message.data.get("text")
+            if isinstance(text, str) and text.strip():
+                task = asyncio.create_task(say(text.strip()[:MAX_TYPED]))
+                typed.add(task)
+                task.add_done_callback(typed.discard)
+        elif message.type == "mic":
             mic_requests += 1
             request = mic_requests
-            if message.data.get("muted") is not False:
+            if message.data.get("muted") is not False or blocked:
                 await silence()
-            elif await asyncio.to_thread(screen_locked) is True:
+            elif not remote and await asyncio.to_thread(screen_locked) is True:
                 await mic_off("locked")
             elif request == mic_requests:  # not muted again while looking
                 mic.start()
                 gate.muted = False
-            return
-        if message.type == "stop-speaking":
-            await interrupt()
-            return
-        if message.type != "set-voice":
-            return
-        voice = message.data.get("voice")
-        if voice in VOICES:
-            logger.info(f"Voice set to {voice}")
-            await worker.queue_frames([VoiceUpdateFrame(delta=voice_settings(voice))])
+        elif message.type == "set-voice" and message.data.get("voice") in VOICES:
+            chosen = message.data["voice"]
+            logger.info(f"Voice set to {chosen}")
+            await worker.queue_frames([VoiceUpdateFrame(delta=voice_settings(chosen))])
 
     @transport.event_handler("on_client_connected")
     async def on_client_connected(transport, client):
@@ -451,27 +337,35 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
     @transport.event_handler("on_client_disconnected")
     async def on_client_disconnected(transport, client):
         logger.info("Client disconnected")
-        if T3 and T3.pinned:
-            T3.release()  # closing the page doesn't stop another thread's turn
+        confirmations.deny_all()
+        await recorder.interrupted()
         await runner.cancel()
+
+    # From the start: a page that never says it is ready is watched too.
+    guard = asyncio.create_task(guard_microphone())
 
     try:
         await runner.run()
     finally:
-        ACTIVE.discard(runner)
-        if guard:
-            guard.cancel()
-        if T3:
-            if watcher:
-                watcher.cancel()
-            T3.listeners.discard(t3_listener)
-            if not ACTIVE:  # a newer page has taken over otherwise
-                T3.revoke_consent()
-                await t3_do(T3.reset())
+        ACTIVE.pop(runner, None)
+        confirmations.deny_all()
+        await recorder.interrupted()
+        for task in (guard, connecting, warmup, *typed):
+            if task:
+                task.cancel()
+        await tools.close()
+
+
+def quiet_logging() -> None:
+    """The runner logs at DEBUG, which writes speech and tool results to disk."""
+    level = os.getenv("LOG_LEVEL", "INFO")
+    logger.remove()
+    logger.add(sys.stderr, level=level, filter=lambda r: level == "DEBUG" or log_filter(r))
 
 
 async def bot(runner_args: RunnerArguments):
     """Main bot entry point."""
+    quiet_logging()
     transport = await create_transport(
         runner_args,
         {"webrtc": lambda: TransportParams(audio_in_enabled=True, audio_out_enabled=True)},
@@ -479,88 +373,58 @@ async def bot(runner_args: RunnerArguments):
     await run_bot(transport, runner_args)
 
 
-class LocalOnly:
-    """Keep the page to this server, and other websites away from it.
+async def end_sessions(reason: str = "You signed out."):
+    for end_session in list(ACTIVE.values()):
+        await end_session(reason)
 
-    The runner allows any origin, so without this any page open in the browser
-    could start a voice session here.
-    """
 
-    CSP = b"default-src 'self'; img-src 'self' data:; media-src 'self' blob:"
+def choose_listening(arguments: list[str]) -> dict:
+    """Where to listen. --host or VOICE_HOST decide if given; else the saved setting."""
+    given = os.getenv("VOICE_HOST", "")
+    for index in reversed(range(len(arguments))):  # taken out, and put back as one
+        if arguments[index] == "--host" and index + 1 < len(arguments):
+            given = arguments[index + 1]
+            del arguments[index:index + 2]
+        elif arguments[index].startswith("--host="):
+            given = arguments[index].partition("=")[2]
+            del arguments[index]
+    port = int(arguments[arguments.index("--port") + 1]) if "--port" in arguments else 7860
+    host = given or ("0.0.0.0" if AUTH.enabled and AUTH.network()["lan"] else "127.0.0.1")
+    if not given and host == "0.0.0.0" and not can_listen(host, port):
+        # Better up on this computer, where the setting can be changed, than not at all.
+        logger.error(f"Port {port} is taken on the network; serving this computer only")
+        host = "127.0.0.1"
+    arguments += ["--host", host]
+    return {"host": host, "lan": not is_loopback(host), "port": port, "fixed": bool(given)}
 
-    def __init__(self, app):
-        self.app = app
 
-    async def __call__(self, scope, receive, send):
-        async def send_with_csp(message):
-            if message["type"] == "http.response.start":
-                headers = [*message["headers"], (b"content-security-policy", self.CSP)]
-                message = {**message, "headers": headers}
-            await send(message)
-
-        if scope["type"] in ("http", "websocket") and not self.same_origin(scope):
-            if scope["type"] == "http":
-                response = Response("Forbidden", status_code=403)
-                await response(scope, receive, send)
-            else:
-                await send({"type": "websocket.close", "code": 1008})
-            return
-        await self.app(scope, receive, send_with_csp if scope["type"] == "http" else send)
-
-    @staticmethod
-    def same_origin(scope) -> bool:
-        headers = dict(scope["headers"])
-        host = headers.get(b"host", b"").decode("latin-1")
-        origin = headers.get(b"origin")
-        # The host check also defeats DNS rebinding.
-        if urlsplit(f"//{host}").hostname not in ("127.0.0.1", "localhost", "::1"):
+def can_listen(host: str, port: int) -> bool:
+    with socket.socket() as probe:
+        probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            probe.bind((host, port))
+        except OSError:
             return False
-        return origin is None or urlsplit(origin.decode("latin-1")).netloc == host
+    return True
 
 
-@cache
-def preview_wav(voice: str, phonemes: str) -> bytes:
-    samples, rate = _kokoro.create(phonemes, voice=voice, is_phonemes=True)
-    buffer = io.BytesIO()
-    sf.write(buffer, samples, rate, format="WAV", subtype="PCM_16")
-    return buffer.getvalue()
-
-
-def add_web_routes(app) -> None:
-    """Serve our web client and its voice API.
-
-    Must run before the Pipecat runner's main(): the first route that matches
-    wins, so our /client replaces the runner's prebuilt one.
-    """
-
-    @app.get("/api/voices")
-    async def voices():
-        return {
-            "voices": VOICES,
-            "default": DEFAULT_VOICE,
-            "mode": MODE,
-            "idleSeconds": IDLE_SECONDS,
-        }
-
-    @app.get("/api/voices/{voice}/preview")
-    async def preview(voice: str):
-        if voice not in VOICES:
-            raise HTTPException(404)
-        # Phonemize on the event loop, like live replies (espeak isn't
-        # thread-safe); run the model off it so a preview doesn't stall audio.
-        lang = "en-gb" if voice.startswith("b") else "en-us"
-        phonemes = _kokoro.tokenizer.phonemize(PREVIEW_TEXT, lang)
-        audio = await asyncio.to_thread(preview_wav, voice, phonemes)
-        return Response(audio, media_type="audio/wav")
-
-    if not (CLIENT_DIR / "index.html").is_file():
-        raise SystemExit("Web client not built: cd client && npm ci && npm run build")
-    app.mount("/client", StaticFiles(directory=CLIENT_DIR, html=True))
+async def restart():
+    """Start over in the same process, to listen where the settings now say."""
+    await asyncio.sleep(0.3)  # let the answer reach the page
+    await end_sessions("Restarting to apply the network setting. Connect again in a moment.")
+    logger.info("Restarting to apply the network setting")
+    os.execv(sys.executable, sys.orig_argv)
 
 
 if __name__ == "__main__":
     from pipecat.runner.run import app, main
 
-    app.add_middleware(LocalOnly)
-    add_web_routes(app)
+    listening = choose_listening(sys.argv)
+    if listening["lan"] and not AUTH.enabled:
+        raise SystemExit("Listening on the network needs a sign-in: run "
+                         "scripts/password.sh set, or unset VOICE_HOST and use Settings, Access")
+    app.add_middleware(Guard, auth=AUTH, on_sign_out=end_sessions)
+    add_api(app, STORE, PROVIDERS, SERVERS, INSTRUCTIONS, OAUTH)
+    add_access(app, AUTH, listening, restart)
+    add_page(app, CLIENT_DIR, VOICES, DEFAULT_VOICE, IDLE_SECONDS, preview, AUTH)
     main()

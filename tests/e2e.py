@@ -97,8 +97,6 @@ with sync_playwright() as p:
           const b64 = await new Promise((r) => { const f = new FileReader();
             f.onload = () => r(f.result.split(',')[1]); f.readAsDataURL(blob); });
           return {segments: t.segments, ice: window.__ice, audio: b64,
-            transcript: [...document.querySelectorAll('#transcript p')]
-              .map((p) => `${p.className}: ${p.textContent}`),
             messages: t.messages};
         }"""
     )
@@ -106,5 +104,4 @@ with sync_playwright() as p:
     data["request_hosts"] = sorted(hosts)
     data["console_errors"] = errors
     (out / "browser.json").write_text(json.dumps(data, indent=1))
-    print(json.dumps(data["transcript"]))
     browser.close()

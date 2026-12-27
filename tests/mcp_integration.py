@@ -1,0 +1,234 @@
+"""The MCP layer against a real server: server/.venv/bin/python tests/mcp_integration.py
+
+Needs no GPU, model, T3 or browser.
+"""
+
+import asyncio
+import json
+import os
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent / "server"))
+
+from loguru import logger  # noqa: E402
+from pipecat.services.llm_service import FunctionCallParams  # noqa: E402
+from pipecat.services.openai.base_llm import BaseOpenAILLMService as OpenAILLMService  # noqa: E402
+
+from llm import NO_ANSWER, LLMService  # noqa: E402
+from mcp_config import MAX_RESULT, Confirmations, load  # noqa: E402
+from mcp_tools import DECLINED, TIMED_OUT, UNKNOWN, McpTools  # noqa: E402
+
+logger.remove()
+TOKEN = "test-token-not-secret"
+
+
+def free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+async def call(tool, **arguments):
+    results = []
+
+    async def done(result, **kwargs):
+        results.append(result)
+
+    await tool.handler(
+        FunctionCallParams(
+            function_name=tool.name, tool_call_id="t", arguments=arguments,
+            llm=None, pipeline_worker=None, context=None, result_callback=done,
+        )
+    )
+    return results[-1]
+
+
+async def empty_answers() -> None:
+    """The model service asks once more, then says it has no answer."""
+
+    async def run(*replies):
+        llm = LLMService(api_key="x", settings=LLMService.Settings(model="x"))
+        said, pending = [], list(replies)
+
+        async def push(frame, *args):
+            said.append(frame.text)
+
+        async def answer(service, context):
+            reply = pending.pop(0)
+            if reply:
+                await service._push_llm_text(reply)
+
+        llm.push_frame = push
+        original, OpenAILLMService._process_context = OpenAILLMService._process_context, answer
+        try:
+            await llm._process_context(None)
+        finally:
+            OpenAILLMService._process_context = original
+        return said, len(pending)
+
+    assert await run("Hello", "unused") == (["Hello"], 1)
+    assert await run("", "Hello") == (["Hello"], 0)
+    assert await run("", " ") == ([" ", NO_ANSWER], 0)
+    print("PASS  an empty answer is asked again once, then admitted")
+
+
+async def main(folder: Path) -> None:
+    log, token_file = folder / "calls", folder / "token"
+    token_file.write_text(TOKEN)
+    port = free_port()
+    env = {**os.environ, "MCP_TEST_TOKEN": TOKEN, "MCP_TEST_LOG": str(log)}
+    def start_web():
+        process = subprocess.Popen(
+            [sys.executable, HERE / "mcp_test_server.py", "--port", str(port)], env=env
+        )
+        for _ in range(100):
+            try:
+                socket.create_connection(("127.0.0.1", port), 0.2).close()
+                break
+            except OSError:
+                time.sleep(0.1)
+        return process
+
+    web = start_web()
+    url = f"http://127.0.0.1:{port}/mcp"
+    settings = folder / "mcp.json"
+    settings.write_text(json.dumps({"mcpServers": {
+        "notes": {"url": url, "bearerTokenFile": str(token_file), "timeout": 2,
+                  "allow": ["list_notes", "read_note", "slow_report", "long_text"],
+                  "confirm": ["delete_note", "slow_write"]},
+        "badtoken": {"url": url, "headers": {"authorization": "Bearer wrong"},
+                     "allow": ["list_notes"]},
+        "down": {"url": f"http://127.0.0.1:{free_port()}/mcp", "allow": ["x"]},
+        "stdio": {"command": sys.executable, "args": [str(HERE / "mcp_test_server.py"), "--stdio"],
+                  "env": {"MCP_TEST_LOG": str(log)}, "allow": ["secret_admin"]},
+    }}))  # fmt: skip
+    servers, problems = load(settings)
+    assert len(servers) == 4 and not problems, problems
+
+    asked, armed, answer, events = [], [True], [None], []
+
+    async def notify(payload):
+        if payload["type"] == "confirm":
+            asked.append(payload)
+            if answer[0] is not None:
+                confirmations.answer(payload["id"], answer[0])
+
+    confirmations = Confirmations(notify, lambda: armed[0], timeout=1)
+
+    async def emit(payload):
+        assert "arguments" not in payload and "result" not in payload
+        events.append((payload["tool"], payload["status"]))
+
+    session = McpTools(servers, confirmations, emit)
+
+    def calls():
+        return [json.loads(line)["tool"] for line in log.read_text().split("\n") if line]
+
+    try:
+        tools = {t.name: t for t in await session.connect()}
+        status = {s["name"]: s for s in session.status}
+        assert set(tools) == {"list_notes", "read_note", "slow_report", "long_text",
+                              "delete_note", "slow_write", "secret_admin"}  # fmt: skip
+        assert status["notes"]["tools"] == 6 and not status["notes"]["problem"]
+        assert status["badtoken"]["tools"] == 0 and status["badtoken"]["problem"] == "sign-in refused", status
+        assert status["down"]["tools"] == 0 and status["down"]["problem"]
+        print("PASS  discovery; bad token and dead server only lose their own tools")
+
+        assert "milk" in await call(tools["read_note"], name="shopping")
+        print("PASS  an allowed read runs without asking")
+        assert not asked
+
+        for reply in (False, None):  # Deny, then no answer
+            answer[0] = reply
+            assert await call(tools["delete_note"], name="garage") == DECLINED
+        armed[0] = False  # microphone off: not even asked
+        answer[0] = True
+        before = len(asked)
+        assert await call(tools["delete_note"], name="garage") == DECLINED
+        assert len(asked) == before and "delete_note" not in calls()
+        armed[0], answer[0] = True, None
+        pending = asyncio.create_task(call(tools["delete_note"], name="garage"))
+        await asyncio.sleep(0.2)
+        confirmations.deny_all()  # mute, lock or disconnect
+        assert await pending == DECLINED and "delete_note" not in calls()
+        print("PASS  no delete without a click: denied, ignored, mic off, muted while asking")
+
+        answer[0] = True
+        assert await call(tools["delete_note"], name="garage") == "Deleted garage."
+        assert calls().count("delete_note") == 1
+        assert json.loads(asked[-1]["arguments"]) == {"name": "garage"}
+        assert tools["delete_note"].handler._pipecat_cancel_on_interruption is False
+        assert tools["read_note"].handler._pipecat_cancel_on_interruption is True
+        print("PASS  an approved delete runs once and is not cancelled by barge-in")
+
+        long = await call(tools["long_text"])
+        assert len(long) < MAX_RESULT + 20 and long.endswith("[cut off]")
+        assert await call(tools["slow_report"], seconds=5) == TIMED_OUT
+        task = asyncio.create_task(call(tools["slow_report"], seconds=1.5))
+        await asyncio.sleep(0.3)
+        task.cancel()  # what barge-in does to a read
+        assert (await asyncio.gather(task, return_exceptions=True))[0].__class__.__name__ == (
+            "CancelledError"
+        )
+        assert "eggs" in await call(tools["read_note"], name="shopping")
+        print("PASS  long results are cut, slow calls time out, and a cancelled call is harmless")
+
+        async def finished(count):
+            for _ in range(40):
+                if calls().count("slow_write_finished") == count:
+                    return True
+                await asyncio.sleep(0.1)
+            return False
+
+        answer[0] = True
+        assert await call(tools["slow_write"], seconds=2.5) == TIMED_OUT
+        assert await finished(1)
+        task = asyncio.create_task(call(tools["slow_write"], seconds=1))
+        await asyncio.sleep(0.4)
+        task.cancel()  # the page closed
+        await asyncio.gather(task, return_exceptions=True)
+        events.clear()
+        assert await finished(2)
+        for _ in range(40):  # the result reaches us after the server logs it
+            if events:
+                break
+            await asyncio.sleep(0.05)
+        assert events and events[-1][1].startswith("finished"), events
+        events.clear()
+        task = asyncio.create_task(call(tools["slow_report"], seconds=1))
+        await asyncio.sleep(0.3)
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        assert events[-1] == ("slow_report", "cancelled"), events
+        print("PASS  an approved change is not cut off by a timeout or a closed page")
+
+        web.terminate()
+        web.wait()
+        web = start_web()
+        assert "eggs" in await call(tools["read_note"], name="shopping")
+        print("PASS  a restarted server is reconnected")
+
+        task = asyncio.create_task(call(tools["slow_write"], seconds=1.5))
+        await asyncio.sleep(0.6)
+        web.kill()
+        web.wait()
+        assert await task == UNKNOWN
+        assert calls().count("slow_write_started") == 3  # never retried
+        result = await call(tools["read_note"], name="shopping")
+        assert "eggs" not in result and result
+        print("PASS  a lost server: a change is 'unknown' and not retried, a read just fails")
+    finally:
+        await session.close()
+        web.kill()
+
+
+with tempfile.TemporaryDirectory() as temporary:
+    asyncio.run(empty_answers())
+    asyncio.run(asyncio.wait_for(main(Path(temporary)), 120))
+print("MCP integration checks passed")

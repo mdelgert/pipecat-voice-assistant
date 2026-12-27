@@ -9,13 +9,13 @@ dir="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 case ${1:-} in
   enable)
     mkdir -p "$dir"
-    # systemd's PATH may not include where t3 is.
+    # systemd's PATH may not include where the MCP servers' launchers are.
     path="$HOME/.local/bin:/usr/local/bin:/usr/bin"
-    if t3="$(command -v t3)"; then path="$(dirname "$t3"):$path"; fi
+    if uvx="$(command -v uvx)"; then path="$(dirname "$uvx"):$path"; fi
     cat >"$dir/$UNIT" <<UNIT_FILE
 [Unit]
 Description=Pipecat voice assistant (backend only; the microphone stays off)
-After=graphical-session.target t3code.service
+After=graphical-session.target
 PartOf=graphical-session.target
 StartLimitIntervalSec=0
 
@@ -23,8 +23,7 @@ StartLimitIntervalSec=0
 WorkingDirectory=$ROOT
 Environment="PATH=$path"
 ExecStart="$ROOT/start.sh" --foreground
-ExecStopPost="$ROOT/stop.sh" --cleanup
-# T3 Code may come up after the login; keep trying.
+# The language model server may come up after the login; keep trying.
 Restart=on-failure
 RestartSec=15
 

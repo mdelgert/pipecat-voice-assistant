@@ -1,11 +1,20 @@
 import { PipecatClient } from "@pipecat-ai/client-js";
 import { SmallWebRTCTransport } from "@pipecat-ai/small-webrtc-transport";
+import { api } from "./api.js";
 import { createEvents } from "./events.js";
+import { createHistory } from "./history.js";
 import { MicManager } from "./media.js";
+import { createSettings } from "./settings.js";
+import { createTranscript } from "./transcript.js";
 import { createWave } from "./wave.js";
 
 const $ = (id) => document.getElementById(id);
 const VOICE_KEY = "voice-assistant.voice";
+const CHAT_KEY = "voice-assistant.chat";
+const SIDEBAR_KEY = "voice-assistant.sidebar";
+const MIC_START_KEY = "voice-assistant.mic-start"; // "on", or muted
+// Opened on the computer that runs the assistant, rather than from another device.
+const LOCAL_PAGE = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
 const MIC_HELP = {
   permissions: "Microphone is blocked. Allow it from the icon in the address bar, then try again.",
   "not-found": "No microphone found. Plug one in, then try again.",
@@ -30,8 +39,6 @@ const CONNECTION = {
 };
 
 const audio = $("bot-audio");
-let t3 = false; // T3 mode has its own screen: a waveform and no transcript
-let threads = []; // what the server says can be pinned
 let client = null;
 let phase = "ended"; // ended | connecting | ready
 let activity = "listening"; // listening | user | thinking | bot
@@ -44,10 +51,6 @@ let micError = null;
 let audioBlocked = false;
 let voice = null;
 let preview = null;
-// Only what the server has confirmed; null until it says this is T3 mode.
-let tools = null; // { mode: "chat" | "developer" | "unknown", developerAllowed }
-let switching = false;
-
 const wave = createWave($("wave"));
 const diagnostics = new Map(); // shown in the Events drawer
 
@@ -73,22 +76,35 @@ const log = createEvents({
   clear: $("events-clear"),
 });
 
-const store = {
-  get() {
+const stored = {
+  get(key) {
     try {
-      return localStorage.getItem(VOICE_KEY);
+      return localStorage.getItem(key);
     } catch {
       return null;
     }
   },
-  set(value) {
+  set(key, value) {
     try {
-      localStorage.setItem(VOICE_KEY, value);
+      if (value === null) localStorage.removeItem(key);
+      else localStorage.setItem(key, value);
     } catch {
       /* private window: the choice lasts until reload */
     }
   },
 };
+
+let chat = null; // the open chat's id; null until a new one has a message
+let shared = []; // origins this chat may be sent to
+let providers = { default: "", providers: [] };
+let providerId = null;
+let blocked = ""; // why this session can't talk to a model
+let toolsReady = false; // a message typed before then would wait, or be lost
+let settingsDirty = false;
+let sessionSeen = false; // the server has said whether this session may talk
+let autoMic = false; // the setting asks for the microphone once this connection is up
+const transcript = createTranscript($("messages"), $("empty"));
+const provider = () => providers.providers.find((p) => p.id === providerId);
 
 function offText() {
   if (offReason === "idle") {
@@ -108,229 +124,119 @@ function render() {
   document.body.dataset.mic = muted ? "off" : "on";
   $("status").textContent = state === "muted" ? offText() : LABELS[state];
   const ready = phase === "ready";
-  $("mute").disabled = !ready;
+  // Browsers give a page the microphone only over HTTPS or on localhost.
+  $("mute").disabled = !ready || !!blocked || !window.isSecureContext;
   $("mute").querySelector(".label").textContent = muted ? "Start talking" : "Mute";
   $("mute").title = muted ? "Turn the microphone on" : "Mute microphone";
   $("mute").setAttribute("aria-label", $("mute").title);
   $("mute").setAttribute("aria-pressed", String(muted));
-  $("text").disabled = $("send").disabled = !ready;
   $("stop").disabled = !ready || (activity !== "bot" && activity !== "thinking");
+  $("send").disabled = !ready || !!blocked || !toolsReady || !$("input").value.trim();
   const end = phase === "ended" ? "Connect" : "Disconnect";
   $("end").querySelector(".label").textContent = end;
   $("end").title = end;
   $("end").dataset.call = phase === "ended" ? "off" : "on";
   $("connection").textContent = CONNECTION[phase];
   $("connection").dataset.phase = phase;
-  const help = micError ? MIC_HELP[micError] : audioBlocked ? "Your browser paused audio." : "";
+  const help = !window.isSecureContext
+    ? "The microphone needs HTTPS. You can still type."
+    : micError ? MIC_HELP[micError] : audioBlocked ? "Your browser paused audio." : "";
   $("notice").hidden = !help;
   $("notice-text").textContent = help;
   $("notice-action").textContent = "Enable sound";
-  $("notice-action").hidden = !!micError; // Start talking is the way to try again
-  renderTools();
+  $("notice-action").hidden = !!micError || !window.isSecureContext; // Start talking is the way to try again
   diagnose("Connection", CONNECTION[phase]);
   diagnose("Microphone", micError ?? (muted ? "off" : live ? "on" : "starting"));
+  const model = provider();
+  $("remote").hidden = !model || model.local;
+  if (model && !model.local) $("remote").textContent = `Remote model: this chat is sent to ${new URL(model.base_url).host}.`;
   wave.redraw();
 }
 
-// Which conversation speech goes to, and what it may do there.
-function renderTarget() {
-  if (!t3) return;
-  const known = !!tools && phase === "ready";
-  $("target").hidden = !known;
-  $("unavailable").hidden = !known || tools.available;
-  $("unconfirmed").hidden = !known || !tools.available || tools.confirmed;
-  if (!known) return void (document.body.dataset.target = "");
-  const { pinned, available, mode } = tools;
-  const { follow, uncertain } = tools;
-  document.body.dataset.target = uncertain ? "uncertain" : pinned ? "pinned" : "dedicated";
-  const dedicated = { chat: "Chat (no tools)", developer: "Developer (tools on)", unknown: "tools unconfirmed" };
-  const where = !available
-    ? "Conversation unavailable"
-    : pinned
-      ? `${follow ? "" : "Pinned · "}May have full access`
-      : `Dedicated · ${dedicated[mode]}`;
-  $("target").textContent = !follow
-    ? where
-    : uncertain
-      ? "Following T3 · Not sure where you are, nothing is sent"
-      : `Following T3 · ${where}`;
-  $("mode-hint").textContent = pinned
-    ? "Set by T3 for this thread. It may have full access."
-    : "";
-  renderAttachment();
+/* ---------- tools ---------- */
+
+let question = null; // the confirmation on screen
+
+function showServers(servers) {
+  const broken = servers.filter((s) => s.problem);
+  const ready = servers.filter((s) => s.tools).map((s) => s.name);
+  const parts = ready.length ? [`Tools: ${ready.join(", ")}`] : [];
+  // Some messages already start with the server's name.
+  parts.push(...broken.map((s) => `${s.name}: ${s.problem.replace(`${s.name}: `, "")}`));
+  $("tools").textContent = parts.join(" · ");
+  $("tools").hidden = !parts.length;
+  $("tools").className = broken.length ? "error" : "";
+  for (const { name, tools, problem } of servers) log.add("mcp server", { name, tools, problem });
 }
 
-function renderAttachment() {
-  const current = tools?.follow ? "follow" : (tools?.pinned ?? "");
-  const options = [new Option("Dedicated voice thread (default)", "")];
-  options.push(...threads.map(({ id, label }) => new Option(label, id)));
-  if (current && current !== "follow" && !threads.some(({ id }) => id === current)) {
-    options.push(new Option($("title").textContent || "Unavailable conversation", current));
-  }
-  options.splice(1, 0, new Option("Follow T3 (whichever thread you open)", "follow"));
-  $("attachment").replaceChildren(...options);
-  $("attachment").value = current;
-  $("attachment").disabled = !tools || phase !== "ready" || switching;
+function ask({ id, server, tool, arguments: args }) {
+  const dialog = $("confirm");
+  closeQuestion();
+  question = id;
+  $("confirm-server").textContent = server;
+  $("confirm-tool").textContent = tool;
+  $("confirm-arguments").textContent = args;
+  // A click already on its way to another button must not approve anything.
+  $("confirm-allow").disabled = true;
+  setTimeout(() => question === id && ($("confirm-allow").disabled = false), 700);
+  dialog.returnValue = "";
+  dialog.showModal();
+  log.add("confirmation asked", { server, tool });
 }
 
-// threadId: a thread to pin, "follow", or nothing for the dedicated thread.
-function setTarget(threadId, confirmed = false) {
-  if (!client || phase !== "ready") return;
-  fail("");
-  switching = true;
-  const follow = threadId === "follow";
-  log.add("target requested", { follow, pinned: !follow && !!threadId });
-  client.sendClientMessage(
-    "set-target",
-    follow ? { follow, confirmed } : { threadId: threadId || null, confirmed }
-  );
-  renderTools();
+function closeQuestion() {
+  question = null;
+  if ($("confirm").open) $("confirm").close("");
 }
 
-function confirmTarget(threadId, name) {
-  $("target-name").textContent = name;
-  $("target-confirm").returnValue = "";
-  $("target-confirm").onclose = () => {
-    if ($("target-confirm").returnValue === "ok") setTarget(threadId, true);
-    else renderAttachment();
-  };
-  $("target-confirm").showModal();
-}
-
-function openSettings() {
-  if (t3 && phase === "ready") client?.sendClientMessage("list-threads", {});
-  $("settings").showModal();
-}
-
-function renderTools() {
-  renderTarget();
-  diagnose("Tool mode", tools && phase === "ready" && !tools.pinned ? tools.mode : "—");
-  const shown = !!tools && phase === "ready";
-  $("modes").hidden = !shown;
-  $("mode-status").hidden = !shown;
-  document.body.dataset.tools = shown ? tools.mode : "";
-  if (!shown) return;
-  const { mode, developerAllowed } = tools;
-  $("mode-chat").setAttribute("aria-pressed", String(mode === "chat"));
-  $("mode-developer").setAttribute("aria-pressed", String(mode === "developer"));
-  const pinned = !!tools.pinned;
-  $("mode-chat").disabled = switching || pinned;
-  $("mode-developer").disabled = switching || pinned || !developerAllowed;
-  // A pinned thread's tools are T3's business: never claim they are off.
-  $("modes").hidden = $("mode-status").hidden = pinned;
-  $("mode-developer").title = developerAllowed
-    ? ""
-    : "Disabled on the server. Start it with T3_ALLOW_TOOLS=1 to allow this.";
-  $("mode-status").textContent = switching
-    ? "Switching…"
-    : { chat: "Tools off", developer: "Tools on", unknown: "Tools unconfirmed" }[mode];
-}
-
-function requestMode(mode) {
-  if (!client || phase !== "ready" || switching) return;
-  fail("");
-  switching = true;
-  log.add("mode requested", { mode });
-  client.sendClientMessage("set-mode", { mode, confirmed: mode === "developer" });
-  renderTools();
-}
+$("confirm").onclose = () => {
+  if (question === null) return;
+  const ok = $("confirm").returnValue === "allow";
+  if (phase === "ready") client?.sendClientMessage("confirm", { id: question, ok });
+  log.add("confirmation answered", { allowed: ok });
+  question = null;
+};
 
 function serverMessage(message) {
-  if (message?.type === "mic-off") {
-    micOff(message.reason);
-  } else if (message?.type === "t3-mode") {
-    tools = {
-      mode: message.mode,
-      developerAllowed: message.developerAllowed === true,
-      pinned: message.pinned ?? null,
-      available: message.available !== false,
-      confirmed: message.confirmed !== false,
-      follow: message.follow === true,
-      uncertain: message.uncertain ?? null,
-    };
-    $("title").textContent = document.title =
-      message.title || (tools.available ? "Voice assistant" : "No conversation");
-    // "unknown" is also the step in the middle of a switch.
-    if (message.mode !== "unknown" || tools.pinned || tools.follow) switching = false;
-    const { mode, follow, uncertain, available } = tools;
-    log.add("tool mode", { mode, follow, uncertain, pinned: !!tools.pinned, available });
+  if (message?.type === "session") {
+    sessionSeen = true;
+    blocked = message.blocked;
+    fail(blocked);
     render();
-  } else if (message?.type === "t3-threads") {
-    threads = message.threads;
-    renderAttachment();
-  } else if (message?.type === "t3-event") {
-    log.add(message.name, message.data);
-    if (message.name === "error") {
-      switching = false;
-      fail(message.data?.message ?? "Something went wrong.");
-      renderTools();
-    }
-  }
+    maybeStartMic();
+  } else if (message?.type === "problem") {
+    fail(message.problem);
+  } else if (message?.type === "servers") {
+    toolsReady = true;
+    showServers(message.servers);
+    render();
+  } else if (message?.type === "chat") {
+    chat = message.chat.id;
+    shared = message.chat.shared;
+    stored.set(CHAT_KEY, chat);
+    $("title").textContent = message.chat.title;
+    history.select(chat);
+    history.load();
+  } else if (message?.type === "message") {
+    if (message.message.chat === chat) transcript.upsert(message.message);
+    if (message.message.role === "user") history.load();
+  } else if (message?.type === "delta") transcript.delta(message.id, message.text);
+  else if (message?.type === "mic-off") micOff(message.reason);
+  else if (message?.type === "ended") sessionEnded(message.reason);
+  else if (message?.type === "confirm") ask(message);
+  else if (message?.type === "confirm-closed" && message.id === question) closeQuestion();
+}
+
+// The server is closing this session: signed out, or taken over elsewhere.
+async function sessionEnded(reason) {
+  await end();
+  await api("GET", "voices").catch(() => {}); // goes to the sign-in page if signed out
+  fail(reason);
 }
 
 function fail(message) {
   $("error").textContent = message;
   $("error").hidden = !message;
-}
-
-/* ---------- transcript ---------- */
-
-let botLine = null;
-let unspoken = []; // sentences announced by the bot that haven't finished playing
-
-// A shorter or taller transcript (the Events drawer, a notice, the window)
-// must not lose the reader's place at the bottom.
-let pinned = true;
-const gap = (box) => box.scrollHeight - box.scrollTop - box.clientHeight;
-$("transcript").onscroll = (event) => (pinned = gap(event.target) < 48);
-new ResizeObserver(([{ target }]) => pinned && (target.scrollTop = target.scrollHeight)).observe(
-  $("transcript")
-);
-
-// Follow new text only if the reader is already at the bottom.
-function keepBottom(change) {
-  const box = $("transcript");
-  const follow = gap(box) < 48;
-  change();
-  if (follow) box.scrollTop = box.scrollHeight;
-}
-
-function addLine(who, text) {
-  const message = document.createElement("article");
-  const role = document.createElement("div");
-  const line = document.createElement("p");
-  const time = document.createElement("time");
-  role.className = `role ${who}`;
-  role.textContent = who === "bot" ? "assistant" : "user";
-  line.className = who;
-  line.textContent = text;
-  time.textContent = new Date().toLocaleTimeString();
-  message.append(role, line, time);
-  if (t3) return line; // never shown
-  keepBottom(() => {
-    const box = $("transcript");
-    box.append(message);
-    while (box.children.length > 50) box.firstChild.remove();
-  });
-  return line;
-}
-
-// Kokoro reports each sentence twice: before it plays and once it has.
-function botSaid({ text, spoken, will_be_spoken }) {
-  if (will_be_spoken && !spoken) return void unspoken.push(text);
-  unspoken.shift();
-  appendBot(text);
-}
-
-// Show the sentence the user talked over, which never counts as spoken.
-function cutOff() {
-  if (activity === "bot" && unspoken.length) appendBot(`${unspoken[0].trim().replace(/[.!?]+$/, "")}…`);
-  unspoken = [];
-}
-
-function appendBot(text) {
-  if (!botLine) botLine = addLine("bot", text.trim());
-  else keepBottom(() => (botLine.textContent += ` ${text.trim()}`));
 }
 
 /* ---------- audio out ---------- */
@@ -354,7 +260,29 @@ for (const type of ["pointerdown", "keydown"]) {
 
 /* ---------- session ---------- */
 
-async function connect() {
+/** A model off this computer gets a chat only after you agree. */
+async function consent() {
+  // Another tab may have changed it since this one looked.
+  providers = await settings.providers().catch(() => providers);
+  const model = provider();
+  if (!model || model.local || model.problem) return true;
+  if (shared.includes(model.origin)) return true;
+  const dialog = $("consent");
+  $("consent-name").textContent = `${model.name} (${model.model})`;
+  $("consent-host").textContent = new URL(model.base_url).host;
+  dialog.returnValue = "";
+  dialog.showModal();
+  await new Promise((done) => dialog.addEventListener("close", done, { once: true }));
+  if (dialog.returnValue !== "yes") return false;
+  shared = [...shared, model.origin];
+  return true;
+}
+
+let attempt = 0; // only the newest request to connect goes through
+let starting = null; // the connection being made
+
+async function connect({ auto = false } = {}) {
+  const mineAttempt = ++attempt;
   fail("");
   phase = "connecting";
   activity = "listening";
@@ -362,11 +290,22 @@ async function connect() {
   live = false;
   offReason = null;
   micError = null;
-  botLine = null;
-  unspoken = [];
-  tools = null;
-  switching = false;
+  blocked = "";
+  sessionSeen = false;
+  // Only opening a chat or clicking Connect may use the setting: never a reconnect of our
+  // own, which could undo a microphone that was turned off.
+  autoMic = auto && stored.get(MIC_START_KEY) === "on";
+  toolsReady = false;
+  $("tools").hidden = true;
   render();
+  const agreed = await consent();
+  if (mineAttempt !== attempt) return;
+  if (!agreed) {
+    phase = "ended";
+    render();
+    fail("Nothing was sent. Choose a model on this computer, or connect again to agree.");
+    return;
+  }
   log.add("connecting");
 
   let mine = null;
@@ -411,6 +350,7 @@ async function connect() {
         // The preference may have changed while connecting.
         if (voice) mine.sendClientMessage("set-voice", { voice });
         render();
+        maybeStartMic();
       }),
       onDisconnected: on(() => {
         muted = true;
@@ -420,16 +360,15 @@ async function connect() {
         phase = "ended";
         audio.srcObject = null;
         audioBlocked = false;
-        tools = null;
-        switching = false;
+        closeQuestion();
         wave.stop();
         log.add("disconnected");
         render();
       }),
       onError: on((message) => {
-        const text = message.data?.message ?? "Something went wrong.";
-        log.add("error", { message: text });
-        fail(text);
+        // A failed reply is shown on the message itself, in plain words.
+        log.add("error", { fatal: !!message.data?.fatal });
+        if (message.data?.fatal) fail("The connection failed. Connect again.");
       }),
       onTrackStarted: on((track, participant) => {
         if (track.kind !== "audio" || participant?.local) return;
@@ -440,9 +379,7 @@ async function connect() {
       onUserStartedSpeaking: on(() => {
         if (activity === "bot") log.add("interrupted by user");
         log.add("user started speaking");
-        cutOff();
         activity = "user";
-        botLine = null;
         render();
       }),
       onUserStoppedSpeaking: on(() => {
@@ -466,45 +403,51 @@ async function connect() {
         if (!data.final) return;
         if (data.text.trim()) lastHeard = Date.now();
         log.add("transcription", { characters: data.text.trim().length });
-        botLine = null;
-        addLine("user", data.text.trim());
       }),
       onBotOutput: on((data) => {
         log.add("bot output", {
           characters: data.text.length,
           spoken: !!(data.spoken || !data.will_be_spoken),
         });
-        botSaid(data);
       }),
     },
   });
   client = mine;
 
   try {
-    await mine.startBotAndConnect({
+    starting = mine.startBotAndConnect({
       endpoint: `${location.origin}/start`,
-      requestData: { transport: "webrtc", body: { voice } },
+      requestData: {
+        transport: "webrtc",
+        body: { voice, chat, remote: !LOCAL_PAGE, provider: providerId, consent: shared.includes(provider()?.origin) ? provider().origin : null },
+      },
     });
+    await starting;
   } catch (error) {
     if (client !== mine) return;
     await end();
+    await api("GET", "voices").catch(() => {}); // goes to the sign-in page if signed out
     fail(`Could not connect: ${error?.message || "is the server running?"}`);
   }
 }
 
 async function end() {
+  attempt++;
   const ending = client;
+  const pending = starting;
+  starting = null;
   micOff(null); // release the device before anything else can fail
   client = null;
   phase = "ended";
   audio.srcObject = null;
   audioBlocked = false;
   micError = null;
-  tools = null;
-  switching = false;
+  closeQuestion();
   wave.stop();
   log.add("ended");
   render();
+  // Disconnecting a half-made connection throws inside the library, so let it finish.
+  await Promise.race([pending?.catch(() => {}), new Promise((done) => setTimeout(done, 8000))]);
   await ending?.disconnect().catch(() => {});
 }
 
@@ -542,8 +485,6 @@ setInterval(() => {
 
 function stopSpeaking() {
   if (phase !== "ready") return;
-  cutOff();
-  botLine = null;
   lastHeard = Date.now();
   log.add("stop speaking");
   client.sendClientMessage("stop-speaking", {});
@@ -551,20 +492,66 @@ function stopSpeaking() {
   render();
 }
 
-function sendText(event) {
-  event.preventDefault();
-  const text = $("text").value.trim();
-  if (!text || phase !== "ready") return;
-  lastHeard = Date.now();
-  cutOff(); // a typed message interrupts, like speaking does
-  botLine = null;
-  addLine("user", text);
-  log.add("text sent", { characters: text.length });
-  client.sendText(text);
-  $("text").value = "";
-  activity = "thinking";
-  render();
+// Only for someone who ticked the setting, once per connection, on a visible page.
+function maybeStartMic() {
+  if (!autoMic || phase !== "ready" || !sessionSeen || blocked || document.hidden || !window.isSecureContext) return;
+  autoMic = false;
+  startTalking();
 }
+
+/* ---------- chats and models ---------- */
+
+// Only models that are set up and switched on can be picked.
+const offered = () => providers.providers.filter((p) => p.offered);
+
+function showProviders() {
+  if (!offered().some((p) => p.id === providerId)) {
+    providerId = offered().some((p) => p.id === providers.default) ? providers.default : offered()[0]?.id ?? providers.default;
+  }
+  $("provider").replaceChildren(
+    ...offered().map((p) => new Option(`${p.name}${p.model ? ` · ${p.model}` : ""}`, p.id))
+  );
+  if (!offered().length) $("provider").append(new Option("No model set up: see Settings", providerId));
+  $("provider").value = providerId;
+}
+
+/** Show a chat (null: a new one) and start a session for it. */
+let opening = 0;
+
+async function openChat(id) {
+  const mine = ++opening;
+  await end();
+  let found = null;
+  if (id) found = await api("GET", `chats/${id}`).catch(() => null);
+  if (mine !== opening) return; // another chat was picked meanwhile
+  chat = found?.id ?? null;
+  shared = found?.shared ?? [];
+  const known = offered().some((p) => p.id === found?.provider);
+  providerId = known ? found.provider : providers.default;
+  stored.set(CHAT_KEY, chat);
+  $("title").textContent = found?.title ?? "New chat";
+  transcript.show(found?.messages ?? []);
+  history.select(chat);
+  showProviders();
+  if (matchMedia("(max-width: 760px)").matches) sidebar(false);
+  await connect({ auto: true });
+}
+
+const history = createHistory({
+  list: $("chats"),
+  open: (id) => id !== chat && openChat(id),
+  removed: (id) => id === chat && openChat(null),
+  renamed: (saved) => saved.id === chat && ($("title").textContent = saved.title),
+  failed: fail,
+});
+
+function sidebar(open, remember = false) {
+  document.body.classList.toggle("sidebar-open", open);
+  $("sidebar-toggle").setAttribute("aria-expanded", String(open));
+  if (remember) stored.set(SIDEBAR_KEY, open ? "open" : "closed");
+}
+
+const settings = createSettings({ changed: () => (settingsDirty = true) });
 
 /* ---------- settings ---------- */
 
@@ -574,32 +561,15 @@ function voiceName(id) {
   return `${name[0].toUpperCase()}${name.slice(1)} (${accent} ${id[1] === "f" ? "female" : "male"})`;
 }
 
-// Rearrange the page once: attachment, mode and diagnostics live in Settings.
-function useT3Screen() {
-  t3 = true;
-  document.body.dataset.kind = "t3";
-  $("attachment-settings").hidden = $("diagnostics-settings").hidden = false;
-  $("settings-under").hidden = false;
-  $("wave-button").tabIndex = 0;
-  $("wave-button").title = "Stop speaking";
-  $("wave-button").setAttribute("aria-label", "Stop speaking");
-  $("mode-slot").append($("modes"), $("mode-status"));
-  $("diagnostics-settings").append($("events"));
-  $("diagnostics").open = true;
-  $("diagnostics-settings").ontoggle = () => {
-    if ($("diagnostics-settings").open === $("events").hidden) log.toggle();
-  };
-}
-
 async function loadVoices() {
   const select = $("voice");
   try {
     const info = await (await fetch("/api/voices")).json();
-    const { voices, default: fallback, mode } = info;
+    const { voices, default: fallback } = info;
     idleSeconds = info.idleSeconds ?? idleSeconds;
-    if (mode === "t3") useT3Screen();
+    $("sign-out").hidden = !info.signedIn;
     select.replaceChildren(...voices.map((id) => new Option(voiceName(id), id)));
-    const saved = store.get();
+    const saved = stored.get(VOICE_KEY);
     voice = voices.includes(saved) ? saved : fallback;
     select.value = voice;
   } catch {
@@ -629,49 +599,124 @@ function playPreview() {
 $("voice").onchange = () => {
   stopPreview();
   voice = $("voice").value;
-  store.set(voice);
+  stored.set(VOICE_KEY, voice);
   if (phase === "ready") client?.sendClientMessage("set-voice", { voice });
 };
 $("preview").onclick = playPreview;
-$("mode-chat").onclick = () => tools?.mode !== "chat" && requestMode("chat");
-$("mode-developer").onclick = () => {
-  if (tools?.mode === "developer" || !tools?.developerAllowed) return;
-  $("developer-confirm").returnValue = "";
-  $("developer-confirm").showModal();
+$("mic-start").checked = stored.get(MIC_START_KEY) === "on";
+$("mic-start").onchange = () => stored.set(MIC_START_KEY, $("mic-start").checked ? "on" : null);
+for (const tab of document.querySelectorAll("[role=tab]")) {
+  tab.onclick = () => {
+    for (const other of document.querySelectorAll("[role=tab]")) {
+      other.setAttribute("aria-selected", String(other === tab));
+      $(`tab-${other.dataset.tab}`).hidden = other !== tab;
+    }
+    // The event log is drawn only while it can be seen.
+    if ((tab.dataset.tab === "diagnostics") === $("events").hidden) log.toggle();
+  };
+}
+$("stop").onclick = $("wave-button").onclick = stopSpeaking;
+async function openSettings(tab) {
+  settingsDirty = false;
+  $("settings").showModal();
+  if (tab) document.querySelector(`[role=tab][data-tab="${tab}"]`)?.click();
+  await settings.open(providerId).catch((error) => fail(error.message));
+}
+$("settings-open").onclick = () => openSettings();
+
+// Done, Escape and a click outside all close it, and none drops an edit unasked.
+function closeSettings() {
+  if (settings.unsaved() && !confirm("Discard your unsaved changes?")) return;
+  $("settings").close();
+}
+const outside = (event) => {
+  const box = $("settings").getBoundingClientRect();
+  return event.target === $("settings") && (event.clientX < box.left || event.clientX > box.right ||
+    event.clientY < box.top || event.clientY > box.bottom);
 };
-$("developer-confirm").onclose = () => {
-  if ($("developer-confirm").returnValue === "ok") requestMode("developer");
+let pressedOutside = false; // a text selection that ends outside is not a click there
+// Braces matter: a handler that returns false cancels the click, so no box could be ticked.
+$("settings").onpointerdown = (event) => {
+  pressedOutside = outside(event);
 };
-$("events-open").onclick = $("events-close").onclick = () =>
-  $("events-open").setAttribute("aria-expanded", String(log.toggle()));
-$("composer").onsubmit = sendText;
-$("stop").onclick = stopSpeaking;
-$("settings-open").onclick = $("settings-under").onclick = $("attach-elsewhere").onclick = openSettings;
-$("wave-button").onclick = () => t3 && stopSpeaking();
-$("start-fresh").onclick = () => {
-  if (!client || phase !== "ready") return;
-  fail("");
-  switching = true;
-  client.sendClientMessage("start-fresh", {});
-  renderTools();
+$("settings").onclick = (event) => {
+  if (pressedOutside && outside(event)) closeSettings();
 };
-const FOLLOWED = "Whichever thread you open in T3";
-$("confirm-target").onclick = () =>
-  tools.follow
-    ? confirmTarget("follow", FOLLOWED)
-    : confirmTarget(tools.pinned, $("title").textContent);
-$("attachment").onchange = () => {
-  const choice = $("attachment");
-  if (!choice.value) setTarget(null);
-  else confirmTarget(choice.value, choice.value === "follow" ? FOLLOWED : choice.selectedOptions[0].text);
+$("settings-done").onclick = closeSettings;
+$("settings").onkeydown = (event) => {
+  if (event.key !== "Escape") return;
+  event.preventDefault();
+  closeSettings();
 };
-$("settings").onclose = stopPreview;
+$("settings").oncancel = (event) => {
+  event.preventDefault();
+  closeSettings();
+};
+$("settings").onclose = async () => {
+  stopPreview();
+  if (!settingsDirty) return;
+  // Changes to models and tools apply to a new session.
+  await end();
+  providers = await settings.providers();
+  if (!provider()) providerId = providers.default;
+  showProviders();
+  await connect();
+};
+$("provider").onchange = async () => {
+  await end();
+  providerId = $("provider").value;
+  await connect();
+};
+$("new-chat").onclick = () => openChat(null);
+$("sidebar-toggle").onclick = () => sidebar(!document.body.classList.contains("sidebar-open"), true);
+$("input").oninput = () => {
+  $("input").style.height = "auto";
+  $("input").style.height = `${Math.min($("input").scrollHeight, 160)}px`;
+  render();
+};
+$("input").onkeydown = (event) => {
+  if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
+  event.preventDefault();
+  render();
+  $("composer").requestSubmit();
+};
+$("composer").onsubmit = (event) => {
+  event.preventDefault();
+  const text = $("input").value.trim();
+  if (!text || $("send").disabled) return;
+  client.sendClientMessage("text", { text });
+  $("input").value = "";
+  $("input").style.height = "auto";
+  log.add("typed", { characters: text.length });
+  activity = "thinking";
+  lastHeard = Date.now();
+  render();
+};
 $("mute").onclick = () => (muted ? startTalking() : micOff(null));
-$("end").onclick = () => (phase === "ended" ? connect() : end());
+$("end").onclick = () => (phase === "ended" ? connect({ auto: true }) : end());
 $("notice-action").onclick = play;
 addEventListener("pagehide", () => end());
 document.addEventListener("freeze", () => micOff(null));
+// A phone that locks or switches app must not keep listening.
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden && matchMedia("(pointer: coarse)").matches) micOff(null);
+  if (!document.hidden) maybeStartMic(); // a chat that connected out of sight
+});
 addEventListener("pageshow", (event) => event.persisted && connect());
 
+const wide = !matchMedia("(max-width: 760px)").matches;
+sidebar(wide && stored.get(SIDEBAR_KEY) !== "closed");
 await loadVoices();
-connect();
+try {
+  providers = await settings.providers();
+} catch (error) {
+  fail(error.message);
+}
+await history.load();
+await openChat(stored.get(CHAT_KEY));
+// Back from an MCP server's sign-in page.
+const wanted = new URLSearchParams(location.search).get("settings");
+if (wanted === "tool-servers") {
+  window.history.replaceState(null, "", location.pathname);
+  await openSettings(wanted);
+}

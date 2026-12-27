@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "time": {
+      "command": "uvx",
+      "args": [
+        "--with",
+        "mcp<2",
+        "mcp-server-time==2025.9.25"
+      ],
+      "allow": [
+        "get_current_time"
+      ]
+    }
+  }
+}

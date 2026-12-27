@@ -1,0 +1,40 @@
+# compose.yaml for an AMD GPU. See docs/DOCKER.md.
+#   docker compose -f compose.amd.yaml up -d --build
+#
+# The language model is not part of this: run an OpenAI-compatible server (such as
+# Strata) on this computer and set LLM_BASE_URL and LLM_MODEL in .env.
+services:
+  voice:
+    build:
+      context: .
+      dockerfile: Dockerfile.amd
+    image: pipecat-voice-assistant-rocm
+    restart: unless-stopped
+    network_mode: host
+    devices:
+      - /dev/kfd
+      - /dev/dri
+    group_add: # the groups that own those devices on this computer
+      - ${VIDEO_GID:-44}
+      - ${RENDER_GID:?set RENDER_GID in .env, from "getent group render"}
+    environment: # from your shell or a .env file beside this one; unset keeps the default
+      PORT: ${PORT:-7860}
+      VOICE_HOST:
+      VOICE_HOSTS:
+      PIPECAT_ICE_SERVERS:
+      FORWARDED_ALLOW_IPS:
+      LLM_BASE_URL:
+      LLM_MODEL:
+      LLM_API_KEY:
+      LLM_REASONING_EFFORT:
+      WHISPER_MODEL:
+      KOKORO_VOICE:
+      VOICE_IDLE_SECONDS:
+      LOG_LEVEL:
+    volumes:
+      - data:/data # settings, keys, sign-in and chats
+      - models:/app/models # speech models, downloaded on first start
+
+volumes:
+  data:
+  models:

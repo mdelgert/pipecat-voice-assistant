@@ -1,0 +1,335 @@
+"""The chat page end to end: typing, talking, history, models, tools and reconnects.
+
+Usage: tests/run.sh chat   (starts and stops its own bot on $PORT, with its own
+config and data folders, so your chats and settings are not touched)
+Uses the real Whisper, local model and page; a fake remote provider; the MCP test server.
+"""
+
+import json
+import os
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
+
+wav, url = Path(sys.argv[1]).resolve(), sys.argv[2]
+HERE = Path(__file__).resolve().parent
+PYTHON = str(HERE.parent / "server/.venv/bin/python")
+SHOTS = HERE.parent / "logs/e2e"
+failures = []
+
+
+def check(name, ok, detail=""):
+    print(f"{'PASS' if ok else 'FAIL'}  {name} {detail}", flush=True)
+    if not ok:
+        failures.append(name)
+
+
+def free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def get(address):
+    with urllib.request.urlopen(address, timeout=5) as response:
+        return json.load(response)
+
+
+def wait_port(port):
+    for _ in range(100):
+        with socket.socket() as s:
+            if s.connect_ex(("127.0.0.1", port)) == 0:
+                return
+        time.sleep(0.1)
+    raise RuntimeError("a test server did not start")
+
+
+def connected(page):
+    page.wait_for_selector("#connection[data-phase=ready]", timeout=60000)
+    page.wait_for_selector("#mute:not([disabled])", timeout=30000)
+
+
+def say(page, text):
+    page.fill("#input", text)
+    page.wait_for_selector("#send:not([disabled])", timeout=30000)
+    page.press("#input", "Enter")
+
+
+def replies(page):
+    return page.locator(".message.assistant p")
+
+
+def answer(page, *any_of, timeout=60000):
+    """Wait for the newest reply to contain one of these."""
+    try:
+        page.wait_for_function(
+            """w => { const all = document.querySelectorAll('.message.assistant p');
+                     const last = all.length && all[all.length - 1].textContent.toLowerCase();
+                     return !!last && w.some(word => last.includes(word)); }""",
+            arg=[word.lower() for word in any_of], timeout=timeout)
+        return True
+    except Exception:
+        print("      last reply:", replies(page).last.inner_text() if replies(page).count() else None)
+        return False
+
+
+with tempfile.TemporaryDirectory() as temporary, sync_playwright() as p:
+    folder = Path(temporary)
+    calls = folder / "calls"
+    calls.write_text("")
+    fake_port, mcp_port = free_port(), free_port()
+    fake = f"http://127.0.0.1:{fake_port}"
+    helpers = [
+        subprocess.Popen([PYTHON, str(HERE / "fake_llm.py"), str(fake_port)]),
+        subprocess.Popen([PYTHON, str(HERE / "mcp_test_server.py"), "--port", str(mcp_port)],
+                         env={**os.environ, "MCP_TEST_TOKEN": "tool-token",
+                              "MCP_TEST_LOG": str(calls)}),
+    ]  # fmt: skip
+    env = {**os.environ, "VOICE_CONFIG": "/dev/null", "VOICE_CONFIG_DIR": str(folder / "config"),
+           "VOICE_DATA_DIR": str(folder / "data"), "MCP_CONFIG": str(folder / "config/mcp.json")}
+    for name in ("LLM_BASE_URL", "LLM_MODEL", "LLM_API_KEY"):
+        env.pop(name, None)
+
+    def bot(command):
+        subprocess.run([f"./{command}.sh"], check=True, capture_output=True, env=env, timeout=600)
+
+    def ran(tool) -> int:
+        return calls.read_text().count(f'"{tool}"')
+
+    def seen() -> int:
+        return len(get(f"{fake}/_seen"))
+
+    bot("stop")
+    bot("start")
+    try:
+        wait_port(fake_port)
+        wait_port(mcp_port)
+        browser = p.chromium.launch(channel="chrome", args=[
+            "--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream",
+            f"--use-file-for-fake-audio-capture={wav}%noloop",
+            "--autoplay-policy=no-user-gesture-required"])  # fmt: skip
+        context = browser.new_context(permissions=["microphone"],
+                                      viewport={"width": 1280, "height": 820})
+        page = context.new_page()
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.on("console", lambda m: m.type == "error" and errors.append(m.text))
+        dialogs = []
+
+        def accept(dialog):
+            dialogs.append(dialog.message)
+            dialog.accept()
+
+        page.on("dialog", accept)
+        page.goto(url)
+        connected(page)
+
+        print("--- typing, local model")
+        check("history is open on a desktop", page.is_visible("#sidebar"))
+        check("the mic starts muted", page.get_attribute("body", "data-mic") == "off")
+        check("opening the page saves no chat", page.locator("#chats li").count() == 0)
+        say(page, "What is two plus two? Answer with the number.")
+        check("the typed message shows", page.locator(".message.user p").first.inner_text()
+              .startswith("What is two plus two"))
+        check("the local model answers", answer(page, "4", "four"))
+        model = page.locator(".message.assistant .model").first.inner_text()
+        check("the reply names its provider and model", "Ollama" in model and "qwen3.5" in model, model)
+        check("the chat is listed, titled and highlighted",
+              page.locator("#chats li.active .title").inner_text().startswith("What is two plus two"))
+        check("no remote banner for a local model", page.is_hidden("#remote"))
+        page.screenshot(path=str(SHOTS / "chat.png"))
+
+        print("--- another provider, chosen in the header")
+        page.click("#settings-open")
+        page.click("[data-tab=models]")
+        page.select_option("#p-list", "+new")
+        page.fill("#p-new-id", "fake")
+        page.fill("#p-name", "Fake remote")
+        page.fill("#p-url", f"{fake}/v1")
+        page.fill("#p-model", "fake-small")
+        page.fill("#p-key", "test-key")
+        page.check("#p-off")
+        page.click("#p-test")
+        page.wait_for_function("() => document.querySelector('#p-result').textContent.includes('Connected')")
+        check("the connection test lists models", page.locator("#p-models option").count() == 2)
+        check("the key is not echoed back", page.input_value("#p-key") == "")
+        page.screenshot(path=str(SHOTS / "models.png"))
+        page.click("#settings .done")
+        connected(page)
+        page.select_option("#provider", "fake")
+        page.wait_for_selector("#consent[open]")
+        check("sharing is explained before anything is sent", "sent to" in page.inner_text("#consent"))
+        page.click("#consent button[value=no]")
+        page.wait_for_selector("#connection[data-phase=ended]")
+        check("declining sends nothing", seen() == 0 and page.is_disabled("#send"))
+        page.click("#end")
+        page.wait_for_selector("#consent[open]")
+        page.click("#consent button[value=yes]")
+        connected(page)
+        check("a remote model is flagged", page.is_visible("#remote"))
+        say(page, "Second question")
+        check("the new model is given the chat's history", answer(page, "user turn 2"))
+        check("each reply keeps its own model", "Ollama" in
+              page.locator(".message.assistant .model").first.inner_text() and "fake-small" in
+              page.locator(".message.assistant .model").last.inner_text())
+
+        print("--- tools")
+        page.click("#settings-open")
+        page.click("[data-tab=tool-servers]")
+        page.fill("#t-name", "notes")
+        page.fill("#t-url", f"http://127.0.0.1:{mcp_port}/mcp")
+        page.click("#t-add")
+        card = page.locator(".server", has_text="notes")
+        card.locator("button", has_text="Test and list tools").click()
+        page.wait_for_function("""() => { const t = document.querySelector('.server [role=status]').textContent;
+                                        return t && !t.startsWith('Connecting'); }""")
+        check("a server without a sign-in says so",
+              "sign-in refused" in card.locator("[role=status]").inner_text(),
+              card.locator("[role=status]").inner_text())
+        card.locator("input[type=password]").fill("tool-token")
+        card.locator("button", has_text="Test and list tools").click()
+        card.locator("[aria-label='Permission for delete_note']").wait_for()
+        check("discovered tools start off",
+              card.locator("[aria-label='Permission for delete_note']").input_value() == "off")
+        card.locator("[aria-label='Permission for list_notes']").select_option("allow")
+        card.locator("[aria-label='Permission for delete_note']").select_option("confirm")
+        check("running without asking is double-checked", any("without asking" in d for d in dialogs))
+        card.locator("button", has_text="Save").click()
+        page.wait_for_function("() => document.querySelector('.server [role=status]').textContent === 'Saved.'")
+        check("testing ran no tool", calls.read_text() == "")
+        page.screenshot(path=str(SHOTS / "tools.png"))
+        page.click("#settings .done")
+        connected(page)
+        page.wait_for_function("() => document.querySelector('#tools').textContent.includes('notes')")
+        say(page, "use tool list_notes {}")
+        check("a read runs without asking", answer(page, "shopping") and ran("list_notes") == 1)
+        page.locator(".activity summary").last.click()
+        check("tool activity can be opened", "notes / list_notes" in page.locator(".activity").last.inner_text())
+        for choice in ("deny", "allow"):
+            say(page, 'use tool delete_note {"name": "garage"}')
+            page.wait_for_selector("#confirm[open]", timeout=30000)
+            check(f"{choice}: a change asks first, with the mic off", ran("delete_note") == 0
+                  and page.get_attribute("body", "data-mic") == "off")
+            page.click(f"#confirm button[value={choice}]")
+            check(f"{choice}: answered", answer(page, "the tool said"))
+            check(f"{choice}: ran {int(choice == 'allow')} time(s)",
+                  ran("delete_note") == int(choice == "allow"))
+        box = page.locator(".activity").last
+        box.locator("summary").click()
+        check("activity names arguments but not their values",
+              "sent: name" in box.inner_text() and "garage" not in box.inner_text(), box.inner_text())
+        page.screenshot(path=str(SHOTS / "activity.png"))
+
+        print("--- Claude protocol")
+        page.evaluate("""base => fetch('/api/providers/fakeclaude', {method: 'PUT',
+            headers: {'content-type': 'application/json'}, body: JSON.stringify({name: 'Fake Claude',
+            kind: 'anthropic', base_url: base, model: 'fake-large', key: 'test-key'})})""", fake)
+        page.reload()
+        connected(page) if page.locator("#consent[open]").count() == 0 else None
+        connected(page)
+        check("a reload restores the chat", page.locator(".message").count() >= 8)
+        page.select_option("#provider", "fakeclaude")
+        connected(page)
+        say(page, "Hello Claude")
+        check("a Claude-style service answers in the same chat", answer(page, "you said: hello claude"))
+
+        print("--- stop, errors, interrupting")
+        say(page, "slow please")
+        answer(page, "slow please")
+        page.wait_for_selector("#stop:not([disabled])")
+        page.click("#stop")
+        page.wait_for_function("() => [...document.querySelectorAll('.note')].some(n => n.textContent === 'stopped')")
+        check("Stop cuts the reply off", True)
+        say(page, "please break")
+        page.wait_for_function("() => document.querySelector('#messages').textContent.includes('failed (400)')")
+        check("a failing model says so plainly",
+              "broken on request" not in page.inner_text("#messages"))
+
+        print("--- history")
+        first = page.locator("#chats li.active .title").inner_text()
+        page.click("#new-chat")
+        connected(page)
+        check("a new chat is empty", page.locator(".message").count() == 0)
+        say(page, "A second chat")
+        answer(page, "")
+        check("two chats are listed", page.locator("#chats li").count() == 2)
+        check("the second is highlighted", "A second chat" in page.locator("#chats li.active").inner_text())
+        page.locator("#chats .title", has_text=first).click()
+        connected(page)
+        check("resuming shows the earlier messages", page.locator(".message").count() >= 12)
+        page.locator("#chats li.active .rename").click()
+        page.fill("#chats input", "Renamed chat")
+        page.press("#chats input", "Enter")
+        page.wait_for_function("() => document.querySelector('#title').textContent === 'Renamed chat'")
+        check("a chat can be renamed", True)
+        page.locator("#chats li", has_text="A second chat").hover()
+        page.locator("#chats li", has_text="A second chat").locator(".delete").click()
+        page.wait_for_function("() => document.querySelectorAll('#chats li').length === 1")
+        check("a chat can be deleted, after asking", any("Delete" in d for d in dialogs))
+        page.click("#sidebar-toggle")
+        check("the history panel collapses", page.is_hidden("#sidebar"))
+        page.click("#sidebar-toggle")
+
+        print("--- voice")
+        page.select_option("#provider", "ollama")
+        connected(page)
+        page.click("#new-chat")
+        connected(page)
+        page.click("#mute")
+        page.wait_for_selector(".message.user p", timeout=60000)
+        spoken = page.locator(".message.user p").first.inner_text()
+        check("speech appears as your message", "France" in spoken, spoken)
+        check("and is answered", answer(page, "paris"))
+        page.screenshot(path=str(SHOTS / "voice.png"))
+        page.click("#mute")
+        check("the inline button mutes", page.get_attribute("body", "data-mic") == "off")
+
+        print("--- restart and narrow window")
+        down_from = len(errors)  # the browser reports errors while the server is down
+        bot("stop")
+        page.wait_for_selector("#connection[data-phase=ended]", timeout=60000)
+        check("a stopped server shows as disconnected", page.is_disabled("#send"))
+        down_to = len(errors)
+        bot("start")
+        page.click("#end")
+        connected(page)
+        check("reconnect keeps the chat and stays muted", page.locator(".message").count() >= 2
+              and page.get_attribute("body", "data-mic") == "off")
+        small = context.new_page()
+        small.set_viewport_size({"width": 390, "height": 760})
+        small.on("pageerror", lambda e: errors.append(str(e)))
+        small.goto(url)
+        connected(small)
+        check("on a phone the history starts closed", small.is_hidden("#sidebar"))
+        check("nothing overflows sideways",
+              small.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+        for selector in ("#input", "#mute", "#send", "#provider", "#settings-open"):
+            box = small.locator(selector).bounding_box()
+            check(f"{selector} is on screen", box and box["x"] >= 0 and box["x"] + box["width"] <= 390
+                  and box["y"] + box["height"] <= 760, str(box))
+        small.screenshot(path=str(SHOTS / "narrow.png"))
+
+        origin = url.split("/client")[0]
+        chats = get(f"{origin}/api/chats")["chats"]
+        sent = json.dumps([get(f"{origin}/api/{path}") for path in
+                           ["providers", "tools", *[f"chats/{c['id']}" for c in chats]]])
+        sent += page.content()
+        check("no key or token ever reaches the page",
+              "test-key" not in sent and "tool-token" not in sent)
+        unexpected = [e for e in errors[:down_from] + errors[down_to:]
+                      if "Failed to load resource" not in e]
+        check("no page errors", not unexpected, str(unexpected[:5]))
+        browser.close()
+    finally:
+        bot("stop")
+        for helper in helpers:
+            helper.terminate()
+
+print(f"{len(failures)} failed")
+sys.exit(bool(failures))

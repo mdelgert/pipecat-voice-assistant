@@ -35,11 +35,10 @@ The web client bundles `@pipecat-ai/client-js` and
 dependencies when it is built. The built files are not committed.
 
 `client/src/wave.js` follows the drawing code of `VoiceVisualizer` in
-`@pipecat-ai/client-react` 1.13.0, and the transcript and Events panel follow
+`@pipecat-ai/client-react` 1.13.0, and the Events panel follows
 the layout of the Pipecat Playground (`@pipecat-ai/voice-ui-kit`). Both are
 BSD 2-Clause, Copyright (c) Daily, under the license text above.
 
 The button icons are drawn from [Lucide](https://lucide.dev) (ISC License,
 Copyright (c) Lucide Contributors), the set T3 Code uses. The colours follow T3
-Code's dark theme. T3 Code's icon is copied from the local install when the
-client is built, and is not part of this repository.
+Code's dark theme.

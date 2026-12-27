@@ -89,7 +89,7 @@ with sync_playwright() as p:
     page.wait_for_selector("#mute:not([disabled])")
     page.click("#mute")
     check("no video elements", page.locator("video").count() == 0)
-    check("default voice at start", "Starting bot with voice af_heart" in log_since(mark))
+    check("default voice at start", "Starting session with voice af_heart" in log_since(mark))
 
     page.click("#settings-open")
     options = page.eval_on_selector_all("#voice option", "o => o.map(x => x.value)")
@@ -113,9 +113,7 @@ with sync_playwright() as p:
 
     # The fake mic asks a question after the switch: that reply must use it.
     asked = time.time()
-    page.wait_for_function(
-        "() => document.querySelectorAll('#transcript .user').length > 0", timeout=40000
-    )
+    page.wait_for_function("() => document.body.dataset.state === 'user'", timeout=40000)
     state(page, "bot")
     state(page, "listening", "muted", timeout=30000)
     audio = page.evaluate(
@@ -147,16 +145,9 @@ with sync_playwright() as p:
                 found.append(rate / lag)
         return float(np.median(found)) if found else 0.0
 
-    # The recording holds the greeting (af_heart), then the reply (am_michael).
-    loud = np.flatnonzero(np.abs(pcm) > 0.02)
-    gaps = np.flatnonzero(np.diff(loud) > rate * 3)
-    if len(gaps):
-        split = loud[gaps[-1]] + rate
-        before, after = pitch(pcm[:split]), pitch(pcm[split:])
-        check("reply uses the new voice", before > 160 > after > 0,
-              f"(pitch {before:.0f} Hz -> {after:.0f} Hz)")
-    else:
-        check("reply uses the new voice", False, "no reply found in the recording")
+    # The default voice is a woman's and the chosen one a man's.
+    heard = pitch(pcm)
+    check("reply uses the new voice", 0 < heard < 160, f"(pitch {heard:.0f} Hz)")
 
     page.click("#mute")
     check("mute", state(page, "muted") and mic_track(page) is None)

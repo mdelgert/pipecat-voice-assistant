@@ -1,0 +1,634 @@
+"""Chats, settings, the API and both kinds of model service, against fake servers.
+
+    server/.venv/bin/python tests/app_integration.py
+
+Needs no GPU, real model, T3 or browser, and makes no outside request.
+"""
+
+import asyncio
+import os
+import socket
+import stat
+import sys
+import tempfile
+import threading
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path[:0] = [str(HERE.parent / "server"), str(HERE)]
+for name in ("LLM_BASE_URL", "LLM_MODEL", "LLM_API_KEY", "MCP_CONFIG"):
+    os.environ.pop(name, None)
+
+import fake_llm  # noqa: E402
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+from loguru import logger  # noqa: E402
+from pipecat.adapters.llm.schemas.function_schema import FunctionSchema  # noqa: E402
+from pipecat.adapters.llm.schemas.tools_schema import ToolsSchema  # noqa: E402
+from pipecat.frames.frames import EndFrame, LLMMessagesAppendFrame  # noqa: E402
+from pipecat.pipeline.pipeline import Pipeline  # noqa: E402
+from pipecat.pipeline.worker import PipelineWorker  # noqa: E402
+from pipecat.processors.aggregators.llm_context import LLMContext  # noqa: E402
+from pipecat.processors.aggregators.llm_response_universal import (  # noqa: E402
+    LLMContextAggregatorPair,
+)
+from pipecat.workers.runner import WorkerRunner  # noqa: E402
+
+from access import add_access  # noqa: E402
+from auth import ATTEMPTS, SESSION_SECONDS, Auth  # noqa: E402
+from guard import Guard  # noqa: E402
+from instructions import Instructions  # noqa: E402
+from llm import anthropic_base, llm_service, log_filter  # noqa: E402
+from mcp_config import ConfigError  # noqa: E402
+from settings import Providers, ToolServers  # noqa: E402
+from store import Store  # noqa: E402
+from transcript import Hear, Recorder, Reply, TypedTurns, past_messages  # noqa: E402
+from web import add_api  # noqa: E402
+
+logger.remove()
+
+
+def free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def check_store(folder: Path):
+    store = Store(folder / "data" / "chats.db")
+    assert stat.S_IMODE((folder / "data" / "chats.db").stat().st_mode) == 0o600
+    chat = store.create("  a   long first message that goes on and on past the title limit", "x")
+    assert chat["title"].endswith("…") and len(chat["title"]) <= 49
+    assert store.add(chat["id"], "user", "hello")
+    store.rename(chat["id"], "Renamed")
+    store.use(chat["id"], "y", "https://a:443")
+    store.use(chat["id"], "y", "https://a:443")
+    assert store.chat(chat["id"])["shared"] == ["https://a:443"]
+    assert store.delete(chat["id"]) and store.add(chat["id"], "user", "late") is None
+    assert store.messages(chat["id"]) == [] and store.chats() == []
+    said = [{"text": "x", "role": "assistant"}, {"text": "q", "role": "user"},
+            {"text": "", "role": "assistant"}]
+    assert past_messages(said) == [{"role": "user", "content": "q"}]
+    print("PASS  chats are private, titled, renamed and really deleted")
+
+
+def check_settings(folder: Path):
+    providers = Providers(folder / "config")
+    assert providers.default() == "ollama" and providers.get("ollama").local
+    assert providers.all()["anthropic"].problem == "No API key saved"
+    saved = providers.save("openai", {"model": "m", "key": "sk-secret"})
+    assert saved.key == "sk-secret" and "sk-secret" not in str(saved.public())
+    for name in ("providers.json", "secrets.json"):
+        assert stat.S_IMODE((folder / "config" / name).stat().st_mode) == 0o600
+    moved = providers.save("openai", {"base_url": "https://elsewhere.example/v1"})
+    assert not moved.key, "a key must not follow to another address"
+    assert not providers.save("mine", {"base_url": "http://localhost:1/v1", "model": "a",
+                                       "off_machine": True}).local
+    assert not providers.save("ollama", {"model": "big:cloud"}).local
+    for bad in ({"base_url": "http://example.com/v1"}, {"base_url": "https://u:p@x.com"},
+                {"base_url": "file:///etc/passwd"}):
+        try:
+            providers.save("bad", bad)
+            raise AssertionError(bad)
+        except ConfigError:
+            pass
+    os.environ["LLM_BASE_URL"] = "http://127.0.0.1:5/v1"
+    os.environ["LLM_API_KEY"] = "env-key"
+    assert providers.default() == "ollama", "no model: not offered to chats"
+    os.environ["LLM_MODEL"] = "m"
+    assert providers.default() == "env" and providers.get("env").key == "env-key"
+    assert not providers.save("env", {"base_url": "https://other.example/v1"}).key
+    del os.environ["LLM_API_KEY"]
+    assert anthropic_base("https://x/v1") == "https://x"
+    try:
+        ToolServers(folder / "config" / "other.json").save(
+            "x", {"url": "https://a.example/${HOME}"})
+        raise AssertionError("an environment variable was accepted from the page")
+    except ConfigError:
+        pass
+    del os.environ["LLM_BASE_URL"], os.environ["LLM_MODEL"]
+
+    servers = ToolServers(folder / "config" / "mcp.json")
+    servers.save("a", {"url": "https://a.example/mcp", "token": "t0ken", "tools": {"r": "allow"}})
+    token = folder / "config" / "tokens" / "a"
+    assert token.read_text() == "t0ken\n" and "t0ken" not in str(servers.list())
+    servers.save("a", {"url": "https://b.example/mcp"})
+    assert not token.exists() and not servers.list()[0]["has_token"]
+    servers.path.write_text('{"mcpServers": {"c": {"command": "true", "allow": ["x"]}}}')
+    for bad in ({"url": "https://a.example"},):
+        try:
+            servers.save("c", bad)
+            raise AssertionError("a command server was changed")
+        except ConfigError:
+            pass
+    servers.save("c", {"tools": {"x": "confirm", "y": "off"}, "enabled": False,
+                       "command": "rm"})
+    assert servers.entry("c") == {"command": "true", "allow": [], "confirm": ["x"],
+                                  "disabled": True}
+    servers.path.write_text("{typo")
+    try:
+        servers.save("d", {"url": "https://a.example"})
+        raise AssertionError("overwrote a broken file")
+    except ConfigError:
+        assert servers.path.read_text() == "{typo"
+    print("PASS  keys and tokens stay private; commands can only be set in the file")
+
+
+def check_api(folder: Path, port: int):
+    store = Store(folder / "api.db")
+    app = FastAPI()
+    app.add_middleware(Guard, auth=Auth(folder / "api"))
+    add_api(app, store, Providers(folder / "api"), ToolServers(folder / "api" / "mcp.json"))
+    client = TestClient(app, base_url="http://localhost:1", client=("127.0.0.1", 5000))
+    chat = store.create("hi", "ollama")["id"]
+    assert client.get("/api/chats").json()["chats"][0]["id"] == chat
+    assert client.patch(f"/api/chats/{chat}", json={"title": "New"}).json()["title"] == "New"
+    assert client.get(f"/api/chats/{chat}", headers={"origin": "http://evil.example"}
+                      ).status_code == 403
+    assert client.get("/api/chats", headers={"host": "evil.example"}).status_code == 403
+    assert client.put("/api/providers/openai", content="{}").status_code == 415
+    body = {"base_url": f"http://127.0.0.1:{port}/v1", "model": "fake-small", "key": "test-key"}
+    response = client.put("/api/providers/fake", json=body)
+    assert response.status_code == 200 and "test-key" not in response.text
+    assert client.post("/api/providers/fake/test", json={}).json()["ok"]
+    client.put("/api/providers/fake", json={"key": "wrong"})
+    assert client.post("/api/providers/fake/test", json={}).json()["detail"] == (
+        "The key was refused.")
+    client.put("/api/providers/claude2", json={**body, "kind": "anthropic",
+                                               "base_url": f"http://127.0.0.1:{port}"})
+    assert client.post("/api/providers/claude2/test", json={}).json()["ok"]
+    assert client.put("/api/providers/x", json={"base_url": "nope"}).status_code == 400
+    # A model that is not set up, or is switched off, is not offered and not called.
+    listed = {p["id"]: p for p in client.get("/api/providers").json()["providers"]}
+    assert listed["fake"]["offered"] and not listed["openai"]["offered"]
+    off = client.put("/api/providers/fake", json={"enabled": False}).json()
+    assert not next(p for p in off["providers"] if p["id"] == "fake")["offered"]
+    client.put("/api/providers/fake", json={"key": "test-key", "enabled": True})
+    # Another model at the same address borrows its key; never one at another address.
+    providers = Providers(folder / "api")
+    assert providers.save("twin", {**body, "key": "", "key_from": "fake"}).key == "test-key"
+    assert not providers.save("thief", {"base_url": "https://x.example", "model": "m",
+                                        "key_from": "fake"}).key
+
+    shown = client.get("/api/instructions").json()
+    assert [p["id"] for p in shown["profiles"]] == [
+        "default", "requirements", "research", "execution"]
+    client.put("/api/instructions/research", json={"text": "Only haiku.", "active": True})
+    mine = Instructions(folder / "api")
+    assert mine.prompt() == f"Only haiku.\n\n{shown['always']}", "the safety rules stay"
+    assert client.put("/api/instructions/default", json={"text": " "}).status_code == 400
+    assert client.put("/api/instructions/default", json={"text": "x" * 5000}).status_code == 400
+    client.delete("/api/instructions/research")
+    assert "Only haiku" not in mine.prompt()
+
+    client.put("/api/instructions/custom-1", json={"name": "Mine", "text": "x", "active": True})
+    client.delete("/api/instructions/custom-1")
+    client.put("/api/instructions/custom-1", json={"name": "Other", "text": "y"})
+    assert client.get("/api/instructions").json()["active"] == "default"
+
+    forgotten = []
+
+    class Tokens:
+        async def forget(self, url):
+            forgotten.append(url)
+
+    servers = ToolServers(folder / "oauth.json")
+    other = FastAPI()
+    add_api(other, store, Providers(folder / "api"), servers, oauth=Tokens())
+    second = TestClient(other, base_url="http://localhost:1")
+    address = "http://127.0.0.1:1/mcp"
+    for name in ("a", "b"):
+        second.put(f"/api/tools/{name}", json={"url": address})
+    servers.signed_in_with_oauth("a", address)
+    second.delete("/api/tools/b")
+    assert not forgotten, "removing a server that never signed in keeps the other's tokens"
+    second.put("/api/tools/a", json={"token": "pasted"})
+    assert forgotten == [address] and not servers.server("a").oauth
+
+    client.put("/api/tools/gone", json={"url": "http://127.0.0.1:1/mcp"})
+    assert client.get("/api/tools/gone/status").json()["status"]["state"] == "unreachable"
+    finish = client.get("/api/oauth/abc/callback?code=x&state=y")
+    assert finish.status_code == 400 and "Start it again" in finish.text or "not available" in (
+        finish.text)
+
+    assert client.delete(f"/api/chats/{chat}").status_code == 200
+    assert client.get(f"/api/chats/{chat}").status_code == 404
+    print("PASS  the API is same-origin only, never returns a key, and tests providers")
+
+
+def check_auth(folder: Path):
+    now = [1000.0]
+    auth = Auth(folder / "auth", clock=lambda: now[0])
+    for bad in (("", "long enough pw"), ("me", "short")):
+        try:
+            auth.set_password(*bad)
+            raise AssertionError(bad)
+        except ValueError:
+            pass
+    assert not auth.enabled
+
+    ended = []
+
+    async def end():
+        ended.append(True)
+
+    app = FastAPI()
+    app.add_middleware(Guard, auth=auth, on_sign_out=end)
+    reached = []
+
+    @app.api_route("/{path:path}", methods=["GET", "POST", "PATCH", "PUT", "DELETE"])
+    async def anything(path: str):
+        reached.append(path)
+        return {"path": path}
+
+    @app.websocket("/ws")
+    async def socket_(websocket: WebSocket):
+        await websocket.accept()
+        await websocket.send_text("in")
+        await websocket.close()
+
+    def browser(address="127.0.0.1", base="http://localhost:1"):
+        return TestClient(app, base_url=base, client=(address, 5000), follow_redirects=False)
+
+    def socket_opens(client, **headers):
+        try:
+            with client.websocket_connect("/ws", headers={"host": "localhost:1", **headers}) as ws:
+                return ws.receive_text() == "in"
+        except WebSocketDisconnect as refused:
+            assert refused.code == 1008
+            return False
+
+    # No password: this computer only.
+    assert browser().get("/api/chats").status_code == 200 and socket_opens(browser())
+    for stranger, headers in (("192.168.1.9", {}), ("127.0.0.1", {"x-forwarded-for": "1.2.3.4"}),
+                              ("127.0.0.1", {"forwarded": "for=1.2.3.4"})):
+        assert browser(stranger).get("/api/chats", headers=headers).status_code == 403
+    assert not socket_opens(browser("192.168.1.9"))
+    assert browser(base="http://10.0.0.5:1").get("/client/").status_code == 403
+
+    auth.set_password("me", "correct horse battery")
+    saved = (folder / "auth" / "auth.json").read_text()
+    assert "correct horse" not in saved
+    assert stat.S_IMODE((folder / "auth" / "auth.json").stat().st_mode) == 0o600
+    reached.clear()
+    stranger = browser()
+    for method, path in (("GET", "/api/chats"), ("DELETE", "/api/chats/x"), ("POST", "/start"),
+                         ("POST", "/api/offer"), ("PATCH", "/api/offer"), ("GET", "/status"),
+                         ("POST", "/sessions/x/api/offer"), ("GET", "/client/main.js"),
+                         ("GET", "/files/x"), ("GET", "/docs"), ("GET", "/login/../api/chats")):
+        assert stranger.request(method, path).status_code == 401, (method, path)
+    assert stranger.get("/client/").headers["location"] == "/login"
+    assert not reached and not socket_opens(stranger)
+    page = stranger.get("/login")
+    assert page.status_code == 200 and 'action="/login"' in page.text
+    assert "frame-ancestors 'none'" in page.headers["content-security-policy"]
+    assert stranger.get("/login.css").status_code == 200
+
+    wrong = stranger.post("/login", data={"username": "me", "password": "nope"})
+    assert wrong.status_code == 401 and "set-cookie" not in wrong.headers
+    good = {"username": "me", "password": "correct horse battery"}
+    assert stranger.post("/login", data=good, headers={"origin": "http://evil.example"}
+                         ).status_code == 403
+    answer = stranger.post("/login", data=good)
+    cookie = answer.headers["set-cookie"].lower()
+    assert answer.status_code == 303 and "httponly" in cookie and "samesite=lax" in cookie
+    assert "secure" not in cookie
+    assert stranger.get("/api/chats").status_code == 200
+    token = stranger.cookies["voice_session_1"]
+    assert token not in (folder / "auth" / "sessions.json").read_text()
+    assert socket_opens(stranger, cookie=f"voice_session_1={token}")
+    assert not socket_opens(stranger, cookie=f"voice_session_1={token}",
+                            origin="http://evil.example")
+    assert stranger.get("/api/chats", headers={"origin": "http://evil.example"}
+                        ).status_code == 403
+    # Signed in or not, an unknown name is refused; a listed one and an address work.
+    away = browser("100.64.0.7", "https://box.example.ts.net")
+    assert away.get("/login").status_code == 403
+    os.environ["VOICE_HOSTS"] = "box.example.ts.net"
+    assert away.post("/login", data=good, headers={"origin": "https://box.example.ts.net"}
+                     ).headers["set-cookie"].lower().count("secure") == 1
+    assert away.get("/api/chats").status_code == 200
+    del os.environ["VOICE_HOSTS"]
+    assert browser("192.168.1.9", "http://192.168.1.2:1").get("/login").status_code == 200
+
+    # Signing out ends the session on the server and any voice connection.
+    assert stranger.post("/logout").headers["location"] == "/login" and ended
+    stranger.cookies.set("voice_session_1", token)
+    assert stranger.get("/api/chats").status_code == 401
+
+    old = auth.check_password("me", "correct horse battery")
+    again = auth.sign_in("x", old)
+    now[0] += SESSION_SECONDS + 1
+    assert not auth.signed_in(again), "sessions expire"
+    again = auth.sign_in("x", old)
+    auth.set_password("me", "another long password")
+    assert not auth.signed_in(again), "a new password signs everyone out"
+    assert not auth.signed_in(auth.sign_in("x", old)), "even one that was mid-way"
+
+    fresh = auth.sign_in("x", auth.check_password("me", "another long password"))
+    odd = f'other={{"a":1}}; a b=1; voice_session_1={fresh}'
+    assert browser().get("/api/chats", headers={"cookie": odd}).status_code == 200
+    for host in ("[", "localhost:abc", "localhost:99999"):
+        assert browser().get("/api/chats", headers={"host": host}).status_code == 403, host
+
+    guesser = browser("192.168.1.50", "http://192.168.1.2:1")
+    for _ in range(ATTEMPTS):
+        assert guesser.post("/login", data={"username": "me", "password": "x"}).status_code == 401
+    good["password"] = "another long password"
+    assert guesser.post("/login", data=good).status_code == 429
+    assert browser().post("/login", data=good).status_code == 303
+    now[0] += 3600
+    assert guesser.post("/login", data=good).status_code == 303
+    assert guesser.post("/login", content="x" * 5000).status_code == 413
+
+    for n in range(60):
+        auth.failed(f"10.0.0.{n}")
+    assert auth.wait_seconds("10.0.1.1") and not auth.wait_seconds("127.0.0.1")
+
+    (folder / "auth" / "auth.json").write_text("{damaged")
+    assert auth.enabled and browser().get("/api/chats").status_code == 401
+    auth.remove()
+    assert not auth.enabled
+    print("PASS  a password gates every page, API and socket; sessions end and guessing is slowed")
+
+
+def check_access(folder: Path):
+    auth = Auth(folder / "access")
+    listening = {"lan": False, "port": 1, "fixed": False}
+    restarts = []
+
+    async def restart():
+        restarts.append(True)
+
+    app = FastAPI()
+    app.add_middleware(Guard, auth=auth)
+    add_access(app, auth, listening, restart)
+
+    def browser(address="127.0.0.1", base="http://localhost:1"):
+        return TestClient(app, base_url=base, client=(address, 5000), follow_redirects=False)
+
+    local = browser()
+    read = local.get("/api/access").json()
+    assert read["editable"] and not read["enabled"] and not read["lan"]
+    early = local.put("/api/access/network", json={"lan": True})
+    assert early.status_code == 400 and not restarts and not auth.network()["lan"]
+    assert local.put("/api/access/password", content="{}").status_code == 415
+    assert local.put("/api/access/password", json={"username": "me", "password": "short"}
+                     ).status_code == 400
+    assert local.put("/api/access/password", json={"username": "me", "password": "x" * 12},
+                     headers={"origin": "http://evil.example"}).status_code == 403
+    made = local.put("/api/access/password", json={"username": "me", "password": "x" * 12})
+    assert made.status_code == 200 and made.json()["enabled"] and "x" * 12 not in made.text
+    assert "httponly" in made.headers["set-cookie"].lower()
+    assert local.get("/api/access").status_code == 200, "stays signed in"
+    assert browser().get("/api/access").status_code == 401, "others have to sign in"
+
+    # Every further change needs the current password.
+    for body in ({"lan": True}, {"lan": True, "current": "wrong wrong wrong"}):
+        assert local.put("/api/access/network", json=body).status_code == 400
+    assert not auth.network()["lan"]
+    current = "x" * 12
+    bad = local.put("/api/access/network", json={"lan": False, "current": current,
+                                                 "names": ["https://a.example"]})
+    assert bad.status_code == 400
+    opened = local.put("/api/access/network", json={"lan": True, "current": current,
+                                                    "names": ["Voice.Example.com"]})
+    assert opened.json()["restarting"] and auth.network() == {
+        "lan": True, "names": ["voice.example.com"]}
+
+    # A saved proxy name is accepted at once; signed in there, nothing can be changed.
+    listening["lan"] = True
+    away = browser("127.0.0.1", "https://voice.example.com")
+    visitor = {"x-forwarded-for": "203.0.113.5", "origin": "https://voice.example.com"}
+    signed = away.post("/login", data={"username": "me", "password": current}, headers=visitor)
+    assert signed.status_code == 303 and "secure" in signed.headers["set-cookie"].lower()
+    assert not away.get("/api/access").json()["editable"]
+    assert away.put("/api/access/network", json={"lan": False, "current": current},
+                    headers=visitor).status_code == 403
+    assert away.request("DELETE", "/api/access/password", json={"current": current},
+                        headers=visitor).status_code == 403
+    lan = browser("192.168.1.9", "http://192.168.1.2:1")
+    assert "Not encrypted" in lan.get("/login").text
+    lan.post("/login", data={"username": "me", "password": current})
+    assert not lan.get("/api/access").json()["editable"]
+
+    odd = local.put("/api/access/password", content=(
+        '{"username": "\\ud800", "password": "xxxxxxxxxxxx", "current": "xxxxxxxxxxxx"}'),
+        headers={"content-type": "application/json"})
+    assert odd.status_code == 400 and auth.check_password("me", current)
+
+    removed = local.request("DELETE", "/api/access/password", json={"current": current})
+    assert removed.json()["restarting"] and not auth.enabled
+    assert auth.network() == {"lan": False, "names": []}
+    assert lan.get("/api/access").status_code == 403
+
+    os.environ.pop("VOICE_HOST", None)
+    print("PASS  the sign-in and network access are set from this computer only, password first")
+
+
+async def converse(provider, store, turns: list[str], chat=None):
+    """Typed turns through a real pipeline and model service."""
+    sent, ran = [], []
+
+    async def notify(payload):
+        sent.append(payload)
+
+    async def look_up(params):
+        ran.append(dict(params.arguments))
+        await recorder.tool(params.tool_call_id, "test", "look_up", "running", ["name"])
+        await recorder.tool(params.tool_call_id, "test", "look_up", "finished", ["name"])
+        await params.result_callback("forty two")
+
+    recorder = Recorder(store, notify, chat, provider, None)
+    context = LLMContext(past_messages(store.messages(chat)) if chat else [])
+    context.set_tools(ToolsSchema(standard_tools=[FunctionSchema(
+        name="look_up", description="Look up", properties={"name": {"type": "string"}},
+        required=[], handler=look_up)]))
+    hear = Hear(recorder)
+    hear.already(context.get_messages())
+    user, assistant = LLMContextAggregatorPair(context)
+    llm = llm_service(provider)
+    errors = []
+
+    @llm.event_handler("on_error")
+    async def on_error(llm, error):
+        errors.append(error.error)
+        await recorder.problem(error.error)
+
+    worker = PipelineWorker(Pipeline([user, hear, llm, Reply(recorder), assistant]),
+                            idle_timeout_secs=None)
+    runner = WorkerRunner(handle_sigint=False)
+    await runner.add_workers(worker)
+    running = asyncio.create_task(runner.run())
+    await asyncio.sleep(0.2)
+    for turn in turns:
+        before = len(fake_llm.Handler.seen)
+        await worker.queue_frames(
+            [LLMMessagesAppendFrame([{"role": "user", "content": turn}], run_llm=True)])
+        for _ in range(100):
+            await asyncio.sleep(0.05)
+            if len(fake_llm.Handler.seen) > before and not recorder._streaming:
+                break
+        await asyncio.sleep(0.3)
+    await worker.queue_frames([EndFrame()])
+    await asyncio.wait_for(running, 20)
+    return recorder.chat, sent, ran, errors
+
+
+async def check_interrupted(folder: Path, port: int):
+    """Stopping a reply keeps what was said and marks it."""
+    providers = Providers(folder / "stop")
+    provider = providers.save("s", {"base_url": f"http://127.0.0.1:{port}/v1",
+                                    "model": "fake-small", "key": "test-key"})
+    store = Store(folder / "stop.db")
+
+    async def notify(payload):
+        pass
+
+    recorder = Recorder(store, notify, None, provider, None)
+    user, assistant = LLMContextAggregatorPair(LLMContext())
+    worker = PipelineWorker(
+        Pipeline([user, Hear(recorder), llm_service(provider), Reply(recorder), assistant]),
+        idle_timeout_secs=None)
+    runner = WorkerRunner(handle_sigint=False)
+    await runner.add_workers(worker)
+    running = asyncio.create_task(runner.run())
+    await asyncio.sleep(0.2)
+    await worker.queue_frames(
+        [LLMMessagesAppendFrame([{"role": "user", "content": "slow one"}], run_llm=True)])
+    for _ in range(100):
+        await asyncio.sleep(0.1)
+        if recorder.chat and store.messages(recorder.chat)[1:] and recorder._reply["text"]:
+            break
+    await user.broadcast_interruption()
+    await asyncio.sleep(1)
+    reply = store.messages(recorder.chat)[-1]
+    assert reply["note"] == "stopped" and reply["text"].startswith("You"), reply
+    await worker.queue_frames([EndFrame()])
+    await asyncio.wait_for(running, 20)
+    print("PASS  a stopped reply is kept and marked")
+
+
+async def check_typing(folder: Path, port: int):
+    """Messages typed quickly, or over a reply, keep their order."""
+    provider = Providers(folder / "typing").save(
+        "s", {"base_url": f"http://127.0.0.1:{port}/v1", "model": "fake-small", "key": "test-key"})
+    store = Store(folder / "typing.db")
+
+    async def notify(payload):
+        pass
+
+    recorder = Recorder(store, notify, None, provider, None)
+    context = LLMContext()
+    user, assistant = LLMContextAggregatorPair(context)
+    worker = PipelineWorker(
+        Pipeline([user, Hear(recorder), llm_service(provider), Reply(recorder), assistant]),
+        idle_timeout_secs=None)
+    runner = WorkerRunner(handle_sigint=False)
+    await runner.add_workers(worker)
+    running = asyncio.create_task(runner.run())
+    await asyncio.sleep(0.2)
+    turns = TypedTurns(recorder, user, worker)
+    await asyncio.gather(turns.say("one"), turns.say("two slow"))
+    await asyncio.sleep(1.5)
+    await turns.say("three")
+    await asyncio.sleep(1.5)
+    said = store.messages(recorder.chat)
+    users = [m["text"] for m in said if m["role"] == "user"]
+    assert users == ["one", "two slow", "three"], said
+    partial = said[[m["text"] for m in said].index("two slow") + 1]
+    assert partial["role"] == "assistant" and partial["note"] == "stopped", said
+    assert said[-1]["text"] == "You said: three. That is user turn 3.", said
+    order = [m["role"] for m in context.get_messages()]
+    assert order[-3:] == ["assistant", "user", "assistant"], context.get_messages()
+    await worker.queue_frames([EndFrame()])
+    await asyncio.wait_for(running, 20)
+    print("PASS  quick and interrupting typed messages keep their order")
+
+
+async def check_models(folder: Path, port: int):
+    providers = Providers(folder / "models")
+    one = providers.save("one", {"base_url": f"http://127.0.0.1:{port}/v1", "model": "fake-small",
+                                 "key": "test-key", "name": "Fake OpenAI"})
+    two = providers.save("two", {"base_url": f"http://127.0.0.1:{port}", "model": "fake-large",
+                                 "key": "test-key", "kind": "anthropic", "name": "Fake Claude"})
+    store = Store(folder / "models.db")
+    chat, sent, ran, errors = await converse(
+        one, store, ["hello there", 'use tool look_up {"name": "secret-value"}'])
+    said = store.messages(chat)
+    assert [m["role"] for m in said] == ["user", "assistant", "user", "assistant"], said
+    assert said[1]["text"] == "You said: hello there. That is user turn 1."
+    assert said[1]["provider"] == "Fake OpenAI" and said[1]["model"] == "fake-small"
+    assert "forty two" in said[3]["text"] and ran == [{"name": "secret-value"}], (
+        said, ran, fake_llm.Handler.seen[-2:])
+    assert said[3]["activity"][0]["status"] == "finished"
+    assert "secret-value" not in str(said[3]) and "forty two" not in str(said[3]["activity"])
+    assert sent[0]["type"] == "chat" and not errors, errors
+
+    chat2, _, ran, errors = await converse(
+        two, store, ["and again", 'use tool look_up {"name": "n"}'], chat)
+    said = store.messages(chat)
+    assert chat2 == chat and len(said) == 8 and not errors, (said, errors)
+    assert said[5]["text"].endswith("That is user turn 3."), "history must follow the switch"
+    assert said[5]["model"] == "fake-large" and said[1]["model"] == "fake-small"
+    assert "forty two" in said[7]["text"] and ran == [{"name": "n"}]
+    print("PASS  OpenAI and Claude services answer, call tools and share a chat's history")
+
+    _, _, _, errors = await converse(one, store, ["please break"], chat)
+    assert errors and "failed (400)" in errors[0]
+    assert store.messages(chat)[-1]["note"] == errors[0]
+    assert "PROVIDER-TEXT" not in str(store.messages(chat)) + str(errors)
+    print("PASS  a failing model says so, without the service's own text")
+
+    logged = []
+    sink = logger.add(logged.append, level="DEBUG",
+                      filter=lambda r: r["level"].no >= 30 and log_filter(r))
+    for provider in (one, two):
+        _, _, _, errors = await converse(provider, store, ["please break"], chat)
+        assert errors == ["The model service failed (400)."], errors
+    logger.warning("x: Failed to parse function call arguments: PRIVATE-ARGUMENT")
+    logger.remove(sink)
+    text = "".join(logged)
+    assert "PROVIDER-TEXT" not in text and "PRIVATE-ARGUMENT" not in text, text
+    print("PASS  provider error text and tool arguments stay out of the log")
+
+    blocked = []
+
+    class Never(Recorder):
+        async def user(self, text):
+            blocked.append(text)
+
+    before = len(fake_llm.Handler.seen)
+    recorder = Never(store, None, None, one, None)
+    user, assistant = LLMContextAggregatorPair(LLMContext())
+    worker = PipelineWorker(Pipeline([user, Hear(recorder, True), llm_service(one), assistant]),
+                            idle_timeout_secs=None)
+    runner = WorkerRunner(handle_sigint=False)
+    await runner.add_workers(worker)
+    running = asyncio.create_task(runner.run())
+    await asyncio.sleep(0.2)
+    await worker.queue_frames(
+        [LLMMessagesAppendFrame([{"role": "user", "content": "secret"}], run_llm=True)])
+    await asyncio.sleep(1)
+    await worker.queue_frames([EndFrame()])
+    await asyncio.wait_for(running, 20)
+    assert len(fake_llm.Handler.seen) == before and not blocked
+    print("PASS  a session without consent sends the model nothing, however it is asked")
+
+
+if __name__ == "__main__":
+    port = free_port()
+    server = fake_llm.serve(port)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    with tempfile.TemporaryDirectory() as temporary:
+        folder = Path(temporary)
+        check_store(folder)
+        check_settings(folder)
+        check_auth(folder)
+        check_access(folder)
+        check_api(folder, port)
+        asyncio.run(asyncio.wait_for(check_models(folder, port), 120))
+        asyncio.run(asyncio.wait_for(check_interrupted(folder, port), 60))
+        asyncio.run(asyncio.wait_for(check_typing(folder, port), 60))
+    server.shutdown()
+    print("App integration checks passed")

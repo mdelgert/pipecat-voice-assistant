@@ -1,5 +1,57 @@
 # Changelog
 
+## 2.0.0-rc.1 (candidate, not released)
+
+A generic voice assistant with MCP tools.
+
+- **Remote use:** an optional username and password over every page, API and voice
+  connection, set with network access in **Settings → Access** (this computer only
+  by default); HTTPS reverse proxy setup in `docs/REMOTE_ACCESS.md`, and
+  `docs/QUICKSTART.md` for native and Docker. A phone releases
+  its microphone when locked or switched away from.
+- **Settings:** close by clicking outside, with unsaved edits asked about. An
+  optional, off-by-default microphone on connect.
+- Only models that are set up and switched on are offered in chats; a provider can
+  have several.
+- **MCP Servers** (was Tools): each shows whether it needs no sign-in, a token or
+  OAuth; OAuth sign-in is new; offered tools are listed on opening.
+- **Instructions:** view, edit and reset what the assistant is told, with profiles
+  for requirements gathering, research and execution.
+- **Docker Compose** as an alternative to the native install (`docs/DOCKER.md`).
+- `Dockerfile.amd` and `compose.amd.yaml` for AMD GPUs. **Experimental and
+  untested on an AMD GPU:** the image builds and CPU checks pass, but speech
+  recognition and a spoken conversation have never been run on one.
+- One dark chat: type or talk, with a live transcript and the violet bars above
+  the input. Royal blue accents.
+- Chats are saved locally in SQLite, with a collapsible history panel: new,
+  resume, rename, delete. Older versions saved nothing.
+- Choose who answers in the header: Ollama, OpenAI, Claude, LiteLLM or a custom
+  address, set up in Settings with a connection test. A remote one gets a chat
+  only after you agree.
+- Add, sign in to, test and permit MCP servers in Settings.
+- A confirmation no longer needs the microphone on; it still needs a click, and a
+  locked screen or closed page refuses it.
+- An empty answer from the model is retried once, then admitted, never silent.
+- Any OpenAI-compatible language model (`LLM_BASE_URL`, `LLM_MODEL`), local Qwen
+  by default.
+- MCP servers in `mcp.json`, deny by default, with on-screen confirmation for
+  anything listed under `confirm`.
+- **Removed:** T3 mode, the dedicated thread, Follow T3, pinned threads, Chat and
+  Developer modes, and the private T3 WebSocket client. `VOICE_MODE`, `T3_*` and
+  `OLLAMA_*` settings are ignored.
+- The log no longer records speech or tool results.
+- `LOG_LEVEL` can be set in `config.env` or for Compose.
+- When Ollama does not have the chosen model, connecting says which
+  `ollama pull` to run.
+- `config.env` written by the installer is readable by you alone.
+- Pipecat is held to 1.19.
+- Licensed under GPL version 3.
+- **Upgrading from an earlier candidate:** `scripts/t3_token.sh` and its example
+  settings are removed. If you issued a token with it, revoke it with
+  `t3 auth session revoke`.
+- Documented: a proxy on another machine, the firewall rule it needs, and
+  troubleshooting (`docs/REMOTE_ACCESS.md`).
+
 ## 1.0.0-rc.1 (candidate, not released)
 
 ### Microphone safety
