@@ -1,5 +1,16 @@
 # Running with Docker Compose
 
+There are two images, built from the same code:
+
+| GPU | Dockerfile | Compose file | Language model | Tested |
+|---|---|---|---|---|
+| NVIDIA | `Dockerfile` | `compose.yaml` | Ollama by default | Yes, RTX 5080 |
+| AMD | `Dockerfile.amd` | `compose.amd.yaml` | Your own OpenAI-compatible server | **Build and CPU checks only** |
+
+For AMD, go to [AMD (ROCm)](#amd-rocm). The sections before it are for NVIDIA,
+though the everyday commands, settings, volumes and networking apply to both (add
+`-f compose.amd.yaml` to each `docker compose` command).
+
 An alternative to `./install.sh`, not a replacement: the same code and the same
 page. It keeps Python, Node and the speech models out of the host.
 
@@ -80,6 +91,69 @@ reached at its usual address. Other machines' services need `https`.
   turn the microphone off.
 - MCP servers that run a command run **inside the container**, which has `uvx` but
   not Node or your files. Run others on the host and connect by address.
+
+## AMD (ROCm)
+
+### The host needs
+
+- Linux with the `amdgpu` kernel driver, so that `/dev/kfd` and `/dev/dri` exist.
+  ROCm itself is inside the image; the NVIDIA Container Toolkit is not used.
+- Docker with Compose v2, and about 17 GB of disk for the image plus 1.9 GB for
+  the speech models.
+- An OpenAI-compatible language model server, for example Strata. It must support
+  tool calling for MCP servers to work. There is no Ollama profile in this file.
+
+### Install
+
+Put these in `.env` beside `compose.amd.yaml`:
+
+```
+RENDER_GID=<the number from: getent group render>
+LLM_BASE_URL=http://127.0.0.1:<your server's port>/v1
+LLM_MODEL=<the model name it serves>
+```
+
+`VIDEO_GID` (default 44) can be set the same way. A server on another machine
+needs `https`, and `LLM_API_KEY` if it wants one. A server on this computer is
+sent `reasoning_effort: none`; if yours rejects that, add an empty
+`LLM_REASONING_EFFORT=` line.
+
+```bash
+docker compose -f compose.amd.yaml up -d --build
+docker compose -f compose.amd.yaml logs -f voice
+```
+
+### What runs where
+
+| Part | NVIDIA image | AMD image |
+|---|---|---|
+| Speech recognition (faster-whisper) | GPU, CTranslate2 from `uv.lock` with CUDA libraries | GPU, official ROCm CTranslate2 4.8.0 wheel on ROCm 7.2.4 |
+| Speech (Kokoro) | CPU | CPU |
+| Voice and turn detection | CPU | CPU |
+| Language model | Ollama or any provider | Any OpenAI-compatible server |
+
+The app still asks for the device `cuda`: CTranslate2's ROCm build uses that name
+for AMD GPUs.
+
+**Only needs a different wheel or image:** CTranslate2 (ROCm wheel), the base
+image, and how Docker passes the GPU in. The CUDA libraries (`nvidia-cublas`,
+`nvidia-cudnn`, `nvidia-cuda-nvrtc`) are left out.
+
+**NVIDIA only, with no AMD version:** the NVIDIA Container Toolkit, NVIDIA's
+libraries and NIM services. This app does not use NIM. `./install.sh` and
+`scripts/preflight.sh` check for NVIDIA, so on AMD use this image.
+
+### Checked and not checked
+
+On a computer **without an AMD GPU**, the image builds, the ROCm CTranslate2
+loads with no missing libraries, the app's modules import, Kokoro produces audio
+on the CPU, and startup stops at `no ROCm-capable device`. The 4.8.0 wheel
+contains code for `gfx1201` (Radeon AI PRO R9700), but its documentation lists
+only RX 6000 and 7000 series cards. **Speech recognition on an AMD GPU, the
+`int8_float16` setting there, and a spoken conversation have not been run.**
+
+To use another CTranslate2 release, change both `CT2_VERSION` and `CT2_SHA256` in
+`Dockerfile.amd`.
 
 ## Compared with native
 

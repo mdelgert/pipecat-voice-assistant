@@ -9,13 +9,16 @@ OpenAI-compatible server can be chosen per chat. The microphone is off until you
 click **Start talking**.
 
 Built with [Pipecat](https://github.com/pipecat-ai/pipecat) for Omarchy (Arch
-Linux) with an NVIDIA GPU. Tested on an RTX 5080 (16 GB).
+Linux) with an NVIDIA GPU. Tested on an RTX 5080 (16 GB). An AMD Docker image
+exists but has not been tried on an AMD GPU.
 
 ## Requirements
 
-- Omarchy (Arch Linux). [Docker](docs/DOCKER.md) needs Linux and the NVIDIA
-  Container Toolkit.
-- An NVIDIA GPU with a working driver. Speech recognition needs it.
+- Omarchy (Arch Linux). [Docker](docs/DOCKER.md) needs Linux; for NVIDIA also the
+  NVIDIA Container Toolkit.
+- A GPU for speech recognition: NVIDIA with a working driver, or AMD through
+  [Docker only](docs/DOCKER.md#amd-rocm) (`Dockerfile.amd`, not yet tried on an
+  AMD GPU). The figures below are NVIDIA's.
 - GPU memory: **7000 MiB** with the default local model, or **2000 MiB** with
   `LLM_BASE_URL` set to another model server. Less is untested;
   `scripts/preflight.sh` warns about it. Speech alone used about 1.1 GB.
@@ -23,7 +26,8 @@ Linux) with an NVIDIA GPU. Tested on an RTX 5080 (16 GB).
 
 ## Install
 
-You need a working NVIDIA driver and access to this private repository.
+The native install needs a working NVIDIA driver. You also need access to this
+private repository.
 
 ```bash
 git clone git@github.com:mdelgert/pipecat-voice-assistant.git && ./pipecat-voice-assistant/install.sh

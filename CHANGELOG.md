@@ -18,6 +18,7 @@ A generic voice assistant with MCP tools.
 - **Instructions:** view, edit and reset what the assistant is told, with profiles
   for requirements gathering, research and execution.
 - **Docker Compose** as an alternative to the native install (`docs/DOCKER.md`).
+- `Dockerfile.amd` and `compose.amd.yaml` for AMD GPUs; not yet run on one.
 - One dark chat: type or talk, with a live transcript and the violet bars above
   the input. Royal blue accents.
 - Chats are saved locally in SQLite, with a collapsible history panel: new,

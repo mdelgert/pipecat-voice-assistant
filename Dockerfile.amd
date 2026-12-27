@@ -1,0 +1,55 @@
+# The AMD (ROCm) version of Dockerfile. See docs/DOCKER.md.
+# Only speech recognition uses the GPU; Kokoro, voice detection and turn detection
+# run on the CPU, as they do in the NVIDIA image.
+FROM node:24-bookworm-slim AS client
+WORKDIR /client
+COPY client/package.json client/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY client/ ./
+RUN npm run build
+
+# ROCm 7.x: the CTranslate2 wheel below links libamdhip64.so.7.
+FROM rocm/dev-ubuntu-24.04:7.2.4
+# The official ROCm build of CTranslate2, which replaces the CUDA one in uv.lock.
+# Another release needs both values changed.
+ARG CT2_VERSION=4.8.0
+ARG CT2_SHA256=9ec6d82e5682b27af6c535f56525665c949cc63fbef14a9028c47b0164717143
+COPY --from=ghcr.io/astral-sh/uv:0.13.12 /uv /uvx /usr/local/bin/
+# The ROCm libraries CTranslate2 loads, then the same libraries as the NVIDIA image.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      hipblas hiprand rocblas rocrand \
+      ca-certificates curl libgl1 libglib2.0-0 libgomp1 python3 python3-venv unzip \
+  && rm -rf /var/lib/apt/lists/*
+# Ubuntu's image already has a user 1000.
+RUN (userdel --remove ubuntu 2>/dev/null || true) \
+  && useradd --create-home --uid 1000 app \
+  && mkdir -p /app /data/config /data/chats \
+  && chown -R app:app /app /data && chmod 700 /data/config /data/chats
+USER app
+WORKDIR /app/server
+ENV UV_PYTHON_DOWNLOADS=never UV_LINK_MODE=copy
+COPY --chown=app:app server/pyproject.toml server/uv.lock ./
+# Everything from the lock except the CUDA libraries and the CUDA CTranslate2.
+RUN uv sync --frozen --no-dev --python /usr/bin/python3 \
+      --no-install-package ctranslate2 \
+      --no-install-package nvidia-cublas-cu12 \
+      --no-install-package nvidia-cuda-nvrtc-cu12 \
+      --no-install-package nvidia-cudnn-cu12 \
+  && curl -fsSL -o /tmp/rocm.zip \
+      "https://github.com/OpenNMT/CTranslate2/releases/download/v${CT2_VERSION}/rocm-python-wheels-Linux.zip" \
+  && echo "${CT2_SHA256}  /tmp/rocm.zip" | sha256sum --check --quiet \
+  && tag=$(.venv/bin/python -c 'import sys; print("cp%d%d" % sys.version_info[:2])') \
+  && unzip -q -j /tmp/rocm.zip "*-${tag}-${tag}-*.whl" -d /tmp/wheel \
+  && uv pip install --python .venv/bin/python --no-deps /tmp/wheel/*.whl \
+  && rm -rf /tmp/rocm.zip /tmp/wheel /home/app/.cache/uv
+WORKDIR /app
+COPY --chown=app:app env.sh VERSION ./
+COPY --chown=app:app scripts/ scripts/
+COPY --chown=app:app server/*.py server/
+COPY --chown=app:app --from=client /client/dist client/dist
+RUN mkdir -p models logs
+ENV VOICE_CONFIG=/data/config/config.env VOICE_CONFIG_DIR=/data/config \
+    VOICE_DATA_DIR=/data/chats PYTHONUNBUFFERED=1 LD_LIBRARY_PATH=/opt/rocm/lib
+HEALTHCHECK --interval=30s --start-period=15m \
+  CMD bash -c 'source /app/env.sh; curl -s -o /dev/null "http://$LOCAL_HOST:$PORT/client/"'
+ENTRYPOINT ["/app/scripts/docker_entry.sh"]
