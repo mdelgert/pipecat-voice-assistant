@@ -120,6 +120,7 @@ the page, and changing a provider's or server's address forgets them.
 | `LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY` | unset. A URL adds a "From config.env" provider and makes it the default |
 | `LLM_REASONING_EFFORT` | `none` for a local model, unset otherwise |
 | `MCP_CONFIG` | `mcp.json` in the folder above |
+| `LOG_LEVEL` | `INFO`. `DEBUG` also writes speech and tool results to disk |
 
 The environment wins over the file.
 
@@ -270,5 +271,6 @@ Browser microphone → WebRTC → VAD and end-of-turn → Whisper → language m
 
 ## License
 
-[MIT](LICENSE). Third-party code is listed in
+Copyright (c) 2026 Matthew Elgert. Licensed under the
+[GNU General Public License, version 3](LICENSE). Third-party code is listed in
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
