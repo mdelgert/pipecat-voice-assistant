@@ -13,6 +13,12 @@ A generic voice assistant with MCP tools.
   back to an earlier release.
 - The page is served by the app's own routes on Uvicorn instead of Pipecat's
   development runner. A `.env` file is no longer read; use `config.env`.
+- **API documentation:** `/docs` works (it was blank: the content security policy
+  blocked its CDN files and inline script). Swagger UI is now served by the app
+  itself, and Settings links to it. After updating, rebuild the client
+  (`update.sh` does).
+- **Settings:** the Diagnostics tab and its browser event log are removed; server
+  logs are unchanged. Close is an ✕.
 - **Version:** Settings shows the running release and, from a git checkout, its
   commit.
 - **Remote use:** an optional username and password over every page, API and voice

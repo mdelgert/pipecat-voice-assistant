@@ -1,7 +1,6 @@
 import { PipecatClient } from "@pipecat-ai/client-js";
 import { SmallWebRTCTransport } from "@pipecat-ai/small-webrtc-transport";
 import { api } from "./api.js";
-import { createEvents } from "./events.js";
 import { createHistory } from "./history.js";
 import { MicManager } from "./media.js";
 import { createSettings } from "./settings.js";
@@ -52,30 +51,6 @@ let audioBlocked = false;
 let voice = null;
 let preview = null;
 const wave = createWave($("wave"));
-const diagnostics = new Map(); // shown in the Events drawer
-
-function diagnose(label, value) {
-  diagnostics.set(label, value);
-  const list = $("diagnostics-list");
-  list.replaceChildren(
-    ...[...diagnostics].flatMap(([term, detail]) => {
-      const dt = document.createElement("dt");
-      const dd = document.createElement("dd");
-      dt.textContent = term;
-      dd.textContent = detail;
-      return [dt, dd];
-    })
-  );
-}
-
-const log = createEvents({
-  panel: $("events"),
-  list: $("events-list"),
-  filter: $("events-filter"),
-  pause: $("events-pause"),
-  clear: $("events-clear"),
-});
-
 const stored = {
   get(key) {
     try {
@@ -145,8 +120,6 @@ function render() {
   $("notice-text").textContent = help;
   $("notice-action").textContent = "Enable sound";
   $("notice-action").hidden = !!micError || !window.isSecureContext; // Start talking is the way to try again
-  diagnose("Connection", CONNECTION[phase]);
-  diagnose("Microphone", micError ?? (muted ? "off" : live ? "on" : "starting"));
   const model = provider();
   $("remote").hidden = !model || model.local;
   if (model && !model.local) $("remote").textContent = `Remote model: this chat is sent to ${new URL(model.base_url).host}.`;
@@ -167,7 +140,6 @@ function showServers(servers) {
     : `⚠ ${broken.length} tool servers need attention`;
   $("tools").title = broken.map((s) => `${s.name}: ${s.problem.replace(`${s.name}: `, "")}`).join("\n");
   $("tools").hidden = !broken.length;
-  for (const { name, tools, problem } of servers) log.add("mcp server", { name, tools, problem });
 }
 
 let countdown = null;
@@ -190,7 +162,6 @@ function ask({ id, server, tool, arguments: args, seconds }) {
     countdown = setInterval(tick, 1000);
   }
   dialog.showModal();
-  log.add("confirmation asked", { server, tool });
 }
 
 function closeQuestion() {
@@ -204,7 +175,6 @@ $("confirm").onclose = () => {
   if (question === null) return;
   const ok = $("confirm").returnValue === "allow";
   if (phase === "ready") client?.sendClientMessage("confirm", { id: question, ok });
-  log.add("confirmation answered", { allowed: ok });
   question = null;
 };
 
@@ -321,8 +291,6 @@ async function connect({ auto = false } = {}) {
     fail("Nothing was sent. Choose a model on this computer, or connect again to agree.");
     return;
   }
-  log.add("connecting");
-
   let mine = null;
   // Events from a session that has since been ended are ignored.
   const on = (handler) => (...args) => client === mine && handler(...args);
@@ -330,7 +298,6 @@ async function connect({ auto = false } = {}) {
     onMic: on((error) => {
       micError = error;
       live = !error;
-      log.add("microphone", { state: error ?? "ok" });
       if (error) micOff(null);
       else render();
     }),
@@ -342,24 +309,11 @@ async function connect({ auto = false } = {}) {
     enableCam: false,
     callbacks: {
       onTransportStateChanged: on((state) => {
-        diagnose("Transport", state);
-        log.add("transport", { state });
         // A dropped connection never comes back with the microphone on.
         if (!muted && state !== "ready" && state !== "connected") micOff(null);
       }),
-      onMicUpdated: on((device) => diagnose("Microphone device", device.label || "default")),
       onServerMessage: on(serverMessage),
-      onMetrics: on((data) => {
-        for (const { processor, value } of data.ttfb ?? []) {
-          if (!value) continue;
-          const step = `${processor.split("#")[0]} first byte`;
-          log.add("timing", { step, seconds: +value.toFixed(3) });
-        }
-      }),
-      onBotReady: on((data) => {
-        diagnose("Server", `${data?.about?.library ?? "pipecat-ai"} ${data?.about?.library_version ?? ""}`);
-        diagnose("Session started", new Date().toLocaleTimeString());
-        diagnose("Speaker", "browser default");
+      onBotReady: on(() => {
         phase = "ready";
         micOff(null); // every connection starts with the microphone off
         // The preference may have changed while connecting.
@@ -377,12 +331,10 @@ async function connect({ auto = false } = {}) {
         audioBlocked = false;
         closeQuestion();
         wave.stop();
-        log.add("disconnected");
         render();
       }),
       onError: on((message) => {
         // A failed reply is shown on the message itself, in plain words.
-        log.add("error", { fatal: !!message.data?.fatal });
         if (message.data?.fatal) fail("The connection failed. Connect again.");
       }),
       onTrackStarted: on((track, participant) => {
@@ -392,24 +344,19 @@ async function connect({ auto = false } = {}) {
         play();
       }),
       onUserStartedSpeaking: on(() => {
-        if (activity === "bot") log.add("interrupted by user");
-        log.add("user started speaking");
         activity = "user";
         render();
       }),
       onUserStoppedSpeaking: on(() => {
-        log.add("user stopped speaking");
         activity = "thinking";
         render();
       }),
       onBotStartedSpeaking: on(() => {
-        log.add("bot started speaking");
         lastHeard = Date.now();
         activity = "bot";
         render();
       }),
       onBotStoppedSpeaking: on(() => {
-        log.add("bot stopped speaking");
         lastHeard = Date.now();
         if (activity === "bot") activity = "listening";
         render();
@@ -417,13 +364,6 @@ async function connect({ auto = false } = {}) {
       onUserTranscript: on((data) => {
         if (!data.final) return;
         if (data.text.trim()) lastHeard = Date.now();
-        log.add("transcription", { characters: data.text.trim().length });
-      }),
-      onBotOutput: on((data) => {
-        log.add("bot output", {
-          characters: data.text.length,
-          spoken: !!(data.spoken || !data.will_be_spoken),
-        });
       }),
     },
   });
@@ -459,7 +399,6 @@ async function end() {
   micError = null;
   closeQuestion();
   wave.stop();
-  log.add("ended");
   render();
   // Disconnecting a half-made connection throws inside the library, so let it finish.
   await Promise.race([pending?.catch(() => {}), new Promise((done) => setTimeout(done, 8000))]);
@@ -476,19 +415,16 @@ function startTalking() {
   lastHeard = Date.now();
   client.sendClientMessage("mic", { muted: false });
   client.enableMic(true);
-  log.add("unmuted");
   render();
 }
 
 // Releases the microphone; the call and its history stay.
 function micOff(reason) {
-  const was = !muted;
   muted = true;
   live = false;
   if (reason) offReason = reason;
   client?.enableMic(false);
   if (phase === "ready") client?.sendClientMessage("mic", { muted: true });
-  if (was) log.add("muted", { reason: reason ?? undefined });
   if (activity === "user") activity = "listening";
   render();
 }
@@ -501,7 +437,6 @@ setInterval(() => {
 function stopSpeaking() {
   if (phase !== "ready") return;
   lastHeard = Date.now();
-  log.add("stop speaking");
   client.sendClientMessage("stop-speaking", {});
   activity = "listening";
   render();
@@ -629,8 +564,6 @@ for (const tab of document.querySelectorAll("[role=tab]")) {
       other.setAttribute("aria-selected", String(other === tab));
       $(`tab-${other.dataset.tab}`).hidden = other !== tab;
     }
-    // The event log is drawn only while it can be seen.
-    if ((tab.dataset.tab === "diagnostics") === $("events").hidden) log.toggle();
   };
 }
 $("stop").onclick = $("wave-button").onclick = stopSpeaking;
@@ -711,7 +644,6 @@ $("composer").onsubmit = (event) => {
   client.sendClientMessage("text", { text });
   $("input").value = "";
   $("input").style.height = "auto";
-  log.add("typed", { characters: text.length });
   activity = "thinking";
   lastHeard = Date.now();
   render();
