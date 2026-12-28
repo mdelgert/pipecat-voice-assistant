@@ -51,7 +51,7 @@ def create_app(run_session: Callable[..., Awaitable[None]], ice: str = "") -> Fa
         yield
         await handler.close()
 
-    app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None)  # both need a CDN
 
     async def run(args: SmallWebRTCRunnerArguments):
         try:

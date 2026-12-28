@@ -582,6 +582,7 @@ def check_server():
 
     with TestClient(create_app(run_session, "stun:127.0.0.1:9")) as client:
         assert client.get("/", follow_redirects=False).headers["location"] == "/client/"
+        assert "/start" in client.get("/openapi.json").json()["paths"]
         for path in ("/ws", "/files/x", "/status", "/api/offer", "/docs"):
             assert client.post(path, json={}).status_code == 404, path
         started = client.post("/start", json={"transport": "webrtc", "body": {"voice": "v"}}).json()
