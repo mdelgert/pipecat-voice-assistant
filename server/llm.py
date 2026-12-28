@@ -5,6 +5,9 @@ from urllib.parse import urlsplit
 
 import httpx2
 from loguru import logger
+from pipecat.frames.frames import Frame, LLMTextFrame
+from pipecat.processors.aggregators.llm_context import LLMContext
+from pipecat.processors.frame_processor import FrameDirection
 from pipecat.services.openai.llm import OpenAILLMService
 
 from instructions import DEFAULT
@@ -50,9 +53,10 @@ class LLMService(SafeErrors, OpenAILLMService):
     supports_developer_role = False
     _answered = False
 
-    async def _push_llm_text(self, text: str):
-        self._answered = self._answered or bool(text.strip())
-        await super()._push_llm_text(text)
+    async def push_frame(self, frame: Frame, direction=FrameDirection.DOWNSTREAM):
+        if isinstance(frame, LLMTextFrame):
+            self._answered = self._answered or bool(frame.text.strip())
+        await super().push_frame(frame, direction)
 
     async def run_function_calls(self, function_calls):
         self._answered = self._answered or bool(function_calls)
@@ -70,7 +74,7 @@ class LLMService(SafeErrors, OpenAILLMService):
             if self._answered:
                 return
             logger.warning("The language model answered with nothing")
-        await self._push_llm_text(NO_ANSWER)
+        await self.push_frame(LLMTextFrame(NO_ANSWER))
 
 
 def llm_service(provider: Provider, prompt: str = DEFAULT):
@@ -108,14 +112,9 @@ async def warm_llm(llm, provider: Provider) -> str:
     """
     if not provider.local or provider.kind != "openai" or provider.problem:
         return ""
-    effort = reasoning_effort(provider)
     try:
-        await llm._client.chat.completions.create(
-            model=provider.model,
-            messages=[{"role": "user", "content": "Hi"}],
-            max_tokens=1,
-            **({"reasoning_effort": effort} if effort else {}),
-        )
+        # One token, with the service's own model and settings; nothing is kept.
+        await llm.run_inference(LLMContext([{"role": "user", "content": "Hi"}]), max_tokens=1)
     except Exception as error:
         logger.error(f"Language model warmup failed: {type(error).__name__}")
         ollama = urlsplit(provider.base_url).port == 11434

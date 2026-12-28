@@ -72,12 +72,21 @@ class Handler(BaseHTTPRequestHandler):
         messages = request["messages"]
         anthropic = self.path.split("?")[0].endswith("/messages")
         tools = [t.get("name") or t["function"]["name"] for t in request.get("tools") or []]
-        self.seen.append({"path": self.path, "model": request["model"], "messages": messages})
+        self.seen.append({"path": self.path, "model": request["model"], "messages": messages,
+                          "max_tokens": request.get("max_completion_tokens",
+                                                    request.get("max_tokens")),
+                          "reasoning_effort": request.get("reasoning_effort")})
         newest = next((words(m["content"]) for m in reversed(messages) if m["role"] == "user"), "")
         if "break" in newest:
             self.send(400, {"error": {"message": "broken on request: PROVIDER-TEXT", "type": "invalid"}})
             return
         answer = decide(messages, tools)
+        if not anthropic and not request.get("stream"):  # a warm-up
+            self.send(200, {"id": "x", "object": "chat.completion", "created": 0,
+                            "model": request["model"], "choices": [{
+                                "index": 0, "finish_reason": "stop",
+                                "message": {"role": "assistant", "content": "Hi"}}]})
+            return
         self.send_response(200)
         self.send_header("content-type", "text/event-stream")
         self.end_headers()
