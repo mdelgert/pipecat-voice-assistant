@@ -60,7 +60,8 @@
     <dialog id="settings" aria-labelledby="settings-title">
       <div class="dialog-head">
         <h2 id="settings-title">Settings</h2>
-        <button id="settings-done" type="button">✕ Close</button>
+        <a id="api-docs" href="../docs" target="_blank" rel="noopener">API documentation ↗</a>
+        <button id="settings-done" type="button" class="quiet" aria-label="Close settings" title="Close" autofocus>✕</button>
       </div>
       <div class="tabs" role="tablist">
         <button type="button" role="tab" data-tab="voice" aria-selected="true">Voice</button>
@@ -68,7 +69,6 @@
         <button type="button" role="tab" data-tab="tool-servers" aria-selected="false">MCP Servers</button>
         <button type="button" role="tab" data-tab="instructions" aria-selected="false">Instructions</button>
         <button type="button" role="tab" data-tab="access" aria-selected="false">Access</button>
-        <button type="button" role="tab" data-tab="diagnostics" aria-selected="false">Diagnostics</button>
       </div>
 
       <section id="tab-voice" role="tabpanel">
@@ -127,21 +127,6 @@
         <p class="hint">A phone or other computer can use the microphone only over HTTPS; over plain http it can only type. A firewall may also need to allow this port.</p>
       </section>
 
-      <section id="tab-diagnostics" role="tabpanel" hidden>
-        <section id="events" aria-label="Events" hidden>
-        <div class="events-bar">
-          <h2>Events</h2>
-          <input id="events-filter" type="search" placeholder="Filter events" aria-label="Filter events" />
-          <button id="events-pause" type="button" class="pill" aria-pressed="false"><svg class="icon on" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg><svg class="icon off" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 4 13 8-13 8Z"/></svg><span class="label">Pause</span></button>
-          <button id="events-clear" type="button">Clear</button>
-        </div>
-        <details id="diagnostics">
-          <summary>Session, connection and devices</summary>
-          <dl id="diagnostics-list"></dl>
-        </details>
-        <div id="events-list"></div>
-      </section>
-      </section>
       <p id="version" class="hint"></p>
     </dialog>
 

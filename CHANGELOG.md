@@ -4,6 +4,12 @@
 
 A generic voice assistant with MCP tools.
 
+- **API documentation:** `/docs` works (it was blank: the content security policy
+  blocked its CDN files and inline script). Swagger UI is now served by the app
+  itself, and Settings links to it. After updating, rebuild the client
+  (`update.sh` does).
+- **Settings:** the Diagnostics tab and its browser event log are removed; server
+  logs are unchanged. Close is an ✕.
 - **Version:** Settings shows the running release and, from a git checkout, its
   commit.
 - **Remote use:** an optional username and password over every page, API and voice

@@ -49,7 +49,7 @@ from oauth import OAuth  # noqa: E402
 from settings import Providers, ToolServers  # noqa: E402
 from store import Store  # noqa: E402
 from transcript import Hear, Recorder, Reply, TypedTurns, past_messages  # noqa: E402
-from web import add_api  # noqa: E402
+from web import add_api, add_docs  # noqa: E402
 
 logger.remove()
 
@@ -134,6 +134,27 @@ def check_sign_in_address(folder: Path):
     finally:
         process.terminate()
         process.wait()
+
+
+def check_docs(folder: Path):
+    """/docs is our own page, behind the sign-in, and needs nothing the policy refuses."""
+    auth = Auth(folder / "docs")
+    auth.set_password("me", "a long test password")
+    app = FastAPI()
+    add_docs(app)
+    app.add_middleware(Guard, auth=auth)
+    client = TestClient(app, base_url="http://localhost:1", client=("127.0.0.1", 5000))
+    for path in ("/docs", "/openapi.json"):
+        assert client.get(path).status_code == 401, path
+    client.post("/login", data={"username": "me", "password": "a long test password"},
+                follow_redirects=False)
+    page = client.get("/docs")
+    assert page.status_code == 200 and "swagger-ui-bundle.js" in page.text
+    assert "://" not in page.text and "<script>" not in page.text, page.text
+    assert "script-src" not in page.headers["content-security-policy"]
+    assert "unsafe" not in page.headers["content-security-policy"]
+    assert client.get("/docs/oauth2-redirect").status_code == 404
+    print("PASS  the API documentation is served from here, to signed-in browsers only")
 
 
 def check_store(folder: Path):
@@ -740,6 +761,7 @@ if __name__ == "__main__":
     threading.Thread(target=server.serve_forever, daemon=True).start()
     with tempfile.TemporaryDirectory() as temporary:
         folder = Path(temporary)
+        check_docs(folder)
         check_store(folder)
         check_settings(folder)
         check_auth(folder)
