@@ -49,6 +49,9 @@ let lastHeard = 0;
 let idleSeconds = 180;
 let micError = null;
 let audioBlocked = false;
+let mics = null; // this connection's MicManager
+// The experimental Speaker button: off for every new use of the microphone.
+const speaker = { found: false, on: false, busy: false, note: "" };
 let voice = null;
 let preview = null;
 const wave = createWave($("wave"));
@@ -130,6 +133,11 @@ function render() {
   $("mute").title = muted ? "Turn the microphone on" : "Mute microphone";
   $("mute").setAttribute("aria-label", $("mute").title);
   $("mute").setAttribute("aria-pressed", String(muted));
+  $("speaker").hidden = muted || !live || !speaker.found;
+  $("speaker").disabled = !ready || speaker.busy;
+  $("speaker").setAttribute("aria-pressed", String(speaker.on));
+  $("speaker-note").textContent = muted ? "" : speaker.note;
+  $("speaker-note").hidden = muted || !speaker.note;
   $("stop").disabled = !ready || (activity !== "bot" && activity !== "thinking");
   $("send").disabled = !ready || !!blocked || !toolsReady || !$("input").value.trim();
   const end = phase === "ended" ? "Connect" : "Disconnect";
@@ -332,9 +340,16 @@ async function connect({ auto = false } = {}) {
       live = !error;
       log.add("microphone", { state: error ?? "ok" });
       if (error) micOff(null);
-      else render();
+      else {
+        render();
+        manager.speakerAvailable().then(on((found) => {
+          speaker.found = found;
+          render();
+        }));
+      }
     }),
   });
+  mics = manager;
 
   mine = new PipecatClient({
     transport: new SmallWebRTCTransport({ mediaManager: manager }),
@@ -485,6 +500,7 @@ function micOff(reason) {
   const was = !muted;
   muted = true;
   live = false;
+  Object.assign(speaker, { found: false, on: false, busy: false, note: "" });
   if (reason) offReason = reason;
   client?.enableMic(false);
   if (phase === "ready") client?.sendClientMessage("mic", { muted: true });
@@ -497,6 +513,24 @@ function micOff(reason) {
 setInterval(() => {
   if (!muted && activity !== "bot" && Date.now() - lastHeard >= idleSeconds * 1000) micOff("idle");
 }, 1000);
+
+async function toggleSpeaker() {
+  const manager = mics;
+  if (!manager || muted || speaker.busy) return;
+  const wanted = !speaker.on;
+  speaker.busy = true;
+  render();
+  const done = await manager.setSpeaker(wanted);
+  if (manager !== mics || muted) return; // muted or disconnected while switching
+  speaker.busy = false;
+  speaker.on = wanted && done;
+  // Only the microphone is known. Which speaker plays cannot be read by a page.
+  speaker.note = !done
+    ? "Could not switch. Using the usual microphone."
+    : wanted ? "Speakerphone requested. Listen to check: the page can't tell which speaker plays." : "";
+  log.add("speaker button", { on: speaker.on, switched: done });
+  render();
+}
 
 function stopSpeaking() {
   if (phase !== "ready") return;
@@ -717,6 +751,7 @@ $("composer").onsubmit = (event) => {
 };
 $("mute").onclick = () => (muted ? startTalking() : micOff(null));
 $("end").onclick = () => (phase === "ended" ? connect({ auto: true }) : end());
+$("speaker").onclick = toggleSpeaker;
 $("notice-action").onclick = play;
 addEventListener("pagehide", () => end());
 document.addEventListener("freeze", () => micOff(null));

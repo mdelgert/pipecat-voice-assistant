@@ -66,6 +66,8 @@ button:disabled { opacity: 0.4; cursor: default; }
 .danger { background: var(--danger); color: #fff; border-color: transparent; }
 .danger:hover:not(:disabled) { background: var(--danger); filter: brightness(1.12); }
 #events-pause[aria-pressed="true"] { background: var(--hover); }
+#speaker[aria-pressed="true"] { border-color: var(--primary); background: rgb(65 105 225 / 0.3); }
+#speaker-note { margin: 0; text-align: center; }
 
 body { flex-direction: row; }
 #sidebar {

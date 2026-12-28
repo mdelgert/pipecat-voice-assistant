@@ -40,6 +40,24 @@ HOOK = """
 """
 
 
+# A phone's "Speakerphone" microphone, which no desktop Chrome has: list one, and open
+# the fake device when it is asked for, recording what was asked.
+PHONE = """
+(() => {
+  const media = navigator.mediaDevices;
+  const list = media.enumerateDevices.bind(media), open = media.getUserMedia.bind(media);
+  window.__asked = [];
+  media.enumerateDevices = async () => [...await list(),
+    { kind: 'audioinput', label: 'Speakerphone', deviceId: 'speakerphone' }];
+  media.getUserMedia = async ({ audio }) => {
+    window.__asked.push(audio);
+    const { deviceId, ...rest } = audio;
+    return open({ audio: rest });
+  };
+})();
+"""
+
+
 def check(name, ok, detail=""):
     print(f"{'PASS' if ok else 'FAIL'}  {name} {detail}")
     if not ok:
@@ -178,6 +196,49 @@ with sync_playwright() as p:
     page.screenshot(path=str(log.parent / "e2e" / "ui.png"))
     page.click("#settings-open")
     page.screenshot(path=str(log.parent / "e2e" / "ui-settings.png"))
+    browser.close()
+
+    print("--- Speaker button, with a stand-in speakerphone device")
+    browser = p.chromium.launch(channel="chrome", args=[*FAKE, "--use-fake-ui-for-media-stream"])
+    context, page, errors = open_page(browser, permissions=["microphone"], has_touch=True,
+                                      viewport={"width": 360, "height": 740})
+    page.add_init_script(PHONE)
+    page.goto(url)
+    page.wait_for_selector("#mute:not([disabled])", timeout=60000)
+    check("no Speaker button while the mic is off", page.is_hidden("#speaker"))
+    page.click("#mute")
+    page.wait_for_selector("#speaker:visible", timeout=20000)
+    check("offered once the mic is on, and off",
+          page.get_attribute("#speaker", "aria-pressed") == "false"
+          and "deviceId" not in page.evaluate("window.__asked[0]"))
+    sending = "window.__pcs.at(-1).getSenders()[0].track.id"
+    before = page.evaluate(sending)
+    page.click("#speaker")
+    page.wait_for_selector("#speaker[aria-pressed=true]")
+    asked = page.evaluate("window.__asked.at(-1)")
+    check("asks for the speakerphone mic with the same processing", asked == {
+        "deviceId": {"exact": "speakerphone"}, "echoCancellation": True,
+        "noiseSuppression": True, "autoGainControl": True}, asked)
+    page.wait_for_function(f"id => {sending} !== id", arg=before, timeout=10000)
+    check("the new capture is what is sent", mic_track(page) is not None)
+    check("says it can't tell where sound plays", "can't tell" in page.inner_text("#speaker-note"))
+    page.screenshot(path=str(log.parent / "e2e" / "speaker.png"))
+    check("still hears you", state(page, "user", "thinking", "bot", timeout=40000))
+    page.click("#speaker")
+    page.wait_for_selector("#speaker[aria-pressed=false]:not([disabled])")
+    check("off goes back to the usual mic", "deviceId" not in page.evaluate("window.__asked.at(-1)")
+          and mic_track(page) is not None)
+    page.click("#speaker")
+    page.wait_for_selector("#speaker[aria-pressed=true]")
+    page.click("#mute")
+    check("muting releases it and turns Speaker off",
+          mic_track(page) is None and page.is_hidden("#speaker") and page.is_hidden("#speaker-note"))
+    page.click("#mute")
+    page.wait_for_selector("#speaker:visible")
+    check("the next unmute starts with Speaker off",
+          page.get_attribute("#speaker", "aria-pressed") == "false"
+          and "deviceId" not in page.evaluate("window.__asked.at(-1)"))
+    check("no page errors", not errors, errors)
     browser.close()
 
     print("--- blocked microphone, strict autoplay")

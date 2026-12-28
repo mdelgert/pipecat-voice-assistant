@@ -24,6 +24,8 @@ A generic voice assistant with MCP tools.
   whose approval page is on the computer says to sign in there, and no longer
   sends the phone to `127.0.0.1`. An empty tool result is
   no longer called a failure, and a refused write no longer counts as done.
+- **Speaker button (experimental, Android Chrome):** asks for the speakerphone
+  route by reopening the microphone. Off by default; not tried on a real phone.
 - **Fixes:** no more stuck "Thinking…" after a model error; closing the chat list
   on phones; screen-lock muting when a computer opens the page by its network
   name; restart and stop wait for an approved change; sign-in codes are left out
