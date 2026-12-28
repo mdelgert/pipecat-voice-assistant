@@ -35,9 +35,12 @@ The web client bundles `@pipecat-ai/client-js` and
 dependencies when it is built. The built files are not committed.
 
 `client/src/wave.js` follows the drawing code of `VoiceVisualizer` in
-`@pipecat-ai/client-react` 1.13.0, and the Events panel follows
-the layout of the Pipecat Playground (`@pipecat-ai/voice-ui-kit`). Both are
-BSD 2-Clause, Copyright (c) Daily, under the license text above.
+`@pipecat-ai/client-react` 1.13.0 (BSD 2-Clause, Copyright (c) Daily, under the
+license text above).
+
+The API documentation page is [Swagger UI](https://github.com/swagger-api/swagger-ui)
+(`swagger-ui-dist`, Apache License 2.0). The build copies it with its `LICENSE` and
+`NOTICE`.
 
 The button icons are drawn from [Lucide](https://lucide.dev) (ISC License,
 Copyright (c) Lucide Contributors), the set T3 Code uses. The colours follow T3

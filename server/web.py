@@ -217,6 +217,27 @@ def add_api(app, store, providers, servers, instructions=None, oauth=None) -> No
         return instructions.listing()
 
 
+DOCS_PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>API documentation</title><link rel="icon" href="client/icon.png">
+<link rel="stylesheet" href="client/swagger-ui.css"></head><body><div id="swagger-ui"></div>
+<script src="client/swagger-ui-bundle.js"></script><script src="client/docs.js"></script>
+</body></html>"""
+
+
+def add_docs(app) -> None:
+    """Replace FastAPI's /docs, which needs a CDN and an inline script, with our own.
+
+    The runner creates the app, so its route exists already. Guard covers this one too.
+    """
+    taken = ("/docs", "/docs/oauth2-redirect")  # the API has no OAuth2 to return from
+    app.router.routes[:] = [r for r in app.router.routes if getattr(r, "path", None) not in taken]
+
+    @app.get("/docs", include_in_schema=False)
+    async def docs():
+        return HTMLResponse(DOCS_PAGE)
+
+
 def add_page(app, folder, voices: list[str], default: str, idle: int, preview, auth) -> None:
     """Serve our web client and the voice list.
 
@@ -224,6 +245,7 @@ def add_page(app, folder, voices: list[str], default: str, idle: int, preview, a
     wins, so our /client replaces the runner's prebuilt one.
     """
 
+    add_docs(app)
     version = app_version()  # what is running, not what was pulled since
 
     @app.get("/api/voices")
