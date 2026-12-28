@@ -221,92 +221,56 @@ try:
 
         open_one = add("open", plain)
         check("a local server needing no sign-in says so",
-              "no sign-in needed" in open_one.locator(".badge").inner_text())
+              "no sign-in needed" in open_one.locator("summary .badge").inner_text())
         open_one.locator(".tools li").first.wait_for(timeout=20000)
         check("and its tools are shown", open_one.locator(".tools li").count() >= 5)
-        open_one.locator("select[aria-label='Permission for list_notes']").select_option("confirm")
+        def row(name):
+            return open_one.locator(".tools li", has=page.get_by_text(name, exact=True))
+
+        check("there are no permissions to set", open_one.locator(".tools select").count() == 0
+              and open_one.get_by_label("Apply to all tools").count() == 0)
+        check("a tool that only reads says nothing", "Asks first" not in row("list_notes").inner_text())
+        check("any other says it asks first", "Asks first" in row("delete_note").inner_text()
+              and "Asks first" in row("secret_admin").inner_text())
+        open_one.get_by_label("Enabled").uncheck()
         asked.clear()
         answers[0] = False
         outside()
-        check("an unsaved tool choice is asked about", is_open() and asked)
+        check("an unsaved change is asked about", is_open() and asked)
         answers[0] = True
+        open_one.get_by_label("Enabled").check()
         press(open_one, "Save")
         page.wait_for_function("() => document.querySelector('[data-name=open] [role=status]')"
                                ".textContent === 'Saved.'")
-
-        print("--- apply to all tools")
-        every = open_one.get_by_label("Apply to all tools")
-        choices = open_one.locator(".tools select")
-
-        def values():
-            return choices.evaluate_all("s => s.map(x => x.value)")
-
-        def saved():
-            return json.loads((CONFIG / "mcp.json").read_text())["mcpServers"]["open"]
-
-        def save_card():
-            open_one.locator("[role=status]").evaluate("n => n.textContent = ''")
-            press(open_one, "Save")
-            page.wait_for_function("() => document.querySelector('[data-name=open] [role=status]')"
-                                   ".textContent === 'Saved.'")
-
-        names = choices.evaluate_all("s => s.map(x => x.dataset.tool)")
-        every.select_option("confirm")
-        check("Ask first is set on every listed tool", set(values()) == {"confirm"}, values())
-        check("nothing is written before Save",
-              saved()["confirm"] == ["list_notes"] and saved()["allow"] == [], saved())
-        open_one.locator("select[aria-label='Permission for read_note']").select_option("off")
-        save_card()
-        check("an individual override survives",
-              saved()["confirm"] == sorted(set(names) - {"read_note"}) and saved()["allow"] == [],
-              saved())
-        before = values()
-        asked.clear()
-        answers[0] = False
-        every.select_option("allow")
-        check("granting all without asking is double-checked, and can be declined",
-              asked and f"all {len(names)} listed tools" in asked[-1] and values() == before)
-        answers[0] = True
-        every.select_option("allow")
-        open_one.locator("select[aria-label='Permission for delete_note']").select_option("confirm")
-        save_card()
-        check("agreed, with one tool kept on Ask first",
-              saved()["confirm"] == ["delete_note"]
-              and saved()["allow"] == sorted(set(names) - {"delete_note"}), saved())
-        every.select_option("off")
-        save_card()
-        check("Off turns every tool off", saved()["allow"] == [] and saved()["confirm"] == [], saved())
-        # Back to how the rest of this run expects it.
-        open_one.locator("select[aria-label='Permission for list_notes']").select_option("confirm")
-        save_card()
+        saved = json.loads((CONFIG / "mcp.json").read_text())["mcpServers"]["open"]
+        check("no tool list is written", set(saved) == {"url"}, saved)
 
         keyed = add("keyed", token)
         check("a server wanting a token says so",
-              "Needs a token" in keyed.locator(".badge").inner_text())
+              "Needs a token" in keyed.locator("summary .badge").inner_text())
         keyed.locator("input[type=password]").fill("tool-token")
         press(keyed, "Test")
         keyed.locator(".tools li").first.wait_for(timeout=20000)
-        check("the token signs in", "signed in" in keyed.locator(".badge").inner_text())
+        check("the token signs in", "signed in" in keyed.locator("summary .badge").inner_text())
 
         signed = add("cloud", oauth)
         check("a server with its own sign-in is recognised",
-              "Sign in needed" in signed.locator(".badge").inner_text())
+              "Sign in needed" in signed.locator("summary .badge").inner_text())
         check("and no token is asked for", signed.locator("input[type=password]").is_hidden())
         signed.locator("summary .action").click()
         page.wait_for_selector("#settings[open] details[data-name=cloud] .badge[data-kind=ok]",
                                timeout=30000)
         signed = page.locator("details[data-name=cloud]")
         check("signing in comes back to the MCP tab, signed in",
-              "signed in" in signed.locator(".badge").inner_text())
+              "signed in" in signed.locator("summary .badge").inner_text())
         entry = json.loads((CONFIG / "mcp.json").read_text())["mcpServers"]["cloud"]
         check("no token is written to mcp.json", entry.get("auth") == "oauth"
-              and set(entry) <= {"url", "auth", "allow", "confirm"}, entry)
+              and set(entry) <= {"url", "auth"}, entry)
         store = CONFIG / "oauth"
         check("tokens are kept privately", all(
             f.stat().st_mode & 0o077 == 0 for f in store.iterdir()))
         signed.evaluate("n => n.open = true")
         signed.locator(".tools li").first.wait_for(timeout=20000)
-        signed.locator("select[aria-label='Permission for who_am_i']").select_option("allow")
         press(signed, "Save")
         page.wait_for_function("() => document.querySelector('[data-name=cloud] [role=status]')"
                                ".textContent === 'Saved.'")
@@ -323,7 +287,7 @@ try:
         done_and_reconnect()
         page.wait_for_function("() => /cloud|servers/.test(document.querySelector('#tools').textContent)",
                                timeout=30000)
-        check("the header offers the fix", "need attention" in page.inner_text("#tools"),
+        check("the header offers the fix, for the one server that needs it", "cloud: sign in" in page.inner_text("#tools"),
               page.inner_text("#tools"))
         page.click("#tools")
         page.wait_for_selector("#settings[open] details[data-name=cloud]")

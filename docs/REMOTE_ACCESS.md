@@ -20,7 +20,7 @@ computer too, then signs in, and a sign-in lasts 30 days. **Sign out** is at the
 foot of the chat list (☰). A new password signs everyone else out and ends their voice
 sessions. **Remove sign-in** closes network access as well.
 
-**Anyone signed in has everything**: chats, settings and every tool you switched on.
+**Anyone signed in has everything**: chats, settings and every tool of every enabled server.
 Use a long password used nowhere else.
 
 Five wrong attempts from one address, or fifty in all, pause sign-in for up to 15

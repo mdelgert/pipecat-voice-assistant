@@ -9,6 +9,7 @@ import os
 import time
 
 from mcp.server import MCPServer
+from mcp.types import ToolAnnotations
 
 server = MCPServer("fake-t3", log_level="ERROR")
 THREADS = {
@@ -16,6 +17,7 @@ THREADS = {
     "thread:b2": ("Backup script", "The nightly backup failed because the disk was full."),
 }
 SENT: dict[str, str] = {}
+READS = ToolAnnotations(read_only_hint=True)
 
 
 def record(tool: str, **arguments) -> None:
@@ -24,7 +26,7 @@ def record(tool: str, **arguments) -> None:
             log.write(json.dumps({"tool": tool, **arguments}) + "\n")
 
 
-@server.tool()
+@server.tool(annotations=READS)
 def t3_thread_list(titleContains: str = "", limit: int = 20) -> str:
     """List T3 threads, newest first."""
     record("t3_thread_list", titleContains=titleContains)
@@ -36,7 +38,7 @@ def t3_thread_list(titleContains: str = "", limit: int = 20) -> str:
     return json.dumps({"threads": found})
 
 
-@server.tool()
+@server.tool(annotations=READS)
 def t3_thread_search(query: str, limit: int = 10) -> str:
     """Search T3 threads by title or message text. Returns their threadId."""
     record("t3_thread_search", query=query)
@@ -49,7 +51,7 @@ def t3_thread_search(query: str, limit: int = 10) -> str:
     return json.dumps({"matches": found})
 
 
-@server.tool()
+@server.tool(annotations=READS)
 def t3_thread_read(threadId: str) -> str:
     """Read the latest messages of a T3 thread, given its threadId."""
     record("t3_thread_read", threadId=threadId)
@@ -69,7 +71,7 @@ def t3_thread_send(threadId: str, message: str) -> str:
     return json.dumps({"threadId": threadId, "runId": "run:1", "status": "running"})
 
 
-@server.tool()
+@server.tool(annotations=READS)
 def t3_thread_wait(threadId: str, runId: str = "") -> str:
     """Wait for a T3 thread to finish its run and return the reply."""
     record("t3_thread_wait", threadId=threadId)

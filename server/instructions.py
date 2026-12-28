@@ -1,7 +1,7 @@
 """What the assistant is told to do: one system prompt, editable in the page.
 
 Standard library only. Nothing is appended to it. What the assistant may do is
-enforced by code (allowed tools, approval clicks, consent), whatever it says.
+enforced by code (approval clicks, consent), whatever it says.
 """
 
 import json

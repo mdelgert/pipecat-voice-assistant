@@ -2,10 +2,8 @@
 
 The file is the usual {"mcpServers": {name: {...}}} shape. Each server is
 either `command`/`args`/`env` (stdio) or `url` with `headers` or
-`bearerTokenFile` (streamable HTTP). Nothing is callable unless it is listed:
-
-  allow    run without asking (reads)
-  confirm  run only after a click on screen (anything that changes something)
+`bearerTokenFile` (streamable HTTP). Every tool an enabled server offers is
+available: the server, and the sign-in given to it, decide what may be done.
 """
 
 import asyncio
@@ -40,15 +38,9 @@ class Server:
     headers: dict[str, str] = field(default_factory=dict)
     token_file: Path | None = None
     oauth: bool = False  # signed in through the server's own sign-in page
-    allow: list[str] = field(default_factory=list)
-    confirm: list[str] = field(default_factory=list)
     parameters: dict[str, list[str]] = field(default_factory=dict)  # exposed to the model
     arguments: dict[str, dict] = field(default_factory=dict)  # fixed by us
     timeout: float = 60.0
-
-    @property
-    def tools(self) -> list[str]:
-        return sorted({*self.allow, *self.confirm})
 
     def request_headers(self) -> dict[str, str]:
         """Read at connect time, so a renewed token needs no restart."""
@@ -72,13 +64,6 @@ def _expand(value: str, where: str) -> str:
     return VARIABLE.sub(replace, value)
 
 
-def _names(entry: dict, key: str, where: str) -> list[str]:
-    value = entry.get(key, [])
-    if not isinstance(value, list) or not all(isinstance(v, str) and v for v in value):
-        raise ConfigError(f"{where}: {key} must be a list of tool names")
-    return value
-
-
 def _per_tool(entry: dict, key: str, kind: type, where: str) -> dict:
     value = entry.get(key, {})
     if not isinstance(value, dict) or not all(isinstance(v, kind) for v in value.values()):
@@ -94,8 +79,6 @@ def parse_server(name: str, entry: dict) -> Server:
         raise ConfigError(f"{name}: needs exactly one of url or command")
     server = Server(
         name=name,
-        allow=_names(entry, "allow", name),
-        confirm=_names(entry, "confirm", name),
         parameters=_per_tool(entry, "parameters", list, name),
         arguments=_per_tool(entry, "arguments", dict, name),
         timeout=float(entry.get("timeout", 60)),
@@ -132,10 +115,7 @@ def load(path: Path) -> tuple[list[Server], list[str]]:
         try:
             if isinstance(entry, dict) and entry.get("disabled"):
                 continue
-            server = parse_server(name, entry)
-            if not server.tools:  # an empty filter would mean "everything" to the client
-                raise ConfigError(f"{name}: no tools are listed in allow or confirm")
-            servers.append(server)
+            servers.append(parse_server(name, entry))
         except ConfigError as error:
             problems.append(str(error))
         except (TypeError, ValueError, AttributeError):

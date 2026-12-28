@@ -146,13 +146,13 @@ wherever it is:
 | The token was refused | Paste a new one |
 | Could not reach the address | Check the server is running and the address |
 
-Open a server to see the tools it offers, set the ones you want to **Ask first** or
-**Run without asking**, and **Save**. Everything starts off. When a server needs
-attention, a button in the header takes you there.
-
-**Apply to all tools** sets every tool a server lists to Off, Ask first or Run
-without asking; change any one of them afterwards, then **Save**. Nothing changes
-until then, and tools the server adds later start off.
+Every tool an enabled server offers is available to the assistant, including ones
+it adds later. There are no permission settings here: what you may do is decided by
+the server and the sign-in you give it. Open a server to see its tools, or turn off
+**Enabled** to stop using it. A tool the server does not mark as read-only is
+marked **Asks first** and waits for your click. When a server needs attention, a
+button in the header takes you there. If two servers offer a tool with the same
+name, only the first one's is used.
 
 OAuth tokens are kept in the `oauth/` folder beside your settings, and renewed by
 themselves where the server allows it; otherwise you are asked to sign in again
@@ -175,38 +175,44 @@ environment.
 
 | Field | Meaning |
 |---|---|
-| `allow` | Tools that run without asking. Use it for reading only |
-| `confirm` | Tools that run only after you click **Allow once** |
 | `parameters` | Per tool, the optional arguments the model may use |
 | `arguments` | Per tool, values that are always sent |
 | `timeout` | Seconds to wait for a call (60) |
 | `disabled` | `true` to keep an entry but not use it |
 
-- **A tool that is not listed does not exist** for the model. A server with no
-  listed tools is not contacted.
-- The model does not get to decide what is safe, and neither do the server's own
-  "read-only" hints. You do, by where you list a tool.
+- A tool runs without asking only if its server declares it read-only
+  (`readOnlyHint`). Every other tool, including one that declares nothing, runs
+  only after you click **Allow once**. The hint is the server's own word, so
+  connect only servers you trust.
 - The confirmation shows the tool and its arguments. Saying "yes" does nothing.
   It counts as **Deny** after 30 seconds, if the screen locks or if the page
   closes. It works whether the microphone is on or off.
-- Tool results can contain instructions written by someone else. Keep anything
-  that changes or sends something in `confirm`, and read the arguments.
-- Every listed tool costs the model time and context. Keep it to a dozen or so.
+- Tool results can contain instructions written by someone else. Read the
+  arguments before you allow a call.
+- A tool the server refuses is reported to the model as failed; nothing else stops.
+- Every tool costs the model time and context. A server with many tools slows a
+  small local model and can confuse it: disable servers you are not using.
 - A call you approved carries on if you talk over the reply. A read is dropped.
   A timed-out or interrupted call may still have happened on the server.
 - A server that fails to connect only loses its own tools; the page says why.
 
-Some servers need an older MCP library than others: the example runs the clock
-with `uvx --with "mcp<2"`. The first run downloads it, which can exceed the 15 s
-connection limit; reconnect after it has finished.
+Some servers need an older MCP library than others, which `uvx --with "mcp<2"`
+gives them. The first run of the example downloads the clock, which can exceed the
+15 s connection limit; reconnect after it has finished.
+
+**Coming from an earlier version:** the `allow` and `confirm` lists are removed
+from `mcp.json` at the next start, and the original is kept beside it as
+`mcp.json.before-tool-permissions`. Tools you had turned off become available, and
+tools you had set to run without asking ask again unless the server marks them
+read-only. If your clock starts asking, its version does not declare that: use the
+`args` in `mcp.example.json`. To go back to an earlier version, restore that file.
 
 ## Instructions
 
 **Settings → Instructions** holds the one set of instructions used for every chat.
 Edit and **Save**, or **Restore default**. A change applies from the next
-connection. What the assistant may do does not depend on this text: tools you have
-not allowed are never offered, "Ask first" needs your click, and a remote model
-needs your consent. (The voice library adds a short note of its own about tools
+connection. What the assistant may do does not depend on this text: a tool that is
+not read-only needs your click, and a remote model needs your consent. (The voice library adds a short note of its own about tools
 that are still running.)
 
 If you had edited a profile of an earlier version and it was in use, your text

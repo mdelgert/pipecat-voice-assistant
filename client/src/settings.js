@@ -365,11 +365,8 @@ export function createSettings({ changed }) {
 
   /* ---------- MCP servers ---------- */
 
-  const RULES = [["off", "Off"], ["confirm", "Ask first"], ["allow", "Run without asking"]];
-
   function card(server) {
     const key = `server:${server.name}`;
-    const rules = { ...server.tools };
     let state = null; // the last answer about its sign-in
     let listed = false;
     let wantsToken = false;
@@ -389,52 +386,18 @@ export function createSettings({ changed }) {
     const useToken = server.command ? null : el("button", { type: "button", className: "link", textContent: "Use a token instead" });
     const blocked = el("p", { className: "callout", hidden: true });
     const tools = el("ul", { className: "tools" });
-    const row = (name, description = "") => {
-      const choice = el("select", { ariaLabel: `Permission for ${name}` },
-        ...RULES.map(([value, label]) => new Option(label, value)));
-      choice.value = rules[name] ?? "off";
-      choice.dataset.tool = name;
-      choice.onchange = () => {
-        if (choice.value === "allow" && !confirm(`Let ${name} run without asking? Only do this for tools that just read.`)) {
-          choice.value = rules[name] ?? "off";
-        }
-        rules[name] = choice.value;
-      };
-      return el("li", {}, el("div", {}, el("code", {}, name), el("small", {}, description)), choice);
-    };
-    tools.append(...Object.keys(rules).sort().map((name) => row(name)));
-
-    // Sets every tool listed now, to be adjusted one by one and saved like any choice.
-    // A tool the server adds later still starts off.
-    const every = el("select", {}, new Option("Choose…", ""),
-      ...RULES.map(([value, label]) => new Option(label, value)));
-    const bulk = el("label", { className: "bulk", hidden: !tools.children.length },
-      el("span", {}, "Apply to all tools"), every);
-    every.addEventListener("input", (event) => event.stopPropagation()); // no change yet
-    every.onchange = () => {
-      const value = every.value;
-      every.value = "";
-      const choices = [...tools.querySelectorAll("select")];
-      if (!value || (value === "allow" && !confirm(
-        `Let all ${choices.length} listed tools of ${server.name} run without asking, `
-        + "including any that change or delete things?"))) return;
-      // Off also covers saved tools the server no longer lists, so none comes back on.
-      if (value === "off") for (const name of Object.keys(rules)) rules[name] = "off";
-      for (const choice of choices) choice.value = rules[choice.dataset.tool] = value;
-      dirty.add(key);
-      show("Not saved yet. Adjust any tool, then Save.");
-    };
-
+    const row = ({ name, description, asks }) => el("li", {},
+      el("div", {}, el("code", {}, name), el("small", {}, description)),
+      asks ? el("span", { className: "badge" }, "Asks first") : null);
     const summary = el("span");
     const badge = el("span", { className: "badge" });
     const count = () => {
-      const used = Object.values(rules).filter((r) => r !== "off").length;
-      summary.textContent = ` ${enabled.checked ? "" : "(off) "}· ${used} ${used === 1 ? "tool" : "tools"}`;
+      summary.textContent = enabled.checked ? "" : " (off)";
     };
     count();
 
     const save = async () => {
-      const body = { enabled: enabled.checked, tools: rules };
+      const body = { enabled: enabled.checked };
       if (url) body.url = url.value;
       if (token?.value) body.token = token.value;
       await api("PUT", path("tools", server.name), body);
@@ -469,9 +432,9 @@ export function createSettings({ changed }) {
       status(found.status);
       if (found.problem) return show(found.problem, true);
       listed = true;
-      tools.replaceChildren(...found.tools.map((t) => row(t.name, t.description)));
-      bulk.hidden = !found.tools.length;
-      show(`${found.tools.length} tools offered. Choose which to use, then Save.`);
+      tools.replaceChildren(...found.tools.map(row));
+      const n = found.tools.length;
+      show(`${n} ${n === 1 ? "tool" : "tools"} offered.`);
     };
     // The one thing to do next, on the closed card.
     const action = button("", async () => {
@@ -525,9 +488,10 @@ export function createSettings({ changed }) {
       el("label", { className: "check" }, enabled, " Enabled"),
       url, token, useToken,
       server.command ? el("p", { className: "hint" }, `Runs the command ${server.command} (see mcp.json)`) : null,
-      bulk,
       tools,
-      el("p", { className: "hint" }, "“Ask first” needs your click. Use it for anything that changes something."),
+      el("p", { className: "hint" },
+        "Every tool is available while the server is enabled; the server decides what you may do. "
+        + "A tool it does not mark as read-only asks for your click first."),
       el("div", { className: "actions" },
         button("Save", async () => {
           await save();

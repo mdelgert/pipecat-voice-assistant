@@ -193,17 +193,13 @@ with tempfile.TemporaryDirectory() as temporary, sync_playwright() as p:
         card = page.locator("details[data-name=notes]")
         card.locator(".badge[data-kind=warn]").wait_for()
         check("a server without a sign-in says so",
-              "Needs a token" in card.locator(".badge").inner_text(),
-              card.locator(".badge").inner_text())
+              "Needs a token" in card.locator("summary .badge").inner_text(),
+              card.locator("summary .badge").inner_text())
         card.evaluate("n => n.open = true")
         card.locator("input[type=password]").fill("tool-token")
         card.get_by_role("button", name="Test", exact=True).click()
-        card.locator("[aria-label='Permission for delete_note']").wait_for()
-        check("discovered tools start off",
-              card.locator("[aria-label='Permission for delete_note']").input_value() == "off")
-        card.locator("[aria-label='Permission for list_notes']").select_option("allow")
-        card.locator("[aria-label='Permission for delete_note']").select_option("confirm")
-        check("running without asking is double-checked", any("without asking" in d for d in dialogs))
+        card.get_by_text("delete_note", exact=True).wait_for()
+        check("discovered tools need no setting up", card.locator(".tools select").count() == 0)
         card.locator("button", has_text="Save").click()
         page.wait_for_function("() => document.querySelector('[data-name=notes] [role=status]').textContent === 'Saved.'")
         check("testing ran no tool", calls.read_text() == "")

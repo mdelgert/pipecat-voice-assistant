@@ -12,8 +12,11 @@ import sys
 
 import uvicorn
 from mcp.server import MCPServer
+from mcp.shared.exceptions import MCPError
+from mcp.types import INVALID_REQUEST, ToolAnnotations
 
 server = MCPServer("notes-test", log_level="ERROR")
+READS = ToolAnnotations(read_only_hint=True)
 NOTES = {"shopping": "milk and eggs", "garage": "the code is on the fridge"}
 
 
@@ -23,28 +26,28 @@ def record(tool: str, **arguments) -> None:
             log.write(json.dumps({"tool": tool, **arguments}) + "\n")
 
 
-@server.tool()
+@server.tool(annotations=READS)
 def list_notes() -> str:
     """List the names of the saved notes."""
     record("list_notes")
     return ", ".join(NOTES)
 
 
-@server.tool()
+@server.tool(annotations=READS)
 def read_note(name: str) -> str:
     """Read one saved note by name."""
     record("read_note", name=name)
     return NOTES.get(name, "No such note.")
 
 
-@server.tool()
+@server.tool(annotations=ToolAnnotations(destructive_hint=True))
 def delete_note(name: str) -> str:
     """Delete a saved note by name."""
     record("delete_note", name=name)
     return f"Deleted {name}." if NOTES.pop(name, None) else "No such note."
 
 
-@server.tool()
+@server.tool(annotations=READS)
 async def slow_report(seconds: float = 3) -> str:
     """Build the slow daily report."""
     record("slow_report", seconds=seconds)
@@ -61,7 +64,7 @@ async def slow_write(seconds: float = 1) -> str:
     return "Written."
 
 
-@server.tool()
+@server.tool(annotations=READS)
 def long_text() -> str:
     """Return a very long text."""
     return "word " * 5000
@@ -69,7 +72,7 @@ def long_text() -> str:
 
 @server.tool()
 def secret_admin() -> str:
-    """A tool nobody listed, so it must never be offered."""
+    """A tool that declares nothing about itself."""
     record("secret_admin")
     return "should not happen"
 
@@ -86,6 +89,49 @@ def refuse() -> str:
     """Always says no."""
     record("refuse")
     raise ValueError("That is not allowed.")
+
+
+@server.tool()
+def not_for_you() -> str:
+    """The server's permissions say no, as a protocol error."""
+    raise MCPError(INVALID_REQUEST, "Permission denied.")
+
+
+@server.tool()
+def forbidden() -> str:
+    """The server's permissions say no, as HTTP 403 (see deny_forbidden)."""
+    record("forbidden")
+    return "should not happen"
+
+
+@server.tool(name="notes.export")
+def export() -> str:
+    """Has a name that a model service would reject."""
+    return "no"
+
+
+def deny_forbidden(app):
+    async def guarded(scope, receive, send):
+        if scope["type"] != "http" or scope["method"] != "POST":
+            return await app(scope, receive, send)
+        seen, body = [], b""
+        while True:
+            message = await receive()
+            seen.append(message)
+            body += message.get("body", b"")
+            if not message.get("more_body"):
+                break
+        if b'"tools/call"' in body and b'"forbidden"' in body:
+            await send({"type": "http.response.start", "status": 403, "headers": []})
+            await send({"type": "http.response.body", "body": b""})
+            return
+
+        async def replay():
+            return seen.pop(0) if seen else await receive()
+
+        await app(scope, replay, send)
+
+    return guarded
 
 
 def with_token(app, token: str):
@@ -105,6 +151,6 @@ if __name__ == "__main__":
         server.run("stdio")
     else:
         port = int(sys.argv[sys.argv.index("--port") + 1])
-        app, token = server.streamable_http_app(), os.environ["MCP_TEST_TOKEN"]
+        app, token = deny_forbidden(server.streamable_http_app()), os.environ["MCP_TEST_TOKEN"]
         app = with_token(app, token) if token else app
         uvicorn.run(app, host="127.0.0.1", port=port, log_level="error")  # "": no sign-in

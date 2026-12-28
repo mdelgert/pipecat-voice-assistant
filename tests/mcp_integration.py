@@ -110,14 +110,11 @@ async def main(folder: Path) -> None:
     url = f"http://127.0.0.1:{port}/mcp"
     settings = folder / "mcp.json"
     settings.write_text(json.dumps({"mcpServers": {
-        "notes": {"url": url, "bearerTokenFile": str(token_file), "timeout": 2,
-                  "allow": ["list_notes", "read_note", "slow_report", "long_text"],
-                  "confirm": ["delete_note", "slow_write", "say_nothing", "refuse"]},
-        "badtoken": {"url": url, "headers": {"authorization": "Bearer wrong"},
-                     "allow": ["list_notes"]},
-        "down": {"url": f"http://127.0.0.1:{free_port()}/mcp", "allow": ["x"]},
+        "notes": {"url": url, "bearerTokenFile": str(token_file), "timeout": 2},
+        "badtoken": {"url": url, "headers": {"authorization": "Bearer wrong"}},
+        "down": {"url": f"http://127.0.0.1:{free_port()}/mcp"},
         "stdio": {"command": sys.executable, "args": [str(HERE / "mcp_test_server.py"), "--stdio"],
-                  "env": {"MCP_TEST_LOG": str(log)}, "allow": ["secret_admin"]},
+                  "env": {"MCP_TEST_LOG": str(log)}},
     }}))  # fmt: skip
     servers, problems = load(settings)
     assert len(servers) == 4 and not problems, problems
@@ -146,15 +143,36 @@ async def main(folder: Path) -> None:
         status = {s["name"]: s for s in session.status}
         assert set(tools) == {"list_notes", "read_note", "slow_report", "long_text",
                               "delete_note", "slow_write", "say_nothing", "refuse",
-                              "secret_admin"}  # fmt: skip
-        assert status["notes"]["tools"] == 8 and not status["notes"]["problem"]
+                              "secret_admin", "not_for_you", "forbidden"}  # fmt: skip
+        assert status["notes"]["tools"] == 11 and not status["notes"]["problem"]
+        assert status["stdio"]["tools"] == 0  # the same names, already provided
         assert status["badtoken"]["tools"] == 0 and status["badtoken"]["state"] == "refused", status
         assert status["down"]["tools"] == 0 and status["down"]["state"] == "unreachable"
         print("PASS  discovery; bad token and dead server only lose their own tools")
 
         assert "milk" in await call(tools["read_note"], name="shopping")
-        print("PASS  an allowed read runs without asking")
         assert not asked
+        print("PASS  every tool is offered, and one declared read-only runs without asking")
+
+        answer[0] = False
+        for name in ("secret_admin", "say_nothing"):  # they declare nothing
+            assert await call(tools[name]) == DECLINED
+        assert [a["tool"] for a in asked] == ["secret_admin", "say_nothing"]
+        assert not {"secret_admin", "say_nothing"} & set(calls())
+        print("PASS  a tool that does not say it only reads waits for a click")
+
+        answer[0] = True
+        result = await call(tools["not_for_you"])
+        assert result == ERRORED + "Permission denied.", result
+        assert events[-1][1].startswith("failed"), events
+        # A bare HTTP 403 loses its status inside the MCP library, so a change
+        # can only be reported as unknown; it is not retried.
+        assert await call(tools["forbidden"]) == UNKNOWN
+        assert events[-1][1].startswith("failed"), events
+        assert "forbidden" not in calls()
+        assert "eggs" in await call(tools["read_note"], name="shopping")
+        print("PASS  a call the server does not permit fails cleanly, and the session goes on")
+        asked.clear()
 
         for reply in (False, None):  # Deny, then no answer
             answer[0] = reply
@@ -267,7 +285,7 @@ async def sign_in(folder: Path) -> None:
         url = f"http://127.0.0.1:{port}/mcp"
         oauth = OAuth(folder / "oauth")
         settings = folder / "oauth.json"
-        entry = {"url": url, "allow": ["who_am_i"]}
+        entry = {"url": url}
         settings.write_text(json.dumps({"mcpServers": {"cloud": entry}}))
         server = load(settings)[0][0]
         found = await probe(server, oauth)
@@ -302,7 +320,7 @@ async def sign_in(folder: Path) -> None:
         print("PASS  a sign-in revoked mid-session is reported, and asked for again")
 
         settings.write_text(json.dumps({"mcpServers": {
-            "code": {"url": f"http://127.0.0.1:{closed}/mcp", "allow": ["who_am_i"]}}}))
+            "code": {"url": f"http://127.0.0.1:{closed}/mcp"}}}))
         found = await probe(load(settings)[0][0], oauth)
         assert found["state"] == "token" and "sign up" in found["detail"], found
         print("PASS  a server that lets no app register asks for a token instead")

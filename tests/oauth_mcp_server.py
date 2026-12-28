@@ -15,6 +15,7 @@ from urllib.parse import urlencode
 
 import uvicorn
 from mcp.server import MCPServer
+from mcp.types import ToolAnnotations
 from starlette.requests import Request
 from starlette.responses import JSONResponse, RedirectResponse
 
@@ -26,7 +27,7 @@ tokens: set[str] = set()
 server = MCPServer("oauth-test", log_level="ERROR")
 
 
-@server.tool()
+@server.tool(annotations=ToolAnnotations(read_only_hint=True))
 def who_am_i() -> str:
     """Say who is signed in."""
     return "The test user."

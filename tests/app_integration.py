@@ -191,7 +191,7 @@ def check_settings(folder: Path):
     del os.environ["LLM_BASE_URL"], os.environ["LLM_MODEL"]
 
     servers = ToolServers(folder / "config" / "mcp.json")
-    servers.save("a", {"url": "https://a.example/mcp", "token": "t0ken", "tools": {"r": "allow"}})
+    servers.save("a", {"url": "https://a.example/mcp", "token": "t0ken"})
     token = folder / "config" / "tokens" / "a"
     assert token.read_text() == "t0ken\n" and "t0ken" not in str(servers.list())
     servers.save("a", {"url": "https://b.example/mcp"})
@@ -203,10 +203,25 @@ def check_settings(folder: Path):
             raise AssertionError("a command server was changed")
         except ConfigError:
             pass
-    servers.save("c", {"tools": {"x": "confirm", "y": "off"}, "enabled": False,
-                       "command": "rm"})
-    assert servers.entry("c") == {"command": "true", "allow": [], "confirm": ["x"],
-                                  "disabled": True}
+    servers.save("c", {"tools": {"x": "off"}, "enabled": False, "command": "rm"})
+    assert servers.entry("c") == {"command": "true", "allow": ["x"], "disabled": True}
+    assert "tools" not in servers.list()[0]
+
+    # The retired permission lists are taken out once; the original stays beside the file.
+    old = ('{"other": 1, "mcpServers": {"c": {"command": "true", "allow": ["x"], '
+           '"confirm": [], "arguments": {"x": {"a": 1}}, "disabled": true}, '
+           '"d": {"url": "https://d.example/mcp", "auth": "oauth", "confirm": ["y"]}}}')
+    servers.path.write_text(old)
+    assert servers.migrate() == ["c", "d"]
+    assert json.loads(servers.path.read_text()) == {"other": 1, "mcpServers": {
+        "c": {"command": "true", "arguments": {"x": {"a": 1}}, "disabled": True},
+        "d": {"url": "https://d.example/mcp", "auth": "oauth"}}}
+    backup = servers.path.with_name("mcp.json.before-tool-permissions")
+    assert backup.read_text() == old
+    assert backup.stat().st_mode & 0o077 == 0 and servers.path.stat().st_mode & 0o077 == 0
+    assert servers.migrate() == [] and backup.read_text() == old
+    assert ToolServers(folder / "config" / "none.json").migrate() == []
+    assert not (folder / "config" / "none.json").exists()
     servers.path.write_text("{typo")
     try:
         servers.save("d", {"url": "https://a.example"})

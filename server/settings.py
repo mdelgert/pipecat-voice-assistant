@@ -271,6 +271,9 @@ class Providers:
             _write_json(self._secrets, secrets)
 
 
+RETIRED = ("allow", "confirm")  # the per-tool permission lists of earlier versions
+
+
 class ToolServers:
     """Edit mcp.json. A server that runs a command can only be defined in the file:
 
@@ -299,13 +302,33 @@ class ToolServers:
         """The server as configured, ready to connect to."""
         return parse_server(name, self.entry(name))
 
+    def migrate(self) -> list[str]:
+        """Take the retired per-tool lists out of the file, keeping the original beside it.
+
+        Returns the servers that had them. A file that cannot be read is left alone.
+        An earlier version given the new file offers no tools.
+        """
+        if not self.path.exists():
+            return []
+        data = self._data()
+        entries = {n: e for n, e in data["mcpServers"].items()
+                   if isinstance(e, dict) and any(key in e for key in RETIRED)}
+        if not entries:
+            return []
+        backup = self.path.with_name(f"{self.path.name}.before-tool-permissions")
+        if not backup.exists():
+            write_private(backup, self.path.read_text())
+        for entry in entries.values():
+            for key in RETIRED:
+                entry.pop(key, None)
+        _write_json(self.path, data)
+        return list(entries)
+
     def list(self) -> list[dict]:
         result = []
         for name, entry in self._data()["mcpServers"].items():
             if not isinstance(entry, dict):
                 continue
-            tools = {t: "allow" for t in entry.get("allow", []) if isinstance(t, str)}
-            tools |= {t: "confirm" for t in entry.get("confirm", []) if isinstance(t, str)}
             token = entry.get("bearerTokenFile")
             result.append({
                 "name": name,
@@ -313,7 +336,6 @@ class ToolServers:
                 # Not its arguments, which may hold a token written there by hand.
                 "command": str(entry["command"]) if entry.get("command") else None,
                 "enabled": not entry.get("disabled"),
-                "tools": tools,
                 "oauth": entry.get("auth") == "oauth",
                 "has_token": bool(
                     token and Path(os.path.expandvars(token)).expanduser().is_file()
@@ -348,15 +370,6 @@ class ToolServers:
                 entry.pop("disabled", None)
             else:
                 entry["disabled"] = True
-        if "tools" in fields:
-            tools = fields["tools"]
-            if not isinstance(tools, dict) or not all(
-                isinstance(t, str) and t and rule in ("allow", "confirm", "off")
-                for t, rule in tools.items()
-            ):
-                raise ConfigError("Each tool is off, allow or confirm")
-            for rule in ("allow", "confirm"):
-                entry[rule] = sorted(t for t, chosen in tools.items() if chosen == rule)
         token = fields.get("token")
         if token:
             if not entry.get("url"):

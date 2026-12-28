@@ -46,7 +46,7 @@ from auth import Auth
 from guard import Guard, is_loopback
 from instructions import Instructions
 from llm import llm_service, log_filter, warm_llm
-from mcp_config import Confirmations, load
+from mcp_config import ConfigError, Confirmations, load
 from mcp_tools import WRITE_GRACE, McpTools
 from mic import MicSession, idle_seconds, screen_locked
 from oauth import OAuth
@@ -72,6 +72,11 @@ METRICS_FILE = ROOT / "logs" / "metrics.jsonl"
 MAX_TYPED = 8000
 PROVIDERS = Providers()
 SERVERS = ToolServers()
+try:
+    if moved := SERVERS.migrate():
+        logger.info(f"MCP settings: removed per-tool permissions for {', '.join(moved)}")
+except (ConfigError, OSError) as error:  # it is reported again when the file is loaded
+    logger.warning(f"MCP settings not migrated: {type(error).__name__}")
 STORE = Store(data_dir() / "chats.db")
 AUTH = Auth()
 INSTRUCTIONS = Instructions()

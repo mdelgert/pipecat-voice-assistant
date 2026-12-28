@@ -9,12 +9,21 @@ import asyncio
 import dataclasses
 import re
 import time
+from types import SimpleNamespace
 from urllib.parse import urlsplit
 
 import httpx2
 from loguru import logger
 from mcp import StdioServerParameters
 from mcp.client.session_group import StreamableHttpParameters
+from mcp.shared.exceptions import MCPError
+from mcp.types import (
+    INVALID_PARAMS,
+    INVALID_REQUEST,
+    METHOD_NOT_FOUND,
+    CallToolResult,
+    TextContent,
+)
 from pipecat.adapters.llm.schemas.direct_function import tool_options
 from pipecat.adapters.llm.schemas.function_schema import FunctionSchema
 from pipecat.services.mcp_service import MCPClient
@@ -23,6 +32,7 @@ from mcp_config import ConfigError, Confirmations, Server, SignInUnreachable, cl
 
 CONNECT_TIMEOUT = 15
 MAX_DESCRIPTION = 700  # long descriptions cost a small model time and context
+USABLE_NAME = re.compile(r"[A-Za-z0-9_-]{1,64}")  # one other name fails a model's whole request
 
 DECLINED = "The user did not approve this, so nothing was done. Do not try again unless asked."
 TIMED_OUT = "No answer in time. It may still be running or have happened; do not repeat it."
@@ -36,6 +46,8 @@ NO_CONTENT = "Done. The tool returned nothing."
 ERRORED = "The tool reported an error: "
 SIGNED_OUT = ("This server's sign-in is no longer accepted. Ask the user to sign in again "
               "under Settings, MCP servers.")
+# A server's answers that mean it turned the call down, so nothing ran.
+REFUSALS = (INVALID_REQUEST, INVALID_PARAMS, METHOD_NOT_FOUND)
 # States in which only the user can get us back in.
 NEEDS_USER = ("signin", "expired", "token", "refused")
 
@@ -61,11 +73,46 @@ class Outcome:
 
 
 class Client(MCPClient):
-    """Pipecat's client, answering with an Outcome.
+    """Pipecat's client, answering with an Outcome and noting what only reads.
 
     Left alone it treats an empty result as a failure and a result the server
-    marked as an error as a success.
+    marked as an error as a success, and drops the tools' annotations.
     """
+
+    read_only: frozenset[str] = frozenset()
+
+    async def _open_session(self, *, as_owner: bool):
+        """For a tool call, hand on a refusal as the server's answer, not a lost connection."""
+        session = await super()._open_session(as_owner=as_owner)
+        if not as_owner and "call_tool" not in vars(session):
+            call_tool = session.call_tool
+
+            async def answered(*args, **kwargs):
+                try:
+                    return await call_tool(*args, **kwargs)
+                except MCPError as refusal:
+                    said = refusal.error.message
+                    if refusal.error.code not in REFUSALS or any(s in said for s in STALE_SESSION):
+                        raise
+                    return CallToolResult(
+                        content=[TextContent(type="text", text=said)], is_error=True
+                    )
+
+            session.call_tool = answered
+        return session
+
+    async def _list_tools_helper(self, session, attach_handlers: bool = False):
+        async def noting():
+            found = await session.list_tools()
+            self.read_only = frozenset(
+                t.name for t in found.tools
+                if t.annotations and t.annotations.read_only_hint is True
+            )
+            return found
+
+        return await super()._list_tools_helper(
+            SimpleNamespace(list_tools=noting), attach_handlers
+        )
 
     async def _call_tool(self, function_name, arguments, result_callback):
         arguments = {**(arguments or {}), **self._tools_arguments.get(function_name, {})}
@@ -89,18 +136,14 @@ async def headers_for(server: Server, oauth) -> dict[str, str]:
     return headers
 
 
-def _client(server: Server, headers: dict, everything: bool = False) -> Client:
+def _client(server: Server, headers: dict) -> Client:
     if server.url:
         params = StreamableHttpParameters(url=server.url, headers=headers)
     else:
         params = StdioServerParameters(
             command=server.command, args=server.args, env=server.env or None
         )
-    return Client(
-        server_params=params,
-        tools_filter=None if everything else server.tools,  # None: list them all
-        tools_arguments=server.arguments,
-    )
+    return Client(server_params=params, tools_arguments=server.arguments)
 
 
 def _answer(state: str, detail: str, **more) -> dict:
@@ -201,14 +244,16 @@ async def why(server: Server, oauth) -> dict:
 
 
 async def discover(server: Server, oauth=None) -> tuple[list[dict], str]:
-    """Every tool a server offers, for choosing permissions. Runs none of them."""
+    """Every tool a server offers, and whether it asks first. Runs none of them."""
     client = None
     try:
-        client = _client(server, await headers_for(server, oauth), everything=True)
+        client = _client(server, await headers_for(server, oauth))
         schema = await asyncio.wait_for(client.tools(), CONNECT_TIMEOUT)
         return [
-            {"name": t.name, "description": (t.description or "")[:300]}
+            {"name": t.name, "description": (t.description or "")[:300],
+             "asks": t.name not in client.read_only}
             for t in schema.standard_tools
+            if USABLE_NAME.fullmatch(t.name)
         ], ""
     except Exception as error:  # the text can hold URLs or headers
         logger.error(f"MCP {server.name}: {type(error).__name__}")
@@ -221,14 +266,14 @@ async def discover(server: Server, oauth=None) -> tuple[list[dict], str]:
                 logger.warning(f"MCP close: {type(error).__name__}")
 
 
-def _gate(server: Server, tool: FunctionSchema, confirmations, emit, reconnect, writes: set,
-          renewed, signed_out):
-    """The tool's handler, behind its rules.
+def _gate(server: Server, tool: FunctionSchema, needs_click: bool, confirmations, emit,
+          reconnect, writes: set, renewed, signed_out):
+    """The tool's handler. Unless the server says it only reads, it waits for a click.
 
     An approved change runs in its own task: nothing that happens here (a closed
     page, a timeout) cancels it on the server half done. It is never retried.
     """
-    call, needs_click = tool.handler, tool.name in server.confirm
+    call = tool.handler
     exposed = server.parameters.get(tool.name)
 
     # A change that was approved is not abandoned because someone speaks: it carries
@@ -362,7 +407,8 @@ class McpTools:
             return server, [], await why(server, self._oauth)
         hooks = (self._reconnector(server, client), self._renewal(server, client),
                  self._signed_out(server))
-        return server, [(t, hooks) for t in schema.standard_tools], None
+        tools = [(t, t.name not in client.read_only, hooks) for t in schema.standard_tools]
+        return server, tools, None
 
     def _renewal(self, server: Server, client: MCPClient):
         """Whether the sign-in this connection was opened with has since been replaced.
@@ -420,21 +466,19 @@ class McpTools:
         taken: set[str] = set()
         for server, tools, failure in await asyncio.gather(*map(self._connect, self._servers)):
             added = []
-            for tool, (reconnect, renewed, signed_out) in tools:
+            for tool, needs_click, (reconnect, renewed, signed_out) in tools:
+                if not USABLE_NAME.fullmatch(tool.name):
+                    logger.warning(f"MCP {server.name}: a tool with an unusable name was skipped")
+                    continue
                 if tool.name in taken:
                     logger.warning(f"MCP {server.name}: {tool.name} is already provided; skipped")
                     continue
                 taken.add(tool.name)
-                gate = _gate(server, tool, self._confirmations, self._emit, reconnect,
-                             self._writes, renewed, signed_out)
+                gate = _gate(server, tool, needs_click, self._confirmations, self._emit,
+                             reconnect, self._writes, renewed, signed_out)
                 added.append(_expose(server, tool, gate))
             state = failure["state"] if failure else "connected"
             problem = failure["detail"] if failure else ""
-            missing = sorted(set(server.tools) - {t.name for t, _ in tools})
-            if missing and not problem:
-                logger.warning(f"MCP {server.name}: not offered: {', '.join(missing)}")
-                problem = "no listed tool is offered" if not added else ""
-                state = "error" if problem else state
             self.tools += added
             self.status.append(
                 {"name": server.name, "tools": len(added), "problem": problem, "state": state}

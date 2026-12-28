@@ -260,14 +260,12 @@ select option { background: #0a0a0a; }
 .badge[data-kind="ok"] { color: #4ade80; }
 .badge[data-kind="warn"] { color: #fbbf24; }
 .badge[data-kind="bad"] { color: #f87171; }
-.bulk { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 12px; padding-bottom: 8px; border-bottom: 1px solid var(--line); font-size: 0.85rem; }
-.bulk select { flex: none; width: auto; }
 .tools { list-style: none; padding: 0; max-height: 30dvh; overflow-y: auto; }
 .tools li { display: flex; gap: 8px; align-items: center; justify-content: space-between; margin-bottom: 6px; }
 .tools li div { min-width: 0; }
 .tools code { overflow-wrap: anywhere; }
 .tools small { display: block; color: var(--dim); font-size: 0.75rem; max-height: 2.6em; overflow: hidden; }
-.tools select { flex: none; width: auto; }
+.tools .badge { flex: none; }
 
 /* A narrow window: history slides over the chat, and the buttons lose their words. */
 @media (max-width: 760px) {

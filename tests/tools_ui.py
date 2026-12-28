@@ -44,6 +44,9 @@ with tempfile.TemporaryDirectory() as temporary, sync_playwright() as p:
     bot("stop")
     bot("start")
     try:
+        check("the old permission lists are taken out at start, and kept aside",
+              set(json.loads(config.read_text())["mcpServers"]["notes"]) == {"command", "args", "env"}
+              and "delete_note" in config.with_name("mcp.json.before-tool-permissions").read_text())
         for answer in ("deny", "allow"):
             browser = p.chromium.launch(channel="chrome", args=[
                 "--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream",

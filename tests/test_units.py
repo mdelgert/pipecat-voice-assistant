@@ -56,16 +56,17 @@ with tempfile.TemporaryDirectory() as temporary:
     folder = Path(temporary)
     assert load(folder / "absent.json") == ([], [])
     assert settings(folder, "{")[1]
-    ok = {"url": "http://127.0.0.1:1/mcp", "allow": ["a"], "confirm": ["b"]}
+    ok = {"url": "http://127.0.0.1:1/mcp"}
     servers, problems = settings(folder, {"ok": ok, "off": {**ok, "disabled": True}})
-    assert [s.name for s in servers] == ["ok"] and servers[0].tools == ["a", "b"] and not problems
+    assert [s.name for s in servers] == ["ok"] and not problems
+    # What earlier versions wrote neither limits nor breaks a server.
+    old = {"a": {**ok, "allow": ["x"], "confirm": []}, "b": {**ok, "allow": "junk"}}
+    assert [s.name for s in settings(folder, old)[0]] == ["a", "b"]
     for bad in (
-        {"url": "http://127.0.0.1:1/mcp"},  # nothing listed must not mean everything
-        {"url": "http://example.com/mcp", "allow": ["a"]},  # plain http off this computer
-        {"url": "file:///etc/passwd", "allow": ["a"]},
-        {"allow": ["a"]},
+        {"url": "http://example.com/mcp"},  # plain http off this computer
+        {"url": "file:///etc/passwd"},
+        {},
         {**ok, "command": "x"},
-        {**ok, "allow": "a"},
         {**ok, "parameters": ["a"]},
         {**ok, "arguments": {"a": 1}},
         {**ok, "headers": {"authorization": "${NOT_SET_ANYWHERE}"}},

@@ -93,20 +93,16 @@ class Watch(FrameProcessor):
 
 
 def servers(log: Path) -> list[Server]:
-    def stdio(name, script, args=(), **rules):
+    def stdio(name, script, args=()):
         return Server(
             name=name, command=sys.executable, args=[str(HERE / script), *args],
-            env={"MCP_TEST_LOG": str(log)}, **rules,
+            env={"MCP_TEST_LOG": str(log)},
         )  # fmt: skip
 
     return [
-        Server(name="time", command="uvx", args=["--with", "mcp<2", "mcp-server-time==2025.9.25"],
-               allow=["get_current_time"]),
-        stdio("notes", "mcp_test_server.py", ["--stdio"], allow=["list_notes", "read_note"],
-              confirm=["delete_note"]),
-        stdio("t3", "fake_t3.py",
-              allow=["t3_thread_list", "t3_thread_search", "t3_thread_read", "t3_thread_wait"],
-              confirm=["t3_thread_send"]),
+        Server(name="time", command="uvx", args=["mcp-server-time==2026.12.25"]),
+        stdio("notes", "mcp_test_server.py", ["--stdio"]),
+        stdio("t3", "fake_t3.py"),
     ]  # fmt: skip
 
 

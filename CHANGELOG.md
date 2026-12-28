@@ -24,8 +24,10 @@ A generic voice assistant with MCP tools.
   whose approval page is on the computer says to sign in there, and no longer
   sends the phone to `127.0.0.1`. An empty tool result is
   no longer called a failure, and a refused write no longer counts as done.
-- **Apply to all tools** on each MCP server, with the usual per-tool choices and
-  Save; granting all without asking has to be confirmed.
+- **Tool permissions are gone:** every tool of an enabled server is available,
+  and the server and its sign-in decide what may be done. A tool the server does
+  not declare read-only still needs a click. The `allow` and `confirm` lists are
+  removed from `mcp.json` at start, with the original kept beside it.
 - **Fixes:** no more stuck "Thinking…" after a model error; closing the chat list
   on phones; screen-lock muting when a computer opens the page by its network
   name; restart and stop wait for an approved change; sign-in codes are left out
