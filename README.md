@@ -150,6 +150,10 @@ Open a server to see the tools it offers, set the ones you want to **Ask first**
 **Run without asking**, and **Save**. Everything starts off. When a server needs
 attention, a button in the header takes you there.
 
+**Apply to all tools** sets every tool a server lists to Off, Ask first or Run
+without asking; change any one of them afterwards, then **Save**. Nothing changes
+until then, and tools the server adds later start off.
+
 OAuth tokens are kept in the `oauth/` folder beside your settings, and renewed by
 themselves where the server allows it; otherwise you are asked to sign in again
 when they expire. **Sign out of …** deletes them. A server whose sign-in page is

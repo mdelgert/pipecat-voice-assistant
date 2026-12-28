@@ -234,6 +234,52 @@ try:
         page.wait_for_function("() => document.querySelector('[data-name=open] [role=status]')"
                                ".textContent === 'Saved.'")
 
+        print("--- apply to all tools")
+        every = open_one.get_by_label("Apply to all tools")
+        choices = open_one.locator(".tools select")
+
+        def values():
+            return choices.evaluate_all("s => s.map(x => x.value)")
+
+        def saved():
+            return json.loads((CONFIG / "mcp.json").read_text())["mcpServers"]["open"]
+
+        def save_card():
+            open_one.locator("[role=status]").evaluate("n => n.textContent = ''")
+            press(open_one, "Save")
+            page.wait_for_function("() => document.querySelector('[data-name=open] [role=status]')"
+                                   ".textContent === 'Saved.'")
+
+        names = choices.evaluate_all("s => s.map(x => x.dataset.tool)")
+        every.select_option("confirm")
+        check("Ask first is set on every listed tool", set(values()) == {"confirm"}, values())
+        check("nothing is written before Save",
+              saved()["confirm"] == ["list_notes"] and saved()["allow"] == [], saved())
+        open_one.locator("select[aria-label='Permission for read_note']").select_option("off")
+        save_card()
+        check("an individual override survives",
+              saved()["confirm"] == sorted(set(names) - {"read_note"}) and saved()["allow"] == [],
+              saved())
+        before = values()
+        asked.clear()
+        answers[0] = False
+        every.select_option("allow")
+        check("granting all without asking is double-checked, and can be declined",
+              asked and f"all {len(names)} listed tools" in asked[-1] and values() == before)
+        answers[0] = True
+        every.select_option("allow")
+        open_one.locator("select[aria-label='Permission for delete_note']").select_option("confirm")
+        save_card()
+        check("agreed, with one tool kept on Ask first",
+              saved()["confirm"] == ["delete_note"]
+              and saved()["allow"] == sorted(set(names) - {"delete_note"}), saved())
+        every.select_option("off")
+        save_card()
+        check("Off turns every tool off", saved()["allow"] == [] and saved()["confirm"] == [], saved())
+        # Back to how the rest of this run expects it.
+        open_one.locator("select[aria-label='Permission for list_notes']").select_option("confirm")
+        save_card()
+
         keyed = add("keyed", token)
         check("a server wanting a token says so",
               "Needs a token" in keyed.locator(".badge").inner_text())

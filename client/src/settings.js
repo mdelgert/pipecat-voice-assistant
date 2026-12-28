@@ -393,6 +393,7 @@ export function createSettings({ changed }) {
       const choice = el("select", { ariaLabel: `Permission for ${name}` },
         ...RULES.map(([value, label]) => new Option(label, value)));
       choice.value = rules[name] ?? "off";
+      choice.dataset.tool = name;
       choice.onchange = () => {
         if (choice.value === "allow" && !confirm(`Let ${name} run without asking? Only do this for tools that just read.`)) {
           choice.value = rules[name] ?? "off";
@@ -402,6 +403,27 @@ export function createSettings({ changed }) {
       return el("li", {}, el("div", {}, el("code", {}, name), el("small", {}, description)), choice);
     };
     tools.append(...Object.keys(rules).sort().map((name) => row(name)));
+
+    // Sets every tool listed now, to be adjusted one by one and saved like any choice.
+    // A tool the server adds later still starts off.
+    const every = el("select", {}, new Option("Choose…", ""),
+      ...RULES.map(([value, label]) => new Option(label, value)));
+    const bulk = el("label", { className: "bulk", hidden: !tools.children.length },
+      el("span", {}, "Apply to all tools"), every);
+    every.addEventListener("input", (event) => event.stopPropagation()); // no change yet
+    every.onchange = () => {
+      const value = every.value;
+      every.value = "";
+      const choices = [...tools.querySelectorAll("select")];
+      if (!value || (value === "allow" && !confirm(
+        `Let all ${choices.length} listed tools of ${server.name} run without asking, `
+        + "including any that change or delete things?"))) return;
+      // Off also covers saved tools the server no longer lists, so none comes back on.
+      if (value === "off") for (const name of Object.keys(rules)) rules[name] = "off";
+      for (const choice of choices) choice.value = rules[choice.dataset.tool] = value;
+      dirty.add(key);
+      show("Not saved yet. Adjust any tool, then Save.");
+    };
 
     const summary = el("span");
     const badge = el("span", { className: "badge" });
@@ -448,6 +470,7 @@ export function createSettings({ changed }) {
       if (found.problem) return show(found.problem, true);
       listed = true;
       tools.replaceChildren(...found.tools.map((t) => row(t.name, t.description)));
+      bulk.hidden = !found.tools.length;
       show(`${found.tools.length} tools offered. Choose which to use, then Save.`);
     };
     // The one thing to do next, on the closed card.
@@ -502,6 +525,7 @@ export function createSettings({ changed }) {
       el("label", { className: "check" }, enabled, " Enabled"),
       url, token, useToken,
       server.command ? el("p", { className: "hint" }, `Runs the command ${server.command} (see mcp.json)`) : null,
+      bulk,
       tools,
       el("p", { className: "hint" }, "“Ask first” needs your click. Use it for anything that changes something."),
       el("div", { className: "actions" },
