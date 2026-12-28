@@ -1,0 +1,25 @@
+# Weekly update proposals. Takes effect once this file is on the default branch.
+# Security updates also need Dependabot alerts turned on in the repository settings.
+version: 2
+updates:
+  - package-ecosystem: uv
+    directory: /server
+    schedule: {interval: weekly}
+    allow: [{dependency-type: all}]
+    groups:
+      python-patches: {update-types: [patch]}
+    ignore:
+      # bot.py and friends build on this release's internals; upgrade it by hand.
+      - dependency-name: pipecat-ai
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+  - package-ecosystem: npm
+    directory: /client
+    schedule: {interval: weekly}
+    groups:
+      client-patches: {update-types: [patch]}
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: {interval: weekly}
+  - package-ecosystem: docker
+    directory: /
+    schedule: {interval: weekly}
