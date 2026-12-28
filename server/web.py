@@ -13,7 +13,8 @@ from fastapi import HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
-from guard import cookie_name
+from access import reauthenticate
+from guard import cookie_name, is_https, is_local
 from instructions import Instructions
 from llm import test_provider
 from mcp_config import LOOPBACK, ConfigError
@@ -43,6 +44,23 @@ async def _body(request: Request) -> dict:
     if not isinstance(body, dict):
         raise HTTPException(400)
     return body
+
+
+async def _protect(request: Request, body: dict | None = None, command: bool = False) -> None:
+    """Before an MCP server or its sign-in changes. On this computer the session
+    is enough; from anywhere else it takes HTTPS and the password again, and a
+    server that runs a command here is left alone."""
+    auth = request.scope.get("voice.auth")  # set by guard.py
+    if not auth or not auth.enabled or is_local(request.scope):
+        return  # without a password, guard.py lets only this computer in
+    if not is_https(request.scope):
+        raise HTTPException(403, "Change MCP servers over https, or on the computer running "
+                                 "the assistant")
+    if command:
+        raise HTTPException(403, "This server runs a command; change it on the computer "
+                                 "running the assistant")
+    body = await _body(request) if body is None else body
+    await reauthenticate(request, auth, body.get("current"))
 
 
 def _session_id(request: Request) -> str:
@@ -132,12 +150,16 @@ def add_api(app, store, providers, servers, instructions=None, oauth=None) -> No
         if oauth and url and not shared:
             await oauth.forget(url)
 
+    def runs_command(name: str) -> bool:
+        return any(s["name"] == name and s["command"] for s in servers.list())
+
     def uses_oauth(name: str) -> bool:
         return any(s["name"] == name and s["oauth"] for s in servers.list())
 
     @app.put("/api/tools/{name}")
     async def save_server(name: str, request: Request):
         fields = await _body(request)
+        await _protect(request, fields, runs_command(name))
         old = address(name) if uses_oauth(name) else None
         servers.save(name, fields)
         if old and (not uses_oauth(name) or address(name) != old):
@@ -145,7 +167,8 @@ def add_api(app, store, providers, servers, instructions=None, oauth=None) -> No
         return await list_servers()
 
     @app.delete("/api/tools/{name}")
-    async def remove_server(name: str):
+    async def remove_server(name: str, request: Request):
+        await _protect(request, command=runs_command(name))
         old = address(name) if uses_oauth(name) else None
         servers.remove(name)
         await forget_oauth(name, old)
@@ -171,14 +194,13 @@ def add_api(app, store, providers, servers, instructions=None, oauth=None) -> No
 
     @app.post("/api/tools/{name}/signin")
     async def sign_in(name: str, request: Request):
-        await _body(request)
+        await _protect(request, await _body(request))
         server = servers.server(name)
         origin = request.headers.get("origin")  # guard.py checked it names this page
         if not oauth or not server.url or not origin:
             raise ConfigError("This server has no sign-in page")
-        page = urlsplit(origin)
-        here = page.hostname in LOOPBACK
-        if page.scheme != "https" and not here:
+        here = is_local(request.scope)
+        if not here and not is_https(request.scope):
             raise ConfigError("Sign in over https, or on the computer running the assistant.")
         url = await oauth.start(server.url, origin, _session_id(request),
                                 {"server": name, "url": servers.entry(name)["url"]})

@@ -1,7 +1,8 @@
 """Settings → Access: the sign-in and who on the network may connect.
 
-Changing either is only possible on the computer running the assistant, and once
-there is a password it has to be typed again. Opening to the network needs a
+Once there is a password, every change needs it typed again. A new username or
+password can be saved over HTTPS; the first one, removing it and network access
+only on the computer running the assistant. Opening to the network needs a
 sign-in first and restarts the server, which is what changes where it listens.
 """
 
@@ -14,7 +15,7 @@ from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse
 
 from auth import Auth
-from guard import is_local, set_session
+from guard import is_https, is_local, set_session
 
 HOSTNAME = re.compile(r"(?=.{1,253}$)[a-z0-9-]+(\.[a-z0-9-]+)*")
 
@@ -29,6 +30,20 @@ def lan_address() -> str:
         return ""
 
 
+async def reauthenticate(request: Request, auth: Auth, current) -> None:
+    """The password again, counted against the same limit as signing in."""
+    client = request.client.host if request.client else "unknown"
+    if wait := auth.wait_seconds(client):
+        raise HTTPException(429, f"Too many attempts. Try again in {wait // 60 + 1} minutes")
+    current = str(current or "")[:1000]
+    if not current:
+        raise HTTPException(400, "Enter your current password")
+    auth.failed(client)  # before hashing, so a burst can't slip through
+    if not await asyncio.to_thread(auth.check_password, auth.username, current):
+        raise HTTPException(400, "The current password is wrong")
+    auth.succeeded(client)
+
+
 def add_access(app, auth: Auth, listening: dict, restart) -> None:
     """listening: {"lan": bool, "port": int, "fixed": bool} for this run."""
     pending: set[asyncio.Task] = set()
@@ -37,19 +52,26 @@ def add_access(app, auth: Auth, listening: dict, restart) -> None:
     def state(request: Request, **more) -> dict:
         saved = auth.network()
         address = lan_address()
+        local = is_local(request.scope)
         return {
             "enabled": auth.enabled, "username": auth.username,
-            "editable": is_local(request.scope), "lan": saved["lan"], "names": saved["names"],
+            "local": local,  # everything here can be changed
+            "editable": local or (auth.enabled and is_https(request.scope)),  # the sign-in can
+            "lan": saved["lan"], "names": saved["names"],
             "listening": listening["lan"], "fixed": listening["fixed"], "port": listening["port"],
             "address": f"http://{address}:{listening['port']}/client/" if address else "",
             "started": started,
             **more,
         }
 
-    async def change(request: Request) -> dict:
-        """The body of a change, from someone allowed to make it."""
+    async def change(request: Request, remote: bool = False) -> dict:
+        """The body of a change. remote: also allowed from elsewhere, over HTTPS."""
         if not is_local(request.scope):
-            raise HTTPException(403, "Change this on the computer running the assistant")
+            if not remote:
+                raise HTTPException(403, "Change this on the computer running the assistant")
+            if not (auth.enabled and is_https(request.scope)):
+                raise HTTPException(403, "Change this over https, or on the computer running "
+                                         "the assistant")
         if request.headers.get("content-type", "").split(";")[0] != "application/json":
             raise HTTPException(415)
         try:
@@ -58,14 +80,7 @@ def add_access(app, auth: Auth, listening: dict, restart) -> None:
         except (ValueError, AssertionError):
             raise HTTPException(400) from None
         if auth.enabled:
-            client = request.client.host if request.client else "unknown"
-            if wait := auth.wait_seconds(client):
-                raise HTTPException(429, f"Too many attempts. Try again in {wait // 60 + 1} minutes")
-            current = str(body.get("current") or "")[:1000]
-            auth.failed(client)  # before hashing, so a burst can't slip through
-            if not await asyncio.to_thread(auth.check_password, auth.username, current):
-                raise HTTPException(400, "The current password is wrong")
-            auth.succeeded(client)
+            await reauthenticate(request, auth, body.get("current"))
         return body
 
     def apply() -> bool:
@@ -82,7 +97,7 @@ def add_access(app, auth: Auth, listening: dict, restart) -> None:
 
     @app.put("/api/access/password")
     async def set_password(request: Request):
-        body = await change(request)
+        body = await change(request, remote=True)
         username, password = str(body.get("username") or ""), str(body.get("password") or "")
         try:
             await asyncio.to_thread(auth.set_password, username, password[:1000])

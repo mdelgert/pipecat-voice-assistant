@@ -44,6 +44,7 @@ export function createSettings({ changed }) {
   let providers = { default: "", providers: [] };
   let adder = null; // the add-a-model form: { source, type, id (once saved), fields }
   let instructions = { text: "" };
+  let access = null;
 
   const say = (id, text, bad = false) => {
     $(id).textContent = text;
@@ -365,6 +366,20 @@ export function createSettings({ changed }) {
 
   /* ---------- MCP servers ---------- */
 
+  // From another device, the server asks for the password before it changes a server.
+  const asksPassword = () => !!access?.enabled && !access.local;
+  const withPassword = (body = {}) => {
+    if (!asksPassword()) return body;
+    if (!access.editable) {
+      throw new Error("Change MCP servers over https, or on the computer running the assistant.");
+    }
+    if (!$("t-current").value) {
+      $("t-current").focus();
+      throw new Error("Enter your current password above.");
+    }
+    return { ...body, current: $("t-current").value };
+  };
+
   function card(server) {
     const key = `server:${server.name}`;
     let state = null; // the last answer about its sign-in
@@ -400,7 +415,7 @@ export function createSettings({ changed }) {
       const body = { enabled: enabled.checked };
       if (url) body.url = url.value;
       if (token?.value) body.token = token.value;
-      await api("PUT", path("tools", server.name), body);
+      await api("PUT", path("tools", server.name), withPassword(body));
       if (token) token.value = "";
       dirty.delete(key);
       count();
@@ -412,6 +427,7 @@ export function createSettings({ changed }) {
         try {
           await work();
         } catch (error) {
+          node.closest("details").open = true;
           show(error.message, true);
         }
       };
@@ -421,9 +437,10 @@ export function createSettings({ changed }) {
       // Signing in leaves this page, and whatever else is being edited with it.
       const others = [...dirty].some((k) => k !== key) || $("t-name").value || $("t-url").value;
       if (others && !confirm("Discard your other unsaved changes and go to the sign-in page?")) return;
-      await save();
+      if (dirty.has(key)) await save();
+      const body = withPassword();
       show("Opening the sign-in page…");
-      const { url: address } = await api("POST", path("tools", server.name, "/signin"), {});
+      const { url: address } = await api("POST", path("tools", server.name, "/signin"), body);
       location.assign(address);
     };
     const listTools = async () => {
@@ -474,7 +491,7 @@ export function createSettings({ changed }) {
     }
     const signOut = (server.has_token || server.oauth) && !server.command
       ? button(`Sign out of ${server.name}`, async () => {
-          await api("PUT", path("tools", server.name), { forget_token: true });
+          await api("PUT", path("tools", server.name), withPassword({ forget_token: true }));
           dirty.delete(key);
           changed();
           await loadServers();
@@ -499,13 +516,14 @@ export function createSettings({ changed }) {
           await check();
         }, { className: "primary" }),
         button("Test", async () => {
-          await save();
+          if (dirty.has(key)) await save(); // nothing changed, no password needed
           await listTools();
         }),
         signOut,
         button("Remove", async () => {
           if (!confirm(`Remove ${server.name}?`)) return;
-          await api("DELETE", path("tools", server.name));
+          await api("DELETE", path("tools", server.name),
+            asksPassword() ? withPassword() : undefined);
           dirty.delete(key);
           node.remove();
           changed();
@@ -533,6 +551,8 @@ export function createSettings({ changed }) {
   }
 
   async function loadServers() {
+    $("t-current-row").hidden = !(asksPassword() && access.editable);
+    $("t-remote").hidden = !(asksPassword() && !access.editable);
     try {
       const { servers, file } = await api("GET", "tools");
       // Cards with unsaved edits are kept as they are.
@@ -565,7 +585,7 @@ export function createSettings({ changed }) {
     if ([...$("t-list").children].some((n) => n.dataset.name === name)) {
       throw new Error("That name is taken.");
     }
-    await api("PUT", path("tools", name), { url: $("t-url").value });
+    await api("PUT", path("tools", name), withPassword({ url: $("t-url").value }));
     adding(false);
     changed();
     await loadServers();
@@ -602,8 +622,6 @@ export function createSettings({ changed }) {
 
   /* ---------- access ---------- */
 
-  let access = null;
-
   function fillAccess() {
     const a = access;
     dirty.delete("access");
@@ -612,18 +630,23 @@ export function createSettings({ changed }) {
       : a.listening
         ? `Sign-in required. Other devices on your network connect at ${a.address || `port ${a.port}`}`
         : "Sign-in required. Only this computer, or a proxy running on it, can connect.";
-    $("a-state").textContent = a.editable
-      ? `${where.replace(/\.$/, "")}${a.enabled ? `. This tab can be changed only on this computer, at http://localhost:${a.port}/client/` : "."}`
-      : `${where.replace(/\.$/, "")}. Change this on the computer running the assistant, at http://localhost:${a.port}/client/`;
+    const there = `on the computer running the assistant, at http://localhost:${a.port}/client/`;
+    const note = !a.editable
+      ? `. Change this over https, or ${there}`
+      : !a.local
+        ? `. The username and password can be changed here; removing the sign-in and network access only ${there}`
+        : "";
+    $("a-state").textContent = `${where.replace(/\.$/, "")}${note || "."}`;
     $("a-fields").disabled = !a.editable;
     $("a-user").value = a.username;
     $("a-password").value = $("a-again").value = $("a-current").value = "";
     $("a-current-row").hidden = !a.enabled;
     $("a-remove").hidden = !a.enabled;
     $("a-lan").checked = a.fixed ? a.listening : a.lan;
-    $("a-lan").disabled = !a.enabled || a.fixed;
+    $("a-lan").disabled = !a.local || !a.enabled || a.fixed;
     $("a-names").value = a.names.join(", ");
-    $("a-names").disabled = $("a-network").disabled = !a.enabled;
+    $("a-names").disabled = $("a-network").disabled = !a.local || !a.enabled;
+    $("a-remove").disabled = !a.local;
     if (a.fixed) say("a-result", "VOICE_HOST is set, so it decides who can connect.");
     $("sign-out").hidden = !a.enabled;
     $("who").textContent = a.username;
@@ -686,7 +709,7 @@ export function createSettings({ changed }) {
       // Nothing from last time may be edited while this loads.
       $("p-list").replaceChildren();
       $("t-list").replaceChildren();
-      $("i-text").value = "";
+      $("i-text").value = $("t-current").value = "";
       await cancelAdder();
       say("p-result", "");
       adding(false);
@@ -701,7 +724,10 @@ export function createSettings({ changed }) {
       await loadServers();
     },
     // Closing for good: nothing half added is left behind.
-    closing: () => cancelAdder(),
+    closing() {
+      $("t-current").value = "";
+      return cancelAdder();
+    },
     unsaved: () => dirty.size > 0 || !!adder?.id || !!$("t-name").value || !!$("t-url").value,
   };
 }

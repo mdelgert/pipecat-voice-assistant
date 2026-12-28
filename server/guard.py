@@ -81,6 +81,13 @@ def is_local(scope) -> bool:
             and not any(h in headers for h in FORWARDED))
 
 
+def is_https(scope) -> bool:
+    """Encrypted from the browser. TLS ends here, or at a proxy listed in
+    FORWARDED_ALLOW_IPS: only then does the scheme follow X-Forwarded-Proto."""
+    origin = dict(scope["headers"]).get(b"origin")
+    return scope.get("scheme") == "https" and (origin is None or origin.startswith(b"https://"))
+
+
 class Guard:
     def __init__(self, app, auth: Auth, on_sign_out=None):
         self.app, self.auth, self.on_sign_out = app, auth, on_sign_out
@@ -88,6 +95,7 @@ class Guard:
     async def __call__(self, scope, receive, send):
         if scope["type"] not in ("http", "websocket"):
             return await self.app(scope, receive, send)
+        scope["voice.auth"] = self.auth  # for the routes that ask for the password again
 
         async def send_with_headers(message):
             if message["type"] == "http.response.start":

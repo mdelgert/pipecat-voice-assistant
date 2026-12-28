@@ -85,7 +85,7 @@ def check_sign_in_address(folder: Path):
         # (where the page is opened, what reaches the app, extra headers, the caller)
         for page, base, extra, caller in (
                 ("http://localhost:7860", "http://localhost:7860", {}, "127.0.0.1"),
-                ("https://voice.example.com", "http://voice.example.com", forwarded,
+                ("https://voice.example.com", "https://voice.example.com", forwarded,
                  "192.168.100.3")):
             def browser(base=base, caller=caller):
                 client = TestClient(app, base_url=base, client=(caller, 5000),
@@ -97,11 +97,17 @@ def check_sign_in_address(folder: Path):
                 signed = client.post("/login", headers={**extra, "origin": page}, data={
                     "username": "me", "password": "a long test password"})
                 assert signed.status_code == 303, signed.text
-                # A Secure cookie is not sent over the http between a proxy and the app.
                 client.headers["cookie"] = signed.headers["set-cookie"].split(";")[0]
 
-            def start(page=page, mine=mine, extra=extra):
-                reply = mine.post("/api/tools/cloud/signin", json={},
+            away = caller != "127.0.0.1"
+            password = {"current": "a long test password"} if away else {}
+            if away:  # elsewhere the session alone does not start a sign-in
+                bare = mine.post("/api/tools/cloud/signin", json={},
+                                 headers={**extra, "origin": page})
+                assert bare.status_code == 400 and "password" in bare.json()["detail"], bare.text
+
+            def start(page=page, mine=mine, extra=extra, password=password):
+                reply = mine.post("/api/tools/cloud/signin", json=password,
                                   headers={**extra, "origin": page})
                 assert reply.status_code == 200, reply.text
                 return urlsplit(reply.json()["url"])
@@ -134,6 +140,60 @@ def check_sign_in_address(folder: Path):
     finally:
         process.terminate()
         process.wait()
+
+
+def check_remote_servers(folder: Path):
+    """From elsewhere, changing an MCP server takes https and the password again."""
+    password = "a long test password"
+    auth = Auth(folder / "servers")
+    auth.set_password("me", password)
+    auth.save_network(False, ["voice.example.com"])
+    path = folder / "servers" / "mcp.json"
+    path.write_text(json.dumps({"mcpServers": {"clock": {"command": "true"}}}))
+    servers = ToolServers(path)
+    app = FastAPI()
+    add_api(app, Store(folder / "servers" / "chats.db"), Providers(folder / "servers"), servers)
+    app.add_middleware(Guard, auth=auth)
+
+    def signed_in(address, base):
+        client = TestClient(app, base_url=base, client=(address, 5000), follow_redirects=False)
+        reply = client.post("/login", data={"username": "me", "password": password},
+                            headers={"origin": base})
+        assert reply.status_code == 303, reply.text
+        client.headers.update({"origin": base, "cookie": reply.headers["set-cookie"].split(";")[0]})
+        return client
+
+    local = signed_in("127.0.0.1", "http://localhost:1")
+    lan = signed_in("192.168.1.9", "http://192.168.1.2:1")
+    away = signed_in("192.168.1.5", "https://voice.example.com")
+    entry = {"url": "https://a.example/mcp"}
+
+    refused = lan.put("/api/tools/a", json={**entry, "current": password})
+    assert refused.status_code == 403 and "https" in refused.json()["detail"]
+    for body in (entry, {**entry, "current": "wrong wrong wrong"}):
+        assert away.put("/api/tools/a", json=body).status_code == 400
+    assert "a.example" not in path.read_text()
+    saved = away.put("/api/tools/a", json={**entry, "token": "s3cret", "current": password})
+    assert saved.status_code == 200 and "s3cret" not in saved.text + path.read_text()
+    assert password not in saved.text + path.read_text(), "the password is not kept"
+    assert away.put("/api/tools/a", json={"url": "http://10.0.0.1/mcp", "current": password}
+                    ).status_code == 400, "plain http to another computer is still refused"
+    assert away.put("/api/tools/new", json={"command": "sh", "current": password}
+                    ).status_code == 400, "the page cannot define a command"
+    command = away.put("/api/tools/clock", json={"enabled": False, "current": password})
+    assert command.status_code == 403 and "command" in command.json()["detail"]
+    assert away.request("DELETE", "/api/tools/clock", json={"current": password}
+                        ).status_code == 403
+    assert away.delete("/api/tools/a").status_code == 415
+    assert away.request("DELETE", "/api/tools/a", json={"current": "wrong wrong wrong"}
+                        ).status_code == 400
+    assert away.request("DELETE", "/api/tools/a", json={"current": password}).status_code == 200
+
+    # On this computer the session is enough, as before.
+    assert local.put("/api/tools/a", json=entry).status_code == 200
+    assert local.put("/api/tools/clock", json={"enabled": False}).status_code == 200
+    assert local.delete("/api/tools/a").status_code == 200
+    print("PASS  MCP servers change from elsewhere only over https with the password")
 
 
 def check_store(folder: Path):
@@ -312,10 +372,10 @@ def check_api(folder: Path, port: int):
 
     third = FastAPI()
     add_api(third, store, Providers(folder / "api"), servers, oauth=SignsInHere())
-    third = TestClient(third, base_url="http://localhost:1")
+    third = TestClient(third, base_url="http://localhost:1", client=("127.0.0.1", 5000))
 
     def sign_in(origin):
-        return third.post("/api/tools/a/signin", json={}, headers={"origin": origin})
+        return third.post(f"{origin}/api/tools/a/signin", json={}, headers={"origin": origin})
 
     assert sign_in("http://localhost:1").status_code == 200
     refused = sign_in("http://192.168.1.50:1")
@@ -520,7 +580,8 @@ def check_access(folder: Path):
     visitor = {"x-forwarded-for": "203.0.113.5", "origin": "https://voice.example.com"}
     signed = away.post("/login", data={"username": "me", "password": current}, headers=visitor)
     assert signed.status_code == 303 and "secure" in signed.headers["set-cookie"].lower()
-    assert not away.get("/api/access").json()["editable"]
+    read = away.get("/api/access").json()
+    assert read["editable"] and not read["local"]
     assert away.put("/api/access/network", json={"lan": False, "current": current},
                     headers=visitor).status_code == 403
     assert away.request("DELETE", "/api/access/password", json={"current": current},
@@ -529,6 +590,28 @@ def check_access(folder: Path):
     assert "Not encrypted" in lan.get("/login").text
     lan.post("/login", data={"username": "me", "password": current})
     assert not lan.get("/api/access").json()["editable"]
+    change = {"username": "me", "password": "y" * 12, "current": current}
+    assert lan.put("/api/access/password", json=change).status_code == 403, "plain http"
+    # An https Origin over an http connection is a proxy that is not trusted.
+    claimed = lan.put("/api/access/password", json=change,
+                      headers={"origin": "https://192.168.1.2:1"})
+    assert claimed.status_code == 403 and auth.check_password("me", current)
+
+    # Over https the sign-in can be changed from elsewhere, with the current password.
+    for body in ({**change, "current": ""}, {**change, "current": "wrong wrong wrong"}):
+        assert away.put("/api/access/password", json=body, headers=visitor).status_code == 400
+    evil = {**visitor, "origin": "https://evil.example"}
+    assert away.put("/api/access/password", json=change, headers=evil).status_code == 403
+    assert auth.check_password("me", current)
+    changed = away.put("/api/access/password", json=change, headers=visitor)
+    assert changed.status_code == 200 and "secure" in changed.headers["set-cookie"].lower()
+    assert "y" * 12 not in changed.text and auth.check_password("me", "y" * 12)
+    assert local.get("/api/access").status_code == 401, "everyone else is signed out"
+    away.cookies.clear()
+    away.headers["cookie"] = changed.headers["set-cookie"].split(";")[0]
+    assert away.get("/api/access").status_code == 200, "this browser stays signed in"
+    auth.set_password("me", current)
+    local.post("/login", data={"username": "me", "password": current})
 
     odd = local.put("/api/access/password", content=(
         '{"username": "\\ud800", "password": "xxxxxxxxxxxx", "current": "xxxxxxxxxxxx"}'),
@@ -541,7 +624,7 @@ def check_access(folder: Path):
     assert lan.get("/api/access").status_code == 403
 
     os.environ.pop("VOICE_HOST", None)
-    print("PASS  the sign-in and network access are set from this computer only, password first")
+    print("PASS  network access is set on this computer only; the sign-in also over https, password first")
 
 
 async def converse(provider, store, turns: list[str], chat=None):
@@ -743,6 +826,7 @@ if __name__ == "__main__":
         check_store(folder)
         check_settings(folder)
         check_auth(folder)
+        check_remote_servers(Path(folder))
         check_access(folder)
         check_sign_in_address(folder)
         check_api(folder, port)
