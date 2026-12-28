@@ -4,6 +4,8 @@
 
 A generic voice assistant with MCP tools.
 
+- **Version:** Settings shows the running release and, from a git checkout, its
+  commit.
 - **Remote use:** an optional username and password over every page, API and voice
   connection, set with network access in **Settings → Access** (this computer only
   by default); HTTPS reverse proxy setup in `docs/REMOTE_ACCESS.md`, and

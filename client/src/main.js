@@ -585,6 +585,7 @@ async function loadVoices() {
     idleSeconds = info.idleSeconds ?? idleSeconds;
     $("sign-out").hidden = !info.signedIn;
     $("who").textContent = info.username ?? "";
+    $("version").textContent = info.version ? `Version ${info.version}` : "";
     select.replaceChildren(...voices.map((id) => new Option(voiceName(id), id)));
     const saved = stored.get(VOICE_KEY);
     voice = voices.includes(saved) ? saved : fallback;

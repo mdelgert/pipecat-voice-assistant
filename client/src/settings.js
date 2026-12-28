@@ -610,11 +610,11 @@ export function createSettings({ changed }) {
     const where = !a.enabled
       ? "No sign-in. Only this computer can use the assistant."
       : a.listening
-        ? `Sign-in required. On your network at ${a.address || `port ${a.port}`}`
+        ? `Sign-in required. Other devices on your network connect at ${a.address || `port ${a.port}`}`
         : "Sign-in required. Only this computer, or a proxy running on it, can connect.";
     $("a-state").textContent = a.editable
-      ? where
-      : `${where} Change this on the computer running the assistant, at http://localhost:${a.port}/client/`;
+      ? `${where.replace(/\.$/, "")}${a.enabled ? `. This tab can be changed only on this computer, at http://localhost:${a.port}/client/` : "."}`
+      : `${where.replace(/\.$/, "")}. Change this on the computer running the assistant, at http://localhost:${a.port}/client/`;
     $("a-fields").disabled = !a.editable;
     $("a-user").value = a.username;
     $("a-password").value = $("a-again").value = $("a-current").value = "";

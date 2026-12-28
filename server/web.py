@@ -5,6 +5,8 @@ guard.py decides who gets this far. No GPU or model is needed to import this.
 
 import hashlib
 import html
+import subprocess
+from pathlib import Path
 from urllib.parse import urlsplit
 
 from fastapi import HTTPException, Request, Response
@@ -16,6 +18,19 @@ from instructions import Instructions
 from llm import test_provider
 from mcp_config import LOOPBACK, ConfigError
 from mcp_tools import discover, probe
+
+
+def app_version(root: Path = Path(__file__).resolve().parent.parent) -> str:
+    """The release, and the commit when run from a git checkout."""
+    release = (root / "VERSION").read_text().strip()
+    if not (root / ".git").exists():  # a container, or a copy of the files
+        return release
+    try:
+        commit = subprocess.run(["git", "-C", str(root), "rev-parse", "--short", "HEAD"],
+                                capture_output=True, text=True, timeout=5).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return release
+    return f"{release} ({commit})" if commit else release
 
 
 async def _body(request: Request) -> dict:
@@ -209,9 +224,11 @@ def add_page(app, folder, voices: list[str], default: str, idle: int, preview, a
     wins, so our /client replaces the runner's prebuilt one.
     """
 
+    version = app_version()  # what is running, not what was pulled since
+
     @app.get("/api/voices")
     async def list_voices():
-        return {"voices": voices, "default": default, "idleSeconds": idle,
+        return {"voices": voices, "default": default, "idleSeconds": idle, "version": version,
                 "signedIn": auth.enabled, "username": auth.username if auth.enabled else ""}
 
     @app.get("/api/voices/{voice}/preview")
