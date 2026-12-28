@@ -46,7 +46,7 @@ with sync_playwright() as p:
     page.on("dialog", lambda d: d.accept())
 
     def ready(tab=page):
-        tab.wait_for_selector("#connection[data-phase=ready]", timeout=90000)
+        tab.wait_for_selector("body[data-phase=ready]", timeout=90000)
 
     def says(text, tab=page, timeout=60000):
         tab.wait_for_function("t => document.querySelector('#a-result').textContent.includes(t)",

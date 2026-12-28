@@ -71,10 +71,12 @@ try:
         page.on("dialog", dialog)
 
         def ready():
-            page.wait_for_selector("#connection[data-phase=ready]", timeout=60000)
+            page.wait_for_selector("body[data-phase=ready]", timeout=60000)
             page.wait_for_selector("#mute:not([disabled])", timeout=30000)
 
         def settings(tab):
+            if not page.is_visible("#settings-open"):  # on a phone, in the sidebar
+                page.click("#sidebar-toggle")
             page.click("#settings-open")
             page.click(f"[role=tab][data-tab={tab}]")
             # The server cards are drawn last.
@@ -84,9 +86,9 @@ try:
         def done_and_reconnect():
             """Close Settings after a change and wait for the new session."""
             page.evaluate("""() => { window.__again = false;
-                const c = document.querySelector('#connection');
+                const c = document.body;
                 new MutationObserver((_, o) => { if (c.dataset.phase !== 'ready') {
-                    window.__again = true; o.disconnect(); } }).observe(c, {attributes: true}); }""")
+                    window.__again = true; o.disconnect(); } }).observe(c, {attributes: true, attributeFilter: ['data-phase']}); }""")
             page.click("#settings-done")
             page.wait_for_function("() => window.__again")
             ready()
@@ -129,7 +131,7 @@ try:
         print("--- models")
         ready()
         options = page.locator("#provider option").all_inner_texts()
-        check("only set-up models are in the header", len(options) == 1
+        check("only set-up models are in the picker", len(options) == 1
               and options[0].startswith("Ollama"), options)
         settings("models")
         check("only set-up models are listed", page.locator("#p-list details").count() == 1)
@@ -187,7 +189,7 @@ try:
                                "'#p-list details[data-id=ollama-2] .badge').textContent)")
         done_and_reconnect()
         page.wait_for_function("() => document.querySelectorAll('#provider option').length === 1")
-        check("a model turned off leaves the header", True)
+        check("a model turned off leaves the picker", True)
         settings("models")
         second.locator("summary").click()
         second.get_by_role("button", name="Remove").click()

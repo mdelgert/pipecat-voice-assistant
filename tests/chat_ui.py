@@ -51,7 +51,7 @@ def wait_port(port):
 
 
 def connected(page):
-    page.wait_for_selector("#connection[data-phase=ready]", timeout=60000)
+    page.wait_for_selector("body[data-phase=ready]", timeout=60000)
     page.wait_for_selector("#mute:not([disabled])", timeout=30000)
 
 
@@ -132,7 +132,17 @@ with tempfile.TemporaryDirectory() as temporary, sync_playwright() as p:
 
         print("--- typing, local model")
         check("history is open on a desktop", page.is_visible("#sidebar"))
-        check("the mic starts muted", page.get_attribute("body", "data-mic") == "off")
+        check("the mic starts muted", page.get_attribute("body", "data-mic") == "off"
+              and page.get_attribute("#mute", "data-mic-state") == "idle")
+        check("an empty chat says nothing", page.inner_text("#transcript").strip() == "")
+        check("one model picker, in the composer", page.locator("select#provider").count() == 1
+              and page.locator("#composer select").count() == 1 and page.locator("#top select").count() == 0)
+        check("Send waits for text", page.is_disabled("#send"))
+        mic_at = page.locator("#mute").bounding_box()
+        page.fill("#input", "one\ntwo\nthree")
+        moved = page.locator("#mute").bounding_box()
+        check("the mic keeps its place as the message grows", mic_at == moved, f"{mic_at} {moved}")
+        page.fill("#input", "")
         check("opening the page saves no chat", page.locator("#chats li").count() == 0)
         say(page, "What is two plus two? Answer with the number.")
         check("the typed message shows", page.locator(".message.user p").first.inner_text()
@@ -140,12 +150,13 @@ with tempfile.TemporaryDirectory() as temporary, sync_playwright() as p:
         check("the local model answers", answer(page, "4", "four"))
         model = page.locator(".message.assistant .model").first.inner_text()
         check("the reply names its provider and model", "Ollama" in model and "qwen3.5" in model, model)
+        check("the header offers to delete a saved chat", page.is_visible("#delete-chat"))
         check("the chat is listed, titled and highlighted",
               page.locator("#chats li.active .title").inner_text().startswith("What is two plus two"))
         check("no remote banner for a local model", page.is_hidden("#remote"))
         page.screenshot(path=str(SHOTS / "chat.png"))
 
-        print("--- another provider, chosen in the header")
+        print("--- another provider, chosen in the composer")
         page.click("#settings-open")
         page.click("[data-tab=models]")
         page.click("#p-add")
@@ -170,9 +181,9 @@ with tempfile.TemporaryDirectory() as temporary, sync_playwright() as p:
         page.wait_for_selector("#consent[open]")
         check("sharing is explained before anything is sent", "sent to" in page.inner_text("#consent"))
         page.click("#consent button[value=no]")
-        page.wait_for_selector("#connection[data-phase=ended]")
+        page.wait_for_selector("body[data-phase=ended]")
         check("declining sends nothing", seen() == 0 and page.is_disabled("#send"))
-        page.click("#end")
+        page.click("#reconnect")
         page.wait_for_selector("#consent[open]")
         page.click("#consent button[value=yes]")
         connected(page)
@@ -244,10 +255,9 @@ with tempfile.TemporaryDirectory() as temporary, sync_playwright() as p:
         print("--- stop, errors, interrupting")
         say(page, "slow please")
         answer(page, "slow please")
-        page.wait_for_selector("#stop:not([disabled])")
-        page.click("#stop")
+        page.press("#input", "Escape")
         page.wait_for_function("() => [...document.querySelectorAll('.note')].some(n => n.textContent === 'stopped')")
-        check("Stop cuts the reply off", True)
+        check("Escape cuts the reply off", True)
         say(page, "please break")
         page.wait_for_function("() => document.querySelector('#messages').textContent.includes('failed (400)')")
         check("a failing model says so plainly",
@@ -284,22 +294,28 @@ with tempfile.TemporaryDirectory() as temporary, sync_playwright() as p:
         page.click("#new-chat")
         connected(page)
         page.click("#mute")
+        check("listening shows on the button", page.get_attribute("#mute", "data-mic-state") == "listening")
         page.wait_for_selector(".message.user p", timeout=60000)
         spoken = page.locator(".message.user p").first.inner_text()
         check("speech appears as your message", "France" in spoken, spoken)
         check("and is answered", answer(page, "paris"))
+        page.wait_for_selector("#mute[data-mic-state=speaking]", timeout=30000)
+        check("speaking shows on the button, with a waveform",
+              page.get_attribute("#composer", "data-wave") == "speaking")
+        page.wait_for_selector("#mute[data-mic-state=listening]", timeout=30000)
         page.screenshot(path=str(SHOTS / "voice.png"))
         page.click("#mute")
-        check("the inline button mutes", page.get_attribute("body", "data-mic") == "off")
+        check("the inline button mutes", page.get_attribute("body", "data-mic") == "off"
+              and page.get_attribute("#mute", "data-mic-state") == "muted")
 
         print("--- restart and narrow window")
         down_from = len(errors)  # the browser reports errors while the server is down
         bot("stop")
-        page.wait_for_selector("#connection[data-phase=ended]", timeout=60000)
+        page.wait_for_selector("body[data-phase=ended]", timeout=60000)
         check("a stopped server shows as disconnected", page.is_disabled("#send"))
         down_to = len(errors)
         bot("start")
-        page.click("#end")
+        page.click("#reconnect")
         connected(page)
         check("reconnect keeps the chat and stays muted", page.locator(".message").count() >= 2
               and page.get_attribute("body", "data-mic") == "off")
@@ -311,11 +327,19 @@ with tempfile.TemporaryDirectory() as temporary, sync_playwright() as p:
         check("on a phone the history starts closed", small.is_hidden("#sidebar"))
         check("nothing overflows sideways",
               small.evaluate("document.documentElement.scrollWidth <= innerWidth"))
-        for selector in ("#input", "#mute", "#send", "#provider", "#settings-open"):
+        for selector in ("#input", "#mute", "#send", "#provider"):
             box = small.locator(selector).bounding_box()
             check(f"{selector} is on screen", box and box["x"] >= 0 and box["x"] + box["width"] <= 390
                   and box["y"] + box["height"] <= 760, str(box))
         small.screenshot(path=str(SHOTS / "narrow.png"))
+        small.click("#sidebar-toggle")
+        check("Settings is in the sidebar on a phone", small.is_visible("#settings-open"))
+        small.click("#sidebar-close")
+        small.on("dialog", accept)
+        saved = small.locator("#chats li").count()
+        small.click("#delete-chat")
+        small.wait_for_function("n => document.querySelectorAll('#chats li').length === n - 1", arg=saved)
+        check("the open chat can be deleted from the header", small.locator(".message").count() == 0)
 
         origin = url.split("/client")[0]
         chats = get(f"{origin}/api/chats")["chats"]

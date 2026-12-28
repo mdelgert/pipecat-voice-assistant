@@ -58,7 +58,7 @@ with sync_playwright() as p:
           cookie["secure"] and cookie["httpOnly"] and cookie["sameSite"] == "Lax")
     check("the page is a secure context, so it may use a microphone",
           page.evaluate("isSecureContext"))
-    page.wait_for_selector("#connection[data-phase=ready]", timeout=60000)
+    page.wait_for_selector("body[data-phase=ready]", timeout=60000)
     page.wait_for_selector("#mute:not([disabled])", timeout=30000)
     check("voice connects through the proxy's signaling", True)
     check("the mic starts muted", page.get_attribute("body", "data-mic") == "off")
@@ -90,7 +90,7 @@ with sync_playwright() as p:
     page.fill("input[name=username]", USER)
     page.fill("input[name=password]", PASSWORD)
     page.click("button")
-    page.wait_for_selector("#connection[data-phase=ready]", timeout=60000)
+    page.wait_for_selector("body[data-phase=ready]", timeout=60000)
     subprocess.run([str(Path(__file__).resolve().parent.parent / "scripts/password.sh"),
                     "set", "--stdin"], input=f"{USER}\n{PASSWORD} two\n", text=True, check=True,
                    capture_output=True)  # fmt: skip
@@ -106,7 +106,7 @@ with sync_playwright() as p:
         tab.fill("input[name=username]", USER)
         tab.fill("input[name=password]", PASSWORD)
         tab.click("button")
-        tab.wait_for_selector("#connection[data-phase=ready]", timeout=60000)
+        tab.wait_for_selector("body[data-phase=ready]", timeout=60000)
     page.wait_for_selector("text=another window or device", timeout=20000)
     check("the device that was taken over says so", True)
 

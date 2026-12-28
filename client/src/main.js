@@ -31,17 +31,15 @@ const LABELS = {
   muted: "Microphone off",
   ended: "Disconnected",
 };
-const CONNECTION = {
-  connecting: "Connecting…",
-  ready: "Connected",
-  ended: "Disconnected",
-};
 
 const audio = $("bot-audio");
+const wave = createWave($("wave"));
+let micTrack = null; // for the waveform only
 let client = null;
 let phase = "ended"; // ended | connecting | ready
 let activity = "listening"; // listening | user | thinking | bot
-let muted = true; // only the Start talking button changes this to false
+let muted = true; // only the microphone button changes this to false
+let used = false; // the microphone has been on in this session
 let live = false; // the browser has handed over a microphone
 let offReason = null; // why it was turned off other than by Mute
 let lastHeard = 0;
@@ -50,7 +48,6 @@ let micError = null;
 let audioBlocked = false;
 let voice = null;
 let preview = null;
-const wave = createWave($("wave"));
 const stored = {
   get(key) {
     try {
@@ -78,7 +75,7 @@ let toolsReady = false; // a message typed before then would wait, or be lost
 let settingsDirty = false;
 let sessionSeen = false; // the server has said whether this session may talk
 let autoMic = false; // the setting asks for the microphone once this connection is up
-const transcript = createTranscript($("messages"), $("empty"));
+const transcript = createTranscript($("messages"));
 const provider = () => providers.providers.find((p) => p.id === providerId);
 
 function offText() {
@@ -90,40 +87,52 @@ function offText() {
   return "Microphone off";
 }
 
+/** What the microphone button shows: idle, listening, speaking (the assistant) or muted. */
+function micState() {
+  if (phase !== "ready") return "idle";
+  if (activity === "bot") return "speaking";
+  if (!muted) return "listening";
+  return used ? "muted" : "idle";
+}
+
 function render() {
   let state = activity;
   if (phase !== "ready") state = phase;
   else if (state === "listening" && muted) state = "muted";
   else if (state === "listening" && !live) state = "permission";
   document.body.dataset.state = state;
+  document.body.dataset.phase = phase;
   document.body.dataset.mic = muted ? "off" : "on";
-  $("status").textContent = state === "muted" ? offText() : LABELS[state];
+  // Nothing to say about a microphone that is simply off; why it went off is worth saying.
+  $("status").textContent = state === "muted" ? (offReason ? offText() : "") : LABELS[state];
   const ready = phase === "ready";
+  const mic = $("mute");
   // Browsers give a page the microphone only over HTTPS or on localhost.
-  $("mute").disabled = !ready || !!blocked || !window.isSecureContext;
-  $("mute").querySelector(".label").textContent = muted ? "Start talking" : "Mute";
-  $("mute").title = muted ? "Turn the microphone on" : "Mute microphone";
-  $("mute").setAttribute("aria-label", $("mute").title);
-  $("mute").setAttribute("aria-pressed", String(muted));
-  $("stop").disabled = !ready || (activity !== "bot" && activity !== "thinking");
-  $("send").disabled = !ready || !!blocked || !toolsReady || !$("input").value.trim();
-  const end = phase === "ended" ? "Connect" : "Disconnect";
-  $("end").querySelector(".label").textContent = end;
-  $("end").title = end;
-  $("end").dataset.call = phase === "ended" ? "off" : "on";
-  $("connection").textContent = CONNECTION[phase];
-  $("connection").dataset.phase = phase;
+  const shows = micState();
+  // While the assistant speaks the button stops it, which needs no microphone.
+  mic.disabled = !ready || (shows !== "speaking" && (!!blocked || !window.isSecureContext));
+  mic.dataset.micState = shows;
+  mic.title = shows === "speaking" ? "Stop speaking" : muted ? "Turn the microphone on" : "Mute microphone";
+  mic.setAttribute("aria-label", mic.title);
+  const source = shows === "speaking" ? audio.srcObject?.getAudioTracks()[0] : shows === "listening" ? micTrack : null;
+  wave.show(source ?? null);
+  $("composer").dataset.wave = source && !$("input").value ? shows : "";
+  // The waveform and the button already show these; keep the words for screen readers.
+  $("status").classList.toggle("sr-only", state === "listening" || state === "user" || state === "bot");
+  $("delete-chat").hidden = !chat;
+  $("reconnect").hidden = phase !== "ended";
+  const typed = !!$("input").value.trim();
+  $("send").disabled = !ready || !!blocked || !toolsReady || !typed;
   const help = !window.isSecureContext
     ? "The microphone needs HTTPS. You can still type."
     : micError ? MIC_HELP[micError] : audioBlocked ? "Your browser paused audio." : "";
   $("notice").hidden = !help;
   $("notice-text").textContent = help;
   $("notice-action").textContent = "Enable sound";
-  $("notice-action").hidden = !!micError || !window.isSecureContext; // Start talking is the way to try again
+  $("notice-action").hidden = !!micError || !window.isSecureContext; // the microphone button is the way to try again
   const model = provider();
   $("remote").hidden = !model || model.local;
   if (model && !model.local) $("remote").textContent = `Remote model: this chat is sent to ${new URL(model.base_url).host}.`;
-  wave.redraw();
 }
 
 /* ---------- tools ---------- */
@@ -202,6 +211,7 @@ function serverMessage(message) {
     $("title").textContent = message.chat.title;
     history.select(chat);
     history.load();
+    render();
   } else if (message?.type === "message") {
     if (message.message.chat === chat) transcript.upsert(message.message);
     if (message.message.role === "user") history.load();
@@ -272,6 +282,7 @@ async function connect({ auto = false } = {}) {
   phase = "connecting";
   activity = "listening";
   muted = true;
+  used = false;
   live = false;
   offReason = null;
   micError = null;
@@ -298,6 +309,7 @@ async function connect({ auto = false } = {}) {
     onMic: on((error) => {
       micError = error;
       live = !error;
+      micTrack = error ? null : manager.tracks().local.audio ?? null;
       if (error) micOff(null);
       else render();
     }),
@@ -330,7 +342,6 @@ async function connect({ auto = false } = {}) {
         audio.srcObject = null;
         audioBlocked = false;
         closeQuestion();
-        wave.stop();
         render();
       }),
       onError: on((message) => {
@@ -340,7 +351,6 @@ async function connect({ auto = false } = {}) {
       onTrackStarted: on((track, participant) => {
         if (track.kind !== "audio" || participant?.local) return;
         audio.srcObject = new MediaStream([track]);
-        wave.start(track);
         play();
       }),
       onUserStartedSpeaking: on(() => {
@@ -398,17 +408,17 @@ async function end() {
   audioBlocked = false;
   micError = null;
   closeQuestion();
-  wave.stop();
   render();
   // Disconnecting a half-made connection throws inside the library, so let it finish.
   await Promise.race([pending?.catch(() => {}), new Promise((done) => setTimeout(done, 8000))]);
   await ending?.disconnect().catch(() => {});
 }
 
-// Called from the Start talking click and from nowhere else.
+// Called from the microphone button and from nowhere else.
 function startTalking() {
   if (phase !== "ready") return;
   muted = false;
+  used = true;
   live = false;
   offReason = null;
   micError = null;
@@ -422,6 +432,7 @@ function startTalking() {
 function micOff(reason) {
   muted = true;
   live = false;
+  micTrack = null;
   if (reason) offReason = reason;
   client?.enableMic(false);
   if (phase === "ready") client?.sendClientMessage("mic", { muted: true });
@@ -459,7 +470,7 @@ function showProviders() {
     providerId = offered().some((p) => p.id === providers.default) ? providers.default : offered()[0]?.id ?? providers.default;
   }
   $("provider").replaceChildren(
-    ...offered().map((p) => new Option(`${p.name}${p.model ? ` · ${p.model}` : ""}`, p.id))
+    ...offered().map((p) => new Option(`${p.name.replace(/ \(this computer\)$/, "")}${p.model ? ` · ${p.model}` : ""}`, p.id))
   );
   if (!offered().length) $("provider").append(new Option("No model set up: see Settings", providerId));
   $("provider").value = providerId;
@@ -566,8 +577,8 @@ for (const tab of document.querySelectorAll("[role=tab]")) {
     }
   };
 }
-$("stop").onclick = $("wave-button").onclick = stopSpeaking;
 async function openSettings(tab) {
+  if (narrow.matches) sidebar(false);
   settingsDirty = false;
   $("settings").showModal();
   if (tab) document.querySelector(`[role=tab][data-tab="${tab}"]`)?.click();
@@ -624,7 +635,9 @@ $("new-chat").onclick = () => openChat(null);
 $("sidebar-toggle").onclick = () => sidebar(!document.body.classList.contains("sidebar-open"), true);
 $("sidebar-close").onclick = $("scrim").onclick = () => sidebar(false, true);
 addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && narrow.matches && !document.querySelector("dialog[open]")) sidebar(false);
+  if (event.key !== "Escape" || document.querySelector("dialog[open]") || $("chats").contains(event.target)) return;
+  if (narrow.matches && document.body.classList.contains("sidebar-open")) sidebar(false);
+  else if (activity === "bot" || activity === "thinking") stopSpeaking();
 });
 $("input").oninput = () => {
   $("input").style.height = "auto";
@@ -648,8 +661,23 @@ $("composer").onsubmit = (event) => {
   lastHeard = Date.now();
   render();
 };
-$("mute").onclick = () => (muted ? startTalking() : micOff(null));
-$("end").onclick = () => (phase === "ended" ? connect({ auto: true }) : end());
+$("mute").onclick = () => {
+  if ($("mute").dataset.micState === "speaking") stopSpeaking();
+  else if (muted) startTalking();
+  else micOff(null);
+};
+$("delete-chat").onclick = async () => {
+  const id = chat;
+  if (!id || !confirm(`Delete “${$("title").textContent}”? This can't be undone.`)) return;
+  try {
+    await api("DELETE", `chats/${id}`);
+  } catch (error) {
+    return fail(error.message);
+  }
+  await history.load();
+  await openChat(null);
+};
+$("reconnect").onclick = () => connect({ auto: true });
 $("notice-action").onclick = play;
 addEventListener("pagehide", () => end());
 document.addEventListener("freeze", () => micOff(null));

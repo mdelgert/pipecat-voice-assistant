@@ -63,7 +63,7 @@ def mic(page):
 
 
 def connected(page):
-    return wait(page, "() => document.querySelector('#connection').textContent === 'Connected' "
+    return wait(page, "() => document.body.dataset.phase === 'ready' "
                 "&& !document.querySelector('#mute').disabled", 60000)
 
 
@@ -133,13 +133,12 @@ try:
         check("Mute releases the mic within a second", off(page), str(mic(page)))
 
         start(page)
-        page.click("#end")
-        check("Disconnect releases the mic within a second", off(page), str(mic(page)))
         calls = mic(page)["calls"]
-        page.click("#end")
+        page.click("#new-chat")
+        check("leaving the session releases the mic within a second", off(page), str(mic(page)))
         connected(page)
         page.wait_for_timeout(2000)
-        check("Connect again: mic stays off", off(page) and mic(page)["calls"] == calls, str(mic(page)))
+        check("the next session: mic stays off", off(page) and mic(page)["calls"] == calls, str(mic(page)))
 
         start(page)
         page.click("#settings-open")
@@ -198,6 +197,10 @@ try:
         page.wait_for_timeout(5000)
         check("backend restarted: no microphone request", off(page) and mic(page)["calls"] == calls,
               str(mic(page)))
+        page.click("#reconnect")
+        connected(page)
+        page.wait_for_timeout(2000)
+        check("Reconnect leaves the mic off", off(page) and mic(page)["calls"] == calls, str(mic(page)))
 
         denied = browser.new_context()
         fresh = denied.new_page()
