@@ -179,13 +179,6 @@ PIPECAT_ICE_SERVERS=[{"urls":"turn:turn.example.com:3478","username":"u","creden
 
 ## On a phone
 
-- **Speaker button (experimental, Android Chrome).** It shows while the microphone
-  is on, if Chrome lists a "Speakerphone" microphone, and is off until you tap it.
-  Tapping reopens the microphone as that one, with the same echo cancellation,
-  noise suppression and gain control; tapping again reopens the usual one. Mute
-  and Disconnect turn it off. A web page cannot read which speaker plays, so
-  **listen**: it may change nothing, since Chrome often picks the speakerphone by
-  default. It has not been tried on a real phone.
 - The microphone starts muted and is released when the screen locks or you switch
   apps.
 - One voice session at a time: a new one ends the old one, which says so.

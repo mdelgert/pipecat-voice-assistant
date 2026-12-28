@@ -26,8 +26,6 @@ A generic voice assistant with MCP tools.
   no longer called a failure, and a refused write no longer counts as done.
 - **Apply to all tools** on each MCP server, with the usual per-tool choices and
   Save; granting all without asking has to be confirmed.
-- **Speaker button (experimental, Android Chrome):** asks for the speakerphone
-  route by reopening the microphone. Off by default; not tried on a real phone.
 - **Fixes:** no more stuck "Thinking…" after a model error; closing the chat list
   on phones; screen-lock muting when a computer opens the page by its network
   name; restart and stop wait for an approved change; sign-in codes are left out

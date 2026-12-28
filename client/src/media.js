@@ -1,9 +1,6 @@
 import { DeviceError } from "@pipecat-ai/client-js";
 
 const AUDIO = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
-// What Chrome on Android calls its loudspeaker route. It is listed as a microphone,
-// and no other way to ask for it exists. Desktop browsers have no device of this exact name.
-const SPEAKER = "Speakerphone";
 const ERRORS = { NotAllowedError: "permissions", NotFoundError: "not-found", NotReadableError: "in-use" };
 
 /**
@@ -25,7 +22,6 @@ export class MicManager {
   #pending = null;
   #enabled = false;
   #generation = 0;
-  #speakerId = null; // set only while the Speaker button is on
   #callbacks = {};
   #onTrack = () => {};
   #onTrackStopped = () => {};
@@ -61,7 +57,6 @@ export class MicManager {
 
   async disconnect() {
     this.#enabled = false;
-    this.#speakerId = null;
     this.#generation++; // discard a permission prompt that is answered later
     this.#pending = null;
     this.#track?.stop();
@@ -72,35 +67,6 @@ export class MicManager {
   enableMic(enable) {
     this.#enabled = enable;
     if (enable) return void this.#acquire();
-    this.#speakerId = null; // every unmute starts on the usual microphone
-    this.#release();
-  }
-
-  async #speakerDevice() {
-    const devices = await navigator.mediaDevices.enumerateDevices().catch(() => []);
-    return devices.find((d) => d.kind === "audioinput" && d.label === SPEAKER && d.deviceId);
-  }
-
-  /** Whether there is a speakerphone route to ask for. Names show only once a mic is open. */
-  async speakerAvailable() {
-    return !!this.#track && !!(await this.#speakerDevice());
-  }
-
-  /**
-   * Reopen the microphone as the speakerphone one, or as the usual one, with the same
-   * processing. True if that one is now open; it says nothing about where sound plays.
-   */
-  async setSpeaker(on) {
-    if (!this.#track) return false;
-    const id = on ? (await this.#speakerDevice())?.deviceId : null;
-    if ((on && !id) || !this.#track) return false; // none, or muted meanwhile
-    this.#speakerId = id;
-    this.#release(); // end this capture first, so the phone picks a route afresh
-    await this.#acquire();
-    return this.#track !== null && this.#speakerId === id;
-  }
-
-  #release() {
     this.#generation++; // drop a capture that is still being opened
     this.#pending = null;
     const track = this.#track;
@@ -120,18 +86,11 @@ export class MicManager {
 
   async #open() {
     const generation = this.#generation;
-    const speaker = this.#speakerId;
     let stream;
     try {
-      stream = await navigator.mediaDevices.getUserMedia({
-        audio: speaker ? { ...AUDIO, deviceId: { exact: speaker } } : AUDIO,
-      });
+      stream = await navigator.mediaDevices.getUserMedia({ audio: AUDIO });
     } catch (error) {
       if (generation !== this.#generation) return;
-      if (speaker) {
-        this.#speakerId = null;
-        return this.#open(); // carry on with the usual microphone
-      }
       const type = ERRORS[error.name] ?? "unknown";
       this.#callbacks.onDeviceError?.(new DeviceError(["mic"], type, error.message));
       this.onMic(type);
@@ -143,7 +102,6 @@ export class MicManager {
     track.addEventListener("ended", () => {
       if (this.#track !== track) return;
       this.#enabled = false;
-      this.#speakerId = null;
       this.#track = null;
       track.stop();
       this.#onTrackStopped(track, "audio");

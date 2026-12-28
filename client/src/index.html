@@ -46,13 +46,11 @@
         <p id="error" class="notice error" role="alert" hidden></p>
         <button id="wave-button" type="button" title="Stop speaking" aria-label="Stop speaking"><canvas id="wave" aria-hidden="true"></canvas></button>
         <p id="status" role="status">Connecting…</p>
-        <p id="speaker-note" class="hint" role="status" hidden></p>
         <form id="composer">
           <textarea id="input" rows="1" maxlength="8000" placeholder="Message" aria-label="Message"></textarea>
           <button id="mute" type="button" class="pill" aria-pressed="true" aria-label="Turn the microphone on" title="Turn the microphone on" disabled>
             <svg class="icon on" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/></svg><svg class="icon off" viewBox="0 0 24 24" aria-hidden="true"><path d="m2 2 20 20"/><path d="M18.89 13.23A7 7 0 0 0 19 12v-2"/><path d="M5 10v2a7 7 0 0 0 12 5"/><path d="M15 9.34V5a3 3 0 0 0-5.68-1.33"/><path d="M9 9v3a3 3 0 0 0 5.12 2.12"/><path d="M12 19v3"/></svg><span class="label">Start talking</span>
           </button>
-          <button id="speaker" type="button" class="pill" aria-pressed="false" title="Try the phone's loudspeaker (experimental)" aria-label="Speaker (experimental)" hidden><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4.7 6.4 9H3v6h3.4l4.6 4.3z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a10 10 0 0 1 0 14"/></svg><span class="label">Speaker</span></button>
           <button id="stop" type="button" class="pill" title="Stop speaking" disabled><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg><span class="label">Stop</span></button>
           <button id="send" type="submit" class="pill primary" disabled>Send</button>
         </form>
