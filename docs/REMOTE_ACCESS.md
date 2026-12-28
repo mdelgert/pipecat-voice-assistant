@@ -134,6 +134,36 @@ answers `401` or `303`. Both mean the server was reached and wants a sign-in.
 | `403 Set up a sign-in first` | No sign-in on that copy. Native and Docker have separate ones |
 | Page works, voice stays on "Connecting" | UDP between the browser and this computer is blocked (below) |
 
+## Keeping it running
+
+For a computer that serves other devices, install the service so that it starts
+with the computer, without anyone logging in, and is restarted if it crashes:
+
+```bash
+sudo loginctl enable-linger "$USER"      # once
+scripts/service.sh enable --boot
+```
+
+Run it from a separate checkout of a released commit, not from a folder you work
+in: a `git pull` or a client build there changes what is served. Settings the
+service needs beyond those in `config.env` go in a drop-in file,
+`~/.config/systemd/user/pipecat-voice-assistant.service.d/network.conf`:
+
+```ini
+[Service]
+Environment="PORT=7861" "VOICE_HOST=0.0.0.0" "VOICE_HOSTS=voice.example.com"
+Environment="FORWARDED_ALLOW_IPS=192.168.100.3"
+```
+
+The language model must start with the computer too. For Ollama that is
+`sudo systemctl enable ollama`.
+
+To check it, `systemctl --user kill -s KILL pipecat-voice-assistant.service`,
+wait, and see that `systemctl --user status` shows it running again. After a
+reboot, open the page from another device before logging in on the computer.
+
+To undo it, `scripts/service.sh disable`, and remove the drop-in file.
+
 ## Signing in to an MCP server from a phone or through a proxy
 
 Signing in involves two addresses:
