@@ -1,9 +1,14 @@
-"""One username and password, and the sessions signed in with them. Standard library only.
+"""One username and password, and the sessions signed in with them.
 
     scripts/password.sh set | remove | status
 
-The password is stored as a salted scrypt hash and each session as a hash of its
-token, in files only the owner can read. Setting a password signs everyone out.
+The password is stored as an Argon2id hash (argon2-cffi, with its recommended
+settings) and each session as a hash of its token, in files only the owner can
+read. Setting a password signs everyone out.
+
+A password saved by an earlier release as a scrypt hash still works, and is
+rewritten as Argon2id the next time it is typed. The old file is kept beside it
+as auth.json.scrypt, for going back to that release, until the password changes.
 """
 
 import getpass
@@ -13,13 +18,18 @@ import ipaddress
 import json
 import secrets
 import sys
+import threading
 import time
 from pathlib import Path
+
+from argon2 import PasswordHasher
+from argon2.exceptions import Argon2Error, InvalidHashError
 
 from settings import config_dir, write_private
 
 MIN_PASSWORD = 10
 SESSION_SECONDS = 30 * 24 * 3600
+HASHER = PasswordHasher()  # Argon2id
 SCRYPT = {"n": 2**15, "r": 8, "p": 1, "maxmem": 64 * 1024 * 1024}
 ATTEMPTS, WINDOW = 5, 15 * 60  # failures per address before it must wait
 ATTEMPTS_EVERYONE = 50  # and across all addresses, which may be spoofed
@@ -33,8 +43,23 @@ def is_loopback(address: str) -> bool:
     return (getattr(ip, "ipv4_mapped", None) or ip).is_loopback
 
 
-def _hash(password: str, salt: bytes) -> bytes:
-    return hashlib.scrypt(password.encode(), salt=salt, **SCRYPT)
+def _matches(saved: dict, password: str) -> bool:
+    """Whether this is the password in the saved file, of either kind."""
+    if "password_hash" in saved:
+        try:
+            return HASHER.verify(saved["password_hash"], password)
+        except (Argon2Error, InvalidHashError, TypeError, AttributeError, ValueError):
+            return False
+    try:
+        salt, expected = bytes.fromhex(saved["salt"]), bytes.fromhex(saved["hash"])
+    except (KeyError, TypeError, ValueError):
+        return False
+    return hmac.compare_digest(hashlib.scrypt(password.encode(), salt=salt, **SCRYPT), expected)
+
+
+def _version(saved: dict) -> str:
+    """What sessions are tied to. Changes with the password, not with its hashing."""
+    return str(saved.get("version") or saved["salt"])
 
 
 def _digest(token: str) -> str:
@@ -46,6 +71,7 @@ class Auth:
         self.folder = folder or config_dir()
         self._clock = clock
         self._failures: dict[str, list[float]] = {}
+        self._writing = threading.Lock()
 
     @property
     def _file(self) -> Path:
@@ -60,12 +86,22 @@ class Auth:
         """A damaged file still counts: better locked out than open."""
         return self._file.exists()
 
-    def stamp(self) -> int:
+    @property
+    def _earlier(self) -> Path:
+        return self.folder / "auth.json.scrypt"
+
+    def _saved(self) -> dict:
+        saved = json.loads(self._file.read_text())
+        if not isinstance(saved, dict):
+            raise ValueError("auth.json is damaged")
+        return saved
+
+    def stamp(self) -> str:
         """Changes when the password does."""
         try:
-            return self._file.stat().st_mtime_ns
-        except OSError:
-            return 0
+            return _version(self._saved())
+        except (OSError, ValueError, KeyError):
+            return ""
 
     @property
     def username(self) -> str:
@@ -101,35 +137,52 @@ class Auth:
             raise ValueError("Enter a username")
         if len(password) < MIN_PASSWORD:
             raise ValueError(f"Use a password of at least {MIN_PASSWORD} characters")
-        salt = secrets.token_bytes(16)
-        self._sessions.unlink(missing_ok=True)
-        write_private(self._file, json.dumps({
-            "username": username, "salt": salt.hex(), "hash": _hash(password, salt).hex()}))
+        saved = {"username": username, "password_hash": HASHER.hash(password),
+                 "version": secrets.token_hex(16)}
+        with self._writing:
+            self._sessions.unlink(missing_ok=True)
+            write_private(self._file, json.dumps(saved))
+            self._earlier.unlink(missing_ok=True)  # it holds the previous password
 
     def remove(self) -> None:
         # Network access goes too, or a later password would silently reopen it.
         self._network.unlink(missing_ok=True)
         self._sessions.unlink(missing_ok=True)
         self._file.unlink(missing_ok=True)
-
-    def _salt(self) -> str:
-        try:
-            return str(json.loads(self._file.read_text())["salt"])
-        except (OSError, ValueError, KeyError, TypeError):
-            return ""
+        self._earlier.unlink(missing_ok=True)
 
     def check_password(self, username: str, password: str) -> str:
         """The password's version if both are right, else ''. Pass it to sign_in."""
         try:
-            saved = json.loads(self._file.read_text())
-            salt, expected = bytes.fromhex(saved["salt"]), bytes.fromhex(saved["hash"])
-            name, version = saved["username"], saved["salt"]
-        except (OSError, ValueError, KeyError, TypeError):
+            text = self._file.read_text()
+            saved = json.loads(text)
+            name, version = str(saved["username"]), _version(saved)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
             return ""
         # Hash whether or not the name is right, so timing does not tell.
-        right = hmac.compare_digest(_hash(password, salt), expected)
+        right = _matches(saved, password)
         right = hmac.compare_digest(username.strip().encode(), name.encode()) and right
+        if right:
+            self._upgrade(text, name, password, version)
         return version if right else ""
+
+    def _upgrade(self, text: str, username: str, password: str, version: str) -> None:
+        """Rewrite a scrypt or outdated hash, keeping everyone signed in."""
+        saved = json.loads(text)
+        current = saved.get("password_hash")
+        if current and not HASHER.check_needs_rehash(current):
+            return
+        new = json.dumps({"username": username, "password_hash": HASHER.hash(password),
+                          "version": version})
+        try:
+            with self._writing:
+                if self._file.read_text() != text:  # changed while we were hashing
+                    return
+                if not current:
+                    write_private(self._earlier, text)
+                write_private(self._file, new)
+        except OSError:
+            pass  # the sign-in still counts; try again next time
 
     # ---------- guessing ----------
 
@@ -161,9 +214,9 @@ class Auth:
     def _load(self) -> dict:
         try:
             sessions = json.loads(self._sessions.read_text())
-            now, salt = self._clock(), self._salt()
+            now, version = self._clock(), self.stamp()
             # One made with an earlier password is dead, however it got written.
-            return {k: v for k, v in sessions.items() if v[0] > now and v[1] == salt}
+            return {k: v for k, v in sessions.items() if v[0] > now and v[1] == version}
         except (OSError, ValueError, AttributeError, TypeError, KeyError, IndexError):
             return {}
 

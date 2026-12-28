@@ -20,6 +20,7 @@ for name in pacman uv curl git npm claude hyprctl google-chrome-stable; do stub 
 stub nvidia-smi 'echo "16000, 12000, Test GPU"'
 stub df 'printf "Avail\n99000000\n"'  # not this machine's free space
 stub systemctl 'echo "systemctl $*" >>"$LOG"; [[ $* == *is-active* ]] && exit 1; exit 0'
+stub loginctl 'echo "${LINGER:-yes}"'
 stub sudo 'echo "sudo $*" >>"$LOG"'
 stub ollama 'echo "ollama $*" >>"$LOG"'
 real_path=$PATH
@@ -77,6 +78,25 @@ if PATH=$real_path command -v systemd-analyze >/dev/null; then
   problems="$(PATH=$real_path systemd-analyze --user verify "$unit" 2>&1 | grep -F "pipecat-voice" || true)"
   check "systemd accepts the unit $problems" '[[ -z $problems ]]'
 fi
+LINGER=no "$copy/scripts/service.sh" enable --boot >/dev/null; code=$?
+check "starting with the computer needs lingering" '((code == 1)) && grep -qx WantedBy=graphical-session.target "$unit"'
+"$copy/scripts/service.sh" enable --boot >/dev/null
+check "--boot starts with the computer and restarts after a failure" \
+  'grep -qx WantedBy=default.target "$unit" && ! grep -q graphical-session "$unit" && grep -qx Restart=on-failure "$unit"'
+if PATH=$real_path command -v systemd-analyze >/dev/null; then
+  problems="$(PATH=$real_path systemd-analyze --user verify "$unit" 2>&1 | grep -F "pipecat-voice" || true)"
+  check "systemd accepts that unit too $problems" '[[ -z $problems ]]'
+fi
+
+# A saved process number that now belongs to another program must not stop a start.
+mkdir -p "$copy/logs"
+sleep 30 & other=$!
+echo "$other" >"$copy/logs/bot.pid"
+out="$(PORT=1 "$copy/start.sh" 2>&1)"
+kill "$other"
+check "a reused process number does not count as running" '! grep -q "Already running" <<<"$out"'
+rm -f -- "${copy:?}/logs/bot.pid"
+
 mkdir -p "$copy/models" "$copy/logs"
 echo '{}' >"$work/config/pipecat-voice-assistant/mcp.json"
 state="$work/state/pipecat-voice-assistant"

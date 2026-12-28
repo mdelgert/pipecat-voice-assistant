@@ -21,9 +21,10 @@ mcp=$(awk '/^name = "mcp"$/{getline; gsub(/version = |"/, ""); print}' server/uv
 uv run --no-project --with "pipecat-ai==$pipecat" --with "mcp==$mcp" python tests/mcp_integration.py
 echo "--- chats, settings and model services, against fake providers"
 fastapi=$(awk '/^name = "fastapi"$/{getline; gsub(/version = |"/, ""); print}' server/uv.lock)
+argon2=$(awk '/^name = "argon2-cffi"$/{getline; gsub(/version = |"/, ""); print}' server/uv.lock)
 anthropic=$(awk '/^name = "anthropic"$/{getline; gsub(/version = |"/, ""); print}' server/uv.lock)
-uv run --no-project --with "pipecat-ai[anthropic]==$pipecat" --with "mcp==$mcp" \
-  --with "fastapi==$fastapi" --with httpx python tests/app_integration.py
+uv run --no-project --with "pipecat-ai[anthropic,runner,webrtc]==$pipecat" --with "mcp==$mcp" \
+  --with "fastapi==$fastapi" --with httpx --with "argon2-cffi==$argon2" python tests/app_integration.py
 echo "--- client"
 scripts/build_client.sh >/dev/null
 node --test tests/media.test.mjs

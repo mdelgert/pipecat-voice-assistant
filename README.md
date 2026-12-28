@@ -287,6 +287,12 @@ Browser microphone → WebRTC → VAD and end-of-turn → Whisper → language m
 | `server/mic.py` | When the microphone may stay on |
 | `client/src/` | The page |
 
+## Dependency checks
+
+`scripts/audit.sh` looks up the locked Python and web packages in the public
+advisory databases. CI runs it on every push and weekly, and Dependabot proposes
+updates. An advisory with no fix is accepted only in that script, with its reason.
+
 ## Known limitations
 
 - A small model sometimes gets details wrong, including dates and times it was

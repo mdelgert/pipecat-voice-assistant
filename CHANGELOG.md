@@ -4,6 +4,15 @@
 
 A generic voice assistant with MCP tools.
 
+- **Dependencies** are scanned on every push and weekly (`scripts/audit.sh`), with
+  Dependabot proposing updates. The unused `pipecat-ai[evals]` extra is gone.
+- **Service:** `scripts/service.sh enable --boot` starts it with the computer and
+  restarts it after a failure.
+- **Password storage** is now Argon2id; an existing password keeps working and is
+  converted the next time it is typed. See `docs/REMOTE_ACCESS.md` before going
+  back to an earlier release.
+- The page is served by the app's own routes on Uvicorn instead of Pipecat's
+  development runner. A `.env` file is no longer read; use `config.env`.
 - **API documentation:** `/docs` works (it was blank: the content security policy
   blocked its CDN files and inline script). Swagger UI is now served by the app
   itself, and Settings links to it. After updating, rebuild the client
