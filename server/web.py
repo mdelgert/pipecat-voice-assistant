@@ -171,7 +171,8 @@ def add_api(app, store, providers, servers, instructions=None, oauth=None) -> No
             port = (request.scope.get("server") or ("", ""))[1]
             raise ConfigError(
                 "This server signs you in on the computer running the assistant. Open "
-                f"http://127.0.0.1:{port}/client/ in a browser there and sign in.")
+                f"http://127.0.0.1:{port}/client/ in a browser there and sign in; "
+                "your other devices then use that sign-in.")
         return {"url": url}
 
     @app.get("/api/oauth/{issuer}/callback")

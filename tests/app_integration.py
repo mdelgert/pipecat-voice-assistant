@@ -10,10 +10,13 @@ import json
 import os
 import socket
 import stat
+import subprocess
 import sys
 import tempfile
 import threading
+import time
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent / "server"), str(HERE)]
@@ -21,6 +24,7 @@ for name in ("LLM_BASE_URL", "LLM_MODEL", "LLM_API_KEY", "MCP_CONFIG"):
     os.environ.pop(name, None)
 
 import fake_llm  # noqa: E402
+import httpx2  # noqa: E402
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 from loguru import logger  # noqa: E402
@@ -41,6 +45,7 @@ from guard import Guard  # noqa: E402
 from instructions import Instructions  # noqa: E402
 from llm import anthropic_base, llm_service, log_filter  # noqa: E402
 from mcp_config import ConfigError  # noqa: E402
+from oauth import OAuth  # noqa: E402
 from settings import Providers, ToolServers  # noqa: E402
 from store import Store  # noqa: E402
 from transcript import Hear, Recorder, Reply, TypedTurns, past_messages  # noqa: E402
@@ -53,6 +58,82 @@ def free_port() -> int:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         return s.getsockname()[1]
+
+
+def check_sign_in_address(folder: Path):
+    """The sign-in comes back to the address the page was opened at: here or behind a proxy."""
+    port = free_port()
+    process = subprocess.Popen([sys.executable, str(HERE / "oauth_mcp_server.py"), str(port),
+                                "--authorize-at", "https://auth.example.com"])
+    try:
+        for _ in range(100):
+            with socket.socket() as s:
+                if s.connect_ex(("127.0.0.1", port)) == 0:
+                    break
+            time.sleep(0.1)
+        auth = Auth(folder / "proxy")
+        auth.set_password("me", "a long test password")
+        auth.save_network(False, ["voice.example.com"])
+        servers = ToolServers(folder / "proxy" / "mcp.json")
+        servers.save("cloud", {"url": f"http://127.0.0.1:{port}/mcp"})
+        app = FastAPI()
+        add_api(app, Store(folder / "proxy" / "chats.db"), Providers(folder / "proxy"), servers,
+                oauth=OAuth(folder / "proxy" / "oauth"))
+        app.add_middleware(Guard, auth=auth)
+        forwarded = {"x-forwarded-for": "203.0.113.5", "x-forwarded-proto": "https",
+                     "x-forwarded-host": "evil.example", "forwarded": "host=evil.example"}
+        # (where the page is opened, what reaches the app, extra headers, the caller)
+        for page, base, extra, caller in (
+                ("http://localhost:7860", "http://localhost:7860", {}, "127.0.0.1"),
+                ("https://voice.example.com", "http://voice.example.com", forwarded,
+                 "192.168.100.3")):
+            def browser(base=base, caller=caller):
+                client = TestClient(app, base_url=base, client=(caller, 5000),
+                                    follow_redirects=False)
+                return client
+
+            mine, other = browser(), browser()
+            for client in (mine, other):
+                signed = client.post("/login", headers={**extra, "origin": page}, data={
+                    "username": "me", "password": "a long test password"})
+                assert signed.status_code == 303, signed.text
+                # A Secure cookie is not sent over the http between a proxy and the app.
+                client.headers["cookie"] = signed.headers["set-cookie"].split(";")[0]
+
+            def start(page=page, mine=mine, extra=extra):
+                reply = mine.post("/api/tools/cloud/signin", json={},
+                                  headers={**extra, "origin": page})
+                assert reply.status_code == 200, reply.text
+                return urlsplit(reply.json()["url"])
+
+            approval = start()
+            asked = parse_qs(approval.query)
+            redirect = asked["redirect_uri"][0]
+            assert redirect.startswith(f"{page}/api/oauth/") and "evil" not in redirect, redirect
+            assert asked["code_challenge_method"] == ["S256"] and asked["state"][0]
+            back = urlsplit(httpx2.get(f"http://127.0.0.1:{port}/authorize?{approval.query}")
+                            .headers["location"])
+            assert f"{back.scheme}://{back.netloc}{back.path}" == redirect
+            callback = f"{back.path}?{back.query}"
+            forged = callback.replace(f"state={asked['state'][0]}", "state=forged")
+            assert mine.get(forged, headers=extra).status_code == 400, "a state we never issued"
+            assert other.get(callback, headers=extra).status_code == 400, "another browser"
+            done = mine.get(callback, headers=extra)
+            assert done.status_code == 303, done.text
+            assert done.headers["location"] == "/client/?settings=tool-servers"
+            assert servers.server("cloud").oauth
+            servers.save("cloud", {"forget_token": True})
+
+        # A name that was never configured, or an Origin that does not match it, is turned away.
+        for base, origin in (("http://evil.example", "https://evil.example"),
+                             ("http://voice.example.com", "https://evil.example")):
+            stranger = TestClient(app, base_url=base, client=("192.168.100.3", 5000))
+            assert stranger.post("/api/tools/cloud/signin", json={},
+                                 headers={"origin": origin}).status_code == 403
+        print("PASS  a sign-in returns to the page's own address, here and behind an HTTPS proxy")
+    finally:
+        process.terminate()
+        process.wait()
 
 
 def check_store(folder: Path):
@@ -648,6 +729,7 @@ if __name__ == "__main__":
         check_settings(folder)
         check_auth(folder)
         check_access(folder)
+        check_sign_in_address(folder)
         check_api(folder, port)
         asyncio.run(asyncio.wait_for(check_models(folder, port), 120))
         asyncio.run(asyncio.wait_for(check_interrupted(folder, port), 60))

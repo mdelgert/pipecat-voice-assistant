@@ -34,7 +34,7 @@ function signInElsewhere(state, port) {
   if (location.protocol !== "https:") return "Sign in over https, or on the computer running the assistant.";
   const at = state.signin_at ? new URL(state.signin_at).hostname : "";
   return LOOPBACK.includes(at)
-    ? `This server signs you in on the computer running the assistant. Open http://127.0.0.1:${port}/client/ in a browser there and sign in.`
+    ? `This server signs you in on the computer running the assistant. Open http://127.0.0.1:${port}/client/ in a browser there and sign in; your other devices then use that sign-in.`
     : "";
 }
 

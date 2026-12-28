@@ -17,7 +17,7 @@ No particular VPN or network provider is needed.
 One user. Set it in Settings → Access; after that, changing anything there needs the
 current password, and can only be done on the computer itself. Everyone, on this
 computer too, then signs in, and a sign-in lasts 30 days. **Sign out** is at the
-bottom of Settings. A new password signs everyone else out and ends their voice
+foot of the chat list (☰). A new password signs everyone else out and ends their voice
 sessions. **Remove sign-in** closes network access as well.
 
 **Anyone signed in has everything**: chats, settings and every tool you switched on.
@@ -133,6 +133,25 @@ answers `401` or `303`. Both mean the server was reached and wants a sign-in.
 | `403 Forbidden` | The name is not in `VOICE_HOSTS` or Settings → Access |
 | `403 Set up a sign-in first` | No sign-in on that copy. Native and Docker have separate ones |
 | Page works, voice stays on "Connecting" | UDP between the browser and this computer is blocked (below) |
+
+## Signing in to an MCP server from a phone or through a proxy
+
+Signing in involves two addresses:
+
+| Address | Comes from | What you set |
+|---|---|---|
+| **Where you come back to** (the callback) | The address the page is open at, for example `https://voice.example.com` or `http://localhost:7860` | Nothing more than above: the proxy's name in Settings → Access or `VOICE_HOSTS`, with the original `Host` passed on |
+| **The approval page** | The MCP server itself | Nothing here: it must be an address your browser can open |
+
+The callback is only ever built from a name you allowed. `Host` and `Origin` must
+agree, and `X-Forwarded-Host` and `Forwarded` are ignored.
+
+A server on this computer, such as `http://127.0.0.1:3773/mcp`, puts its approval
+page on `127.0.0.1` too, which a phone cannot open. **Sign in once on the computer
+running the assistant,** at `http://127.0.0.1:<port>/client/`. The assistant keeps
+the sign-in, so your phone uses it through the proxy. Sign in again there when it
+expires. To sign in from the phone instead, the MCP server itself would need an
+HTTPS address the phone can reach; think about what that exposes first.
 
 ## One voice session at a time
 

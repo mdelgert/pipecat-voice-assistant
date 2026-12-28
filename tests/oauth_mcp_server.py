@@ -1,7 +1,10 @@
 """An MCP server behind a small OAuth sign-in, for tests: metadata, dynamic client
 registration, an authorization page that approves at once, and tokens with PKCE.
 
-    oauth_mcp_server.py PORT [--no-registration]
+    oauth_mcp_server.py PORT [--no-registration] [--authorize-at ORIGIN]
+
+--authorize-at advertises the approval page at another origin, as a server that
+other devices can reach does. The test then plays that browser against this one.
 """
 
 import base64
@@ -17,7 +20,7 @@ from starlette.responses import JSONResponse, RedirectResponse
 
 port = int(sys.argv[1])
 BASE = f"http://127.0.0.1:{port}"
-codes: dict[str, str] = {}  # code -> PKCE challenge
+codes: dict[str, tuple[str, str]] = {}  # code -> PKCE challenge, redirect_uri
 tokens: set[str] = set()
 
 server = MCPServer("oauth-test", log_level="ERROR")
@@ -30,6 +33,7 @@ def who_am_i() -> str:
 
 
 mcp_app = server.streamable_http_app()
+PUBLIC = sys.argv[sys.argv.index("--authorize-at") + 1] if "--authorize-at" in sys.argv else BASE
 
 
 async def app(scope, receive, send):
@@ -46,7 +50,7 @@ async def app(scope, receive, send):
             {"resource": f"{BASE}/mcp", "authorization_servers": [BASE]}))
     if path == "/.well-known/oauth-authorization-server":
         metadata = {
-            "issuer": BASE, "authorization_endpoint": f"{BASE}/authorize",
+            "issuer": BASE, "authorization_endpoint": f"{PUBLIC}/authorize",
             "token_endpoint": f"{BASE}/token", "registration_endpoint": f"{BASE}/register",
             "response_types_supported": ["code"], "code_challenge_methods_supported": ["S256"],
             "grant_types_supported": ["authorization_code", "refresh_token"],
@@ -62,7 +66,7 @@ async def app(scope, receive, send):
     if path == "/authorize":
         query = request.query_params
         code = secrets.token_urlsafe(16)
-        codes[code] = query["code_challenge"]
+        codes[code] = (query["code_challenge"], query["redirect_uri"])
         back = urlencode({"code": code, "state": query["state"], "iss": BASE})
         return await answer(RedirectResponse(f"{query['redirect_uri']}?{back}", 302))
     if path == "/token":
@@ -70,7 +74,8 @@ async def app(scope, receive, send):
         verifier = str(form.get("code_verifier", ""))
         challenge = base64.urlsafe_b64encode(
             hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
-        if codes.pop(str(form.get("code")), None) != challenge:
+        # The same verifier, and exactly the redirect URI the approval was for.
+        if codes.pop(str(form.get("code")), None) != (challenge, form.get("redirect_uri")):
             return await answer(JSONResponse({"error": "invalid_grant"}, 400))
         token = secrets.token_urlsafe(24)
         tokens.add(token)

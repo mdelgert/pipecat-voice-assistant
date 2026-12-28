@@ -20,7 +20,9 @@ A generic voice assistant with MCP tools.
   kept. An unedited Requirements, Research or Execution choice becomes the default.
 - **Models** are listed like MCP servers: add by type, connect, pick a model.
 - MCP sign-in states say what to do next, a server that cannot register apps asks
-  for a token, and a sign-in revoked mid-chat is reported. An empty tool result is
+  for a token, and a sign-in revoked mid-chat is reported. From a phone, a server
+  whose approval page is on the computer says to sign in there, and no longer
+  sends the phone to `127.0.0.1`. An empty tool result is
   no longer called a failure, and a refused write no longer counts as done.
 - **Fixes:** no more stuck "Thinking…" after a model error; closing the chat list
   on phones; screen-lock muting when a computer opens the page by its network
