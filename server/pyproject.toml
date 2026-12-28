@@ -5,6 +5,7 @@ description = "A voice assistant with local speech, a configurable language mode
 # onnxruntime, a pipecat-ai dependency, has no Python 3.15 wheels yet.
 requires-python = ">=3.11,<3.15"
 dependencies = [
+    "argon2-cffi>=25.1,<26",
     "pipecat-ai[anthropic,kokoro,mcp,openai,runner,silero,webrtc,whisper]>=1.19,<1.20",
     # CUDA runtime for faster-whisper (CTranslate2), kept inside the venv.
     "nvidia-cublas-cu12",

@@ -6,6 +6,7 @@ Needs no GPU, real model, T3 or browser, and makes no outside request.
 """
 
 import asyncio
+import hashlib
 import json
 import os
 import socket
@@ -25,6 +26,7 @@ for name in ("LLM_BASE_URL", "LLM_MODEL", "LLM_API_KEY", "MCP_CONFIG"):
 
 import fake_llm  # noqa: E402
 import httpx2  # noqa: E402
+from argon2 import PasswordHasher  # noqa: E402
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 from loguru import logger  # noqa: E402
@@ -46,7 +48,7 @@ from instructions import Instructions  # noqa: E402
 from llm import anthropic_base, llm_service, log_filter  # noqa: E402
 from mcp_config import ConfigError  # noqa: E402
 from oauth import OAuth  # noqa: E402
-from settings import Providers, ToolServers  # noqa: E402
+from settings import Providers, ToolServers, write_private  # noqa: E402
 from store import Store  # noqa: E402
 from transcript import Hear, Recorder, Reply, TypedTurns, past_messages  # noqa: E402
 from web import add_api  # noqa: E402
@@ -470,6 +472,46 @@ def check_auth(folder: Path):
     print("PASS  a password gates every page, API and socket; sessions end and guessing is slowed")
 
 
+def check_password_upgrade(folder: Path):
+    """An earlier release's scrypt hash still works and becomes Argon2id, losing nothing."""
+    home = folder / "upgrade"
+    home.mkdir()
+    password, salt = "correct horse battery", bytes(range(16))
+    file, backup = home / "auth.json", home / "auth.json.scrypt"
+    # Written out, not imported: this is the format already on people's disks.
+    earlier = json.dumps({"username": "me", "salt": salt.hex(), "hash": hashlib.scrypt(
+        password.encode(), salt=salt, n=2**15, r=8, p=1, maxmem=64 * 1024 * 1024).hex()})
+    write_private(file, earlier)
+    auth = Auth(home)
+    session, stamp = auth.sign_in("x", salt.hex()), auth.stamp()
+
+    assert not auth.check_password("me", "wrong") and not auth.check_password("you", password)
+    assert file.read_text() == earlier and not backup.exists(), "only the right sign-in rewrites"
+    assert auth.check_password("me", password) == salt.hex()
+    upgraded = json.loads(file.read_text())
+    assert upgraded["password_hash"].startswith("$argon2id$") and "hash" not in upgraded
+    assert auth.stamp() == stamp and auth.signed_in(session), "nobody is signed out"
+    assert backup.read_text() == earlier
+    assert all(stat.S_IMODE(f.stat().st_mode) == 0o600 for f in (file, backup))
+    written = file.read_text()
+    assert auth.check_password("me", password) and file.read_text() == written
+    assert not auth.check_password("me", "wrong")
+
+    weak = PasswordHasher(time_cost=1, memory_cost=1024).hash(password)
+    write_private(file, json.dumps(upgraded | {"password_hash": weak}))
+    assert auth.check_password("me", password) and weak not in file.read_text()
+    assert auth.signed_in(session) and backup.read_text() == earlier
+
+    write_private(file, earlier)  # the way back: restore the copy
+    assert auth.signed_in(session) and auth.check_password("me", password)
+    auth.set_password("me", "another long password")
+    assert not backup.exists() and auth.stamp() != stamp and not auth.signed_in(session)
+
+    write_private(file, json.dumps(upgraded | {"password_hash": "$argon2id$damaged"}))
+    assert not auth.check_password("me", password) and auth.enabled
+    print("PASS  a scrypt password still works, becomes Argon2id and keeps sessions")
+
+
 def check_access(folder: Path):
     auth = Auth(folder / "access")
     listening = {"lan": False, "port": 1, "fixed": False}
@@ -743,6 +785,7 @@ if __name__ == "__main__":
         check_store(folder)
         check_settings(folder)
         check_auth(folder)
+        check_password_upgrade(folder)
         check_access(folder)
         check_sign_in_address(folder)
         check_api(folder, port)

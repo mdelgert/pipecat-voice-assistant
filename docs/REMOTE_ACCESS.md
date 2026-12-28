@@ -25,7 +25,14 @@ Use a long password used nowhere else.
 
 Five wrong attempts from one address, or fifty in all, pause sign-in for up to 15
 minutes (the second never blocks the computer itself). Restarting clears it. The
-password is stored as a salted scrypt hash in `auth.json`.
+password is stored as an Argon2id hash in `auth.json`.
+
+**Updating from an earlier release:** the password stays the same. Its old scrypt
+hash is replaced the next time the password is typed, and nobody is signed out.
+The old file is kept as `auth.json.scrypt` beside it until the password changes.
+**Going back** to a release that only knows scrypt: copy it back over
+`auth.json`, or, if there is none, run `scripts/password.sh set` again. Run every
+copy that shares these settings on the same release.
 
 Forgot it? On the computer: `scripts/password.sh remove` (Docker:
 `docker compose exec voice scripts/password.sh remove`), then restart.
