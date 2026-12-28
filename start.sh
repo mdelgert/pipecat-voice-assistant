@@ -9,7 +9,9 @@ for file in "${VOICE_CONFIG:-}" "$ROOT"/logs/{bot.log,metrics.jsonl}; do
   [[ ! -f $file || ! -O $file ]] || chmod 600 "$file"
 done
 PIDFILE="$ROOT/logs/bot.pid"
-if [[ -f $PIDFILE ]] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then echo "Already running (pid $(cat "$PIDFILE"))"; exit 0; fi
+# After a crash or a reboot the saved number can belong to another program.
+running() { [[ -f $PIDFILE ]] && tr '\0' ' ' 2>/dev/null <"/proc/$(cat "$PIDFILE")/cmdline" | grep -q 'bot\.py'; }
+if running; then echo "Already running (pid $(cat "$PIDFILE"))"; exit 0; fi
 if ss -ltn | grep -q ":$PORT "; then echo "Port $PORT is in use; try PORT=7861 $0"; exit 1; fi
 llm="${LLM_BASE_URL:-http://127.0.0.1:11434/v1}"
 # Only a warning: another provider can be chosen in the page. The key goes through

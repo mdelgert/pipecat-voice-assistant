@@ -81,6 +81,11 @@ class Client(MCPClient):
 
     read_only: frozenset[str] = frozenset()
 
+    def __init__(self, server_params, tools_arguments: dict | None = None):
+        super().__init__(server_params=server_params, tools_arguments=tools_arguments)
+        # Our own references: the headers are replaced when a sign-in is renewed.
+        self.params, self._fixed = server_params, tools_arguments or {}
+
     async def _open_session(self, *, as_owner: bool):
         """For a tool call, hand on a refusal as the server's answer, not a lost connection."""
         session = await super()._open_session(as_owner=as_owner)
@@ -115,7 +120,7 @@ class Client(MCPClient):
         )
 
     async def _call_tool(self, function_name, arguments, result_callback):
-        arguments = {**(arguments or {}), **self._tools_arguments.get(function_name, {})}
+        arguments = {**(arguments or {}), **self._fixed.get(function_name, {})}
         results, error = await self._run_tool(function_name, arguments)
         if error is not None:
             return await result_callback(Outcome("lost", error))
@@ -422,7 +427,7 @@ class McpTools:
                 now = await headers_for(server, self._oauth)
             except ConfigError:
                 return False
-            return now != client._server_params.headers
+            return now != client.params.headers
 
         return renewed
 
@@ -454,7 +459,7 @@ class McpTools:
                 try:
                     await client.close()
                     if server.oauth:  # the token may have been renewed
-                        client._server_params.headers = await headers_for(server, self._oauth)
+                        client.params.headers = await headers_for(server, self._oauth)
                     await asyncio.wait_for(client.start(), CONNECT_TIMEOUT)
                     done[0] += 1
                 except Exception as error:

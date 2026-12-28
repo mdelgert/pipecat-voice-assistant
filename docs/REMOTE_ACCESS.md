@@ -26,7 +26,14 @@ Use a long password used nowhere else.
 
 Five wrong attempts from one address, or fifty in all, pause sign-in for up to 15
 minutes (the second never blocks the computer itself). Restarting clears it. The
-password is stored as a salted scrypt hash in `auth.json`.
+password is stored as an Argon2id hash in `auth.json`.
+
+**Updating from an earlier release:** the password stays the same. Its old scrypt
+hash is replaced the next time the password is typed, and nobody is signed out.
+The old file is kept as `auth.json.scrypt` beside it until the password changes.
+**Going back** to a release that only knows scrypt: copy it back over
+`auth.json`, or, if there is none, run `scripts/password.sh set` again. Run every
+copy that shares these settings on the same release.
 
 Forgot it? On the computer: `scripts/password.sh remove` (Docker:
 `docker compose exec voice scripts/password.sh remove`), then restart.
@@ -153,6 +160,36 @@ answers `401` or `303`. Both mean the server was reached and wants a sign-in.
 | `403 Forbidden` | The name is not in `VOICE_HOSTS` or Settings → Access |
 | `403 Set up a sign-in first` | No sign-in on that copy. Native and Docker have separate ones |
 | Page works, voice stays on "Connecting" | UDP between the browser and this computer is blocked (below) |
+
+## Keeping it running
+
+For a computer that serves other devices, install the service so that it starts
+with the computer, without anyone logging in, and is restarted if it crashes:
+
+```bash
+sudo loginctl enable-linger "$USER"      # once
+scripts/service.sh enable --boot
+```
+
+Run it from a separate checkout of a released commit, not from a folder you work
+in: a `git pull` or a client build there changes what is served. Settings the
+service needs beyond those in `config.env` go in a drop-in file,
+`~/.config/systemd/user/pipecat-voice-assistant.service.d/network.conf`:
+
+```ini
+[Service]
+Environment="PORT=7861" "VOICE_HOST=0.0.0.0" "VOICE_HOSTS=voice.example.com"
+Environment="FORWARDED_ALLOW_IPS=192.168.100.3"
+```
+
+The language model must start with the computer too. For Ollama that is
+`sudo systemctl enable ollama`.
+
+To check it, `systemctl --user kill -s KILL pipecat-voice-assistant.service`,
+wait, and see that `systemctl --user status` shows it running again. After a
+reboot, open the page from another device before logging in on the computer.
+
+To undo it, `scripts/service.sh disable`, and remove the drop-in file.
 
 ## Signing in to an MCP server from a phone or through a proxy
 

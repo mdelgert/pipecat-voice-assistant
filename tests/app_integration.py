@@ -6,6 +6,8 @@ Needs no GPU, real model, T3 or browser, and makes no outside request.
 """
 
 import asyncio
+import hashlib
+import importlib.util
 import json
 import os
 import socket
@@ -25,6 +27,7 @@ for name in ("LLM_BASE_URL", "LLM_MODEL", "LLM_API_KEY", "MCP_CONFIG"):
 
 import fake_llm  # noqa: E402
 import httpx2  # noqa: E402
+from argon2 import PasswordHasher  # noqa: E402
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 from loguru import logger  # noqa: E402
@@ -43,13 +46,14 @@ from access import add_access  # noqa: E402
 from auth import ATTEMPTS, SESSION_SECONDS, Auth  # noqa: E402
 from guard import Guard  # noqa: E402
 from instructions import Instructions  # noqa: E402
-from llm import anthropic_base, llm_service, log_filter  # noqa: E402
+from llm import anthropic_base, llm_service, log_filter, warm_llm  # noqa: E402
 from mcp_config import ConfigError  # noqa: E402
 from oauth import OAuth  # noqa: E402
-from settings import Providers, ToolServers  # noqa: E402
+from serve import create_app, ice_servers  # noqa: E402
+from settings import Providers, ToolServers, write_private  # noqa: E402
 from store import Store  # noqa: E402
 from transcript import Hear, Recorder, Reply, TypedTurns, past_messages  # noqa: E402
-from web import add_api  # noqa: E402
+from web import add_api, add_docs  # noqa: E402
 
 logger.remove()
 
@@ -194,6 +198,27 @@ def check_remote_servers(folder: Path):
     assert local.put("/api/tools/clock", json={"enabled": False}).status_code == 200
     assert local.delete("/api/tools/a").status_code == 200
     print("PASS  MCP servers change from elsewhere only over https with the password")
+
+
+def check_docs(folder: Path):
+    """/docs is our own page, behind the sign-in, and needs nothing the policy refuses."""
+    auth = Auth(folder / "docs")
+    auth.set_password("me", "a long test password")
+    app = FastAPI()
+    add_docs(app)
+    app.add_middleware(Guard, auth=auth)
+    client = TestClient(app, base_url="http://localhost:1", client=("127.0.0.1", 5000))
+    for path in ("/docs", "/openapi.json"):
+        assert client.get(path).status_code == 401, path
+    client.post("/login", data={"username": "me", "password": "a long test password"},
+                follow_redirects=False)
+    page = client.get("/docs")
+    assert page.status_code == 200 and "swagger-ui-bundle.js" in page.text
+    assert "://" not in page.text and "<script>" not in page.text, page.text
+    assert "script-src" not in page.headers["content-security-policy"]
+    assert "unsafe" not in page.headers["content-security-policy"]
+    assert client.get("/docs/oauth2-redirect").status_code == 404
+    print("PASS  the API documentation is served from here, to signed-in browsers only")
 
 
 def check_store(folder: Path):
@@ -530,6 +555,138 @@ def check_auth(folder: Path):
     print("PASS  a password gates every page, API and socket; sessions end and guessing is slowed")
 
 
+def check_password_upgrade(folder: Path):
+    """An earlier release's scrypt hash still works and becomes Argon2id, losing nothing."""
+    home = folder / "upgrade"
+    home.mkdir()
+    password, salt = "correct horse battery", bytes(range(16))
+    file, backup = home / "auth.json", home / "auth.json.scrypt"
+    # Written out, not imported: this is the format already on people's disks.
+    earlier = json.dumps({"username": "me", "salt": salt.hex(), "hash": hashlib.scrypt(
+        password.encode(), salt=salt, n=2**15, r=8, p=1, maxmem=64 * 1024 * 1024).hex()})
+    write_private(file, earlier)
+    auth = Auth(home)
+    session, stamp = auth.sign_in("x", salt.hex()), auth.stamp()
+
+    assert not auth.check_password("me", "wrong") and not auth.check_password("you", password)
+    assert file.read_text() == earlier and not backup.exists(), "only the right sign-in rewrites"
+    assert auth.check_password("me", password) == salt.hex()
+    upgraded = json.loads(file.read_text())
+    assert upgraded["password_hash"].startswith("$argon2id$") and "hash" not in upgraded
+    assert auth.stamp() == stamp and auth.signed_in(session), "nobody is signed out"
+    assert backup.read_text() == earlier
+    assert all(stat.S_IMODE(f.stat().st_mode) == 0o600 for f in (file, backup))
+    written = file.read_text()
+    assert auth.check_password("me", password) and file.read_text() == written
+    assert not auth.check_password("me", "wrong")
+
+    weak = PasswordHasher(time_cost=1, memory_cost=1024).hash(password)
+    write_private(file, json.dumps(upgraded | {"password_hash": weak}))
+    assert auth.check_password("me", password) and weak not in file.read_text()
+    assert auth.signed_in(session) and backup.read_text() == earlier
+
+    write_private(file, earlier)  # the way back: restore the copy
+    assert auth.signed_in(session) and auth.check_password("me", password)
+    auth.set_password("me", "another long password")
+    assert not backup.exists() and auth.stamp() != stamp and not auth.signed_in(session)
+
+    write_private(file, json.dumps(upgraded | {"password_hash": "$argon2id$damaged"}))
+    assert not auth.check_password("me", password) and auth.enabled
+    print("PASS  a scrypt password still works, becomes Argon2id and keeps sessions")
+
+
+# What we override or read inside Pipecat where it has no supported way in. A new
+# release that renames any of it must fail here, not at the next conversation.
+PIPECAT_INTERNALS = {
+    "services/mcp_service.py": (
+        "async def _open_session(self, *, as_owner: bool)",
+        "async def _list_tools_helper(self, session, attach_handlers: bool = False)",
+        "async def _call_tool(self, function_name, arguments, result_callback)",
+        "async def _run_tool(self, function_name, arguments)",
+        "def _results_text(self, function_name, results)",
+        "self._open_session(as_owner=False)", "self._list_tools_helper(session",
+        "self._call_tool(params.function_name", "self._server_params = server_params"),
+    "services/openai/base_llm.py": (
+        "async def _process_context(self, context: LLMContext)",
+        "await self._process_context("),
+    "processors/frame_processor.py": (
+        "def _classify_error(self, exception: Exception)",),
+    "services/stt_service.py": (
+        "self._speech_buffer = SpeechSegmentBuffer()", "self._segment_count += 1",
+        "self._transcribing_segment = segment",
+        "async def _push_segment_frames(self, audio: bytes)",
+        "await self._push_segment_frames(audio)"),
+    "services/whisper/stt.py": ("def _load(self)", "self._load()", "self._model: WhisperModel | None = None"),
+    "services/kokoro/tts.py": ("self._kokoro.create_stream(",),
+}
+
+
+def check_pipecat_internals():
+    root = Path(importlib.util.find_spec("pipecat").origin).parent
+    gone = [f"{name}: {code}" for name, needed in PIPECAT_INTERNALS.items()
+            for code in needed if code not in (root / name).read_text()]
+    assert not gone, "Pipecat changed what we build on:\n" + "\n".join(gone)
+    print("PASS  the Pipecat internals the app depends on are still there")
+
+
+def check_server():
+    """The voice routes: a real WebRTC offer reaches a session with what /start was given."""
+    from aiortc import RTCPeerConnection
+
+    async def offer_sdp():
+        peer = RTCPeerConnection()
+        peer.createDataChannel("rtvi")
+        peer.addTransceiver("audio", direction="sendrecv")
+        await peer.setLocalDescription(await peer.createOffer())
+        sdp = peer.localDescription.sdp
+        await peer.close()
+        return sdp
+
+    sessions = []
+    closed = threading.Event()
+
+    async def run_session(args):
+        sessions.append(args)
+        await args.webrtc_connection.disconnect()
+        closed.set()
+
+    assert ice_servers("") == []
+    assert ice_servers("stun:a:3478, stun:b") == [{"urls": "stun:a:3478"}, {"urls": "stun:b"}]
+    turn = {"urls": "turn:t:3478", "username": "u", "credential": "p"}
+    assert ice_servers(json.dumps([turn])) == ice_servers(json.dumps(turn)) == [turn]
+    for bad in ('[{"username": "u"}]', '{"urls": "turn:t", "password": "p"}', "[1]", "{"):
+        try:
+            ice_servers(bad)
+        except ValueError:
+            continue
+        raise AssertionError(f"accepted {bad}")
+
+    with TestClient(create_app(run_session, "stun:127.0.0.1:9")) as client:
+        assert client.get("/", follow_redirects=False).headers["location"] == "/client/"
+        assert "/start" in client.get("/openapi.json").json()["paths"]
+        for path in ("/ws", "/files/x", "/status", "/api/offer", "/docs"):
+            assert client.post(path, json={}).status_code == 404, path
+        started = client.post("/start", json={"transport": "webrtc", "body": {"voice": "v"}}).json()
+        assert started["iceConfig"] == {"iceServers": [{"urls": "stun:127.0.0.1:9"}]}
+        url = f"/sessions/{started['sessionId']}/api/offer"
+        offer = {"sdp": asyncio.run(offer_sdp()), "type": "offer", "pc_id": None,
+                 "restart_pc": False}
+        assert client.post("/sessions/unknown/api/offer", json=offer).status_code == 404
+        assert client.post(url, json={"type": "offer"}).status_code == 422
+        answer = client.post(url, json=offer).json()
+        assert answer["type"] == "answer" and answer["pc_id"], answer
+        assert closed.wait(10), "the session never ran"
+        assert sessions[0].body == {"voice": "v"} and sessions[0].session_id == started["sessionId"]
+        assert client.patch(url, json={"pc_id": "gone", "candidates": []}).status_code == 404
+        for _ in range(100):  # a finished session is forgotten
+            if client.post(url, json=offer).status_code == 404:
+                break
+            time.sleep(0.1)
+        else:
+            raise AssertionError("the finished session still takes offers")
+    print("PASS  the server's own routes connect a session; the runner's others are gone")
+
+
 def check_access(folder: Path):
     auth = Auth(folder / "access")
     listening = {"lan": False, "port": 1, "fixed": False}
@@ -753,6 +910,10 @@ async def check_models(folder: Path, port: int):
                                  "key": "test-key", "name": "Fake OpenAI"})
     two = providers.save("two", {"base_url": f"http://127.0.0.1:{port}", "model": "fake-large",
                                  "key": "test-key", "kind": "anthropic", "name": "Fake Claude"})
+    fake_llm.Handler.seen.clear()
+    assert await warm_llm(llm_service(one), one) == ""
+    warm = fake_llm.Handler.seen[-1]
+    assert (warm["max_tokens"], warm["reasoning_effort"]) == (1, "none"), warm
     store = Store(folder / "models.db")
     chat, sent, ran, errors = await converse(
         one, store, ["hello there", 'use tool look_up {"name": "secret-value"}'])
@@ -823,10 +984,14 @@ if __name__ == "__main__":
     threading.Thread(target=server.serve_forever, daemon=True).start()
     with tempfile.TemporaryDirectory() as temporary:
         folder = Path(temporary)
+        check_docs(folder)
         check_store(folder)
         check_settings(folder)
+        check_pipecat_internals()
+        check_server()
         check_auth(folder)
         check_remote_servers(Path(folder))
+        check_password_upgrade(folder)
         check_access(folder)
         check_sign_in_address(folder)
         check_api(folder, port)

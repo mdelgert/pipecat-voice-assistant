@@ -70,9 +70,9 @@ On Linux with the NVIDIA Container Toolkit: `docker compose up -d --build`. See
   reply off. The violet bars move with the assistant's voice.
 - **Under a reply**, "tool calls" opens to show which tools ran, how long they
   took and the names of what was sent, never the values or results.
-- **Settings**: voice and microphone, models, MCP servers, instructions, access
-  and diagnostics. Close, Esc or a click outside returns to your chat; unsaved
-  edits are asked about first. When sign-in is on, **Sign out** is at the foot of
+- **Settings**: voice and microphone, models, MCP servers, instructions and access,
+  with a link to the **API documentation** (`/docs`, behind the same sign-in). ✕, Esc
+  or a click outside returns to your chat; unsaved edits are asked about first. When sign-in is on, **Sign out** is at the foot of
   the chat list.
 
 ## Models
@@ -286,6 +286,12 @@ Browser microphone → WebRTC → VAD and end-of-turn → Whisper → language m
 | `server/mcp_config.py`, `mcp_tools.py` | Tool rules, confirmation and limits |
 | `server/mic.py` | When the microphone may stay on |
 | `client/src/` | The page |
+
+## Dependency checks
+
+`scripts/audit.sh` looks up the locked Python and web packages in the public
+advisory databases. CI runs it on every push and weekly, and Dependabot proposes
+updates. An advisory with no fix is accepted only in that script, with its reason.
 
 ## Known limitations
 

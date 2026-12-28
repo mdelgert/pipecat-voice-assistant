@@ -3,4 +3,6 @@
 #   scripts/password.sh set [--stdin]     username and password (--stdin: one per line)
 #   scripts/password.sh remove | status
 source "$(dirname "$0")/../env.sh"
-exec python3 "$ROOT/server/auth.py" "$@"
+py="$ROOT/server/.venv/bin/python"
+[[ -x $py ]] || { echo "Not installed; run $ROOT/install.sh" >&2; exit 1; }
+exec "$py" "$ROOT/server/auth.py" "$@"
