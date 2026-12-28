@@ -2,7 +2,8 @@
 
 Out of the box only the computer running it can open the page, with no sign-in.
 Everything below is set in **Settings → Access**, on that computer, at
-`http://localhost:<port>/client/`.
+`http://localhost:<port>/client/`. What can later be changed from elsewhere is
+listed under [Changing settings from another device](#changing-settings-from-another-device).
 
 | You want | Do this |
 |---|---|
@@ -15,7 +16,7 @@ No particular VPN or network provider is needed.
 ## The sign-in
 
 One user. Set it in Settings → Access; after that, changing anything there needs the
-current password, and can only be done on the computer itself. Everyone, on this
+current password. Everyone, on this
 computer too, then signs in, and a sign-in lasts 30 days. **Sign out** is at the
 foot of the chat list (☰). A new password signs everyone else out and ends their voice
 sessions. **Remove sign-in** closes network access as well.
@@ -36,6 +37,24 @@ copy that shares these settings on the same release.
 
 Forgot it? On the computer: `scripts/password.sh remove` (Docker:
 `docker compose exec voice scripts/password.sh remove`), then restart.
+
+## Changing settings from another device
+
+"Over HTTPS" means TLS ends at the assistant, or at a proxy listed in
+`FORWARDED_ALLOW_IPS` that sends `X-Forwarded-Proto` (a proxy on the same computer
+is listed already).
+
+| Change | On the computer | Signed in over HTTPS | Signed in over plain HTTP |
+|---|---|---|---|
+| First username and password | yes | no | no |
+| New username or password | current password | current password | no |
+| Remove sign-in, network access, proxy names | current password | no | no |
+| Add, edit, switch off or remove an MCP server with an address; its token; its sign-in | yes | current password | no |
+| Switch off or remove a server that runs a command | yes | no | no |
+| Define a command | in `mcp.json` only | no | no |
+
+Testing a server, and seeing its tools, needs only the sign-in. Models and
+instructions are not covered by this table: any signed-in browser can change them.
 
 ## Network access
 
@@ -83,7 +102,8 @@ location / {
 ```
 
 **A proxy on another machine** also needs network access ticked, and points at this
-computer's address. The traffic between the two is plain HTTP, password included,
+computer's address. Without `FORWARDED_ALLOW_IPS` (below) the pages behind it count
+as plain HTTP, so nothing in the table above can be changed through it. The traffic between the two is plain HTTP, password included,
 so only across a network you trust. Put `FORWARDED_ALLOW_IPS=<proxy address>` in
 `config.env` (Docker: `.env`) so sign-in limits see the real visitor.
 
@@ -173,7 +193,9 @@ To undo it, `scripts/service.sh disable`, and remove the drop-in file.
 
 ## Signing in to an MCP server from a phone or through a proxy
 
-Signing in involves two addresses:
+From a phone or through a proxy, starting a sign-in needs HTTPS and your current
+password, typed at the top of Settings → MCP servers. Signing in involves two
+addresses:
 
 | Address | Comes from | What you set |
 |---|---|---|

@@ -26,6 +26,10 @@ A generic voice assistant with MCP tools.
   by default); HTTPS reverse proxy setup in `docs/REMOTE_ACCESS.md`, and
   `docs/QUICKSTART.md` for native and Docker. A phone releases
   its microphone when locked or switched away from.
+- **From another device:** over HTTPS and with the current password, a signed-in
+  browser can change the username and password, and MCP servers and their
+  sign-ins. Over plain HTTP from another device, MCP servers can no longer be
+  changed. Network access and the first sign-in are still set on the computer.
 - **Settings:** close by clicking outside, with unsaved edits asked about. An
   optional, off-by-default microphone on connect.
 - Only models that are set up and switched on are offered in chats; a provider can
