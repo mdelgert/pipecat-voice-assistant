@@ -156,14 +156,10 @@ with sync_playwright() as p:
     check("unmute", state(page, "listening", "user") and mic_track(page)["enabled"] is True)
 
     mark = log.stat().st_size
-    page.click("#end")
-    check("disconnect", state(page, "ended") and page.inner_text("#end") == "Connect")
-    check("mic released", mic_track(page) is None)
+    page.click("#new-chat")  # leaves the session and starts another
+    check("new session, mic off", state(page, "muted", "bot") and mic_track(page) is None)
     time.sleep(3)
     check("server saw the disconnect", "Client disconnected" in log_since(mark))
-    mark = log.stat().st_size
-    page.click("#end")
-    check("reconnect, mic off", state(page, "muted", "bot") and mic_track(page) is None)
     check("saved voice used on reconnect", "with voice am_michael" in log_since(mark))
     mark = log.stat().st_size
     page.reload()
@@ -195,7 +191,7 @@ with sync_playwright() as p:
     state(page, "muted")
     time.sleep(2)
     paused = page.evaluate("document.querySelector('#bot-audio').paused")
-    page.click("#status")
+    page.click("#title")
     time.sleep(0.5)
     check("audio playing after a click",
           page.evaluate("!document.querySelector('#bot-audio').paused"), f"(paused before: {paused})")
@@ -225,8 +221,8 @@ with sync_playwright() as p:
     page.wait_for_selector("#mute:not([disabled])")
     page.click("#mute")
     check("asks for the mic", state(page, "permission", timeout=8000))
-    page.click("#end")
-    check("can end while waiting", state(page, "ended"))
+    page.click("#new-chat")
+    check("can leave while waiting", state(page, "muted") and mic_track(page) is None)
     browser.close()
 
 print(f"{len(failures)} failure(s)")

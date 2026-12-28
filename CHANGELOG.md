@@ -4,6 +4,12 @@
 
 A generic voice assistant with MCP tools.
 
+- **New look:** navy and purple throughout, including the sign-in page. One
+  composer holds the model picker, message, microphone and Send; the header has
+  only the title and delete. Settings is in the sidebar. The microphone button
+  shows ready, listening, speaking and muted, with a waveform. Replies are cut
+  off with that button or Esc; there is no Disconnect button, and **Reconnect**
+  appears when a session ends.
 - **Dependencies** are scanned on every push and weekly (`scripts/audit.sh`), with
   Dependabot proposing updates. The unused `pipecat-ai[evals]` extra is gone.
 - **Service:** `scripts/service.sh enable --boot` starts it with the computer and

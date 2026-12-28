@@ -6,7 +6,7 @@ Speech recognition and speech synthesis run locally, audio is real time in the
 browser, and you can talk or type over a reply to stop it. The model is Qwen in
 [Ollama](https://ollama.com) by default; OpenAI, Claude, LiteLLM and any
 OpenAI-compatible server can be chosen per chat. The microphone is off until you
-click **Start talking**.
+press the microphone button.
 
 Built with [Pipecat](https://github.com/pipecat-ai/pipecat) for Omarchy (Arch
 Linux) with an NVIDIA GPU. Tested on an RTX 5080 (16 GB). An AMD Docker image
@@ -60,24 +60,28 @@ On Linux with the NVIDIA Container Toolkit: `docker compose up -d --build`. See
 
 ## The page
 
-- **History** (left): your chats, newest first. New, rename (✎), delete (✕),
-  and click one to carry on with it. ☰ hides the panel.
-- **Model** (top right): who answers in this chat, from the models you have set
-  up and left switched on. Each reply is labelled with
-  its provider and model. Changing it keeps the conversation and your tools.
-- **Below the chat**: type and press Enter (Shift+Enter for a new line), or
-  click **Start talking**. What you say appears as your message. **Stop** cuts a
-  reply off. The violet bars move with the assistant's voice.
+- **Sidebar**: your chats, newest first. New Chat, rename (✎), delete (✕), and
+  click one to carry on with it. **Settings** and **Sign Out** are at its foot. ☰
+  hides it.
+- **Composer**: one picker for the provider and model that answer this chat (from
+  the models you have set up and left switched on), the message (Enter sends,
+  Shift+Enter for a new line), the microphone and Send. Changing the model keeps
+  the conversation and your tools.
+- **Microphone button**: purple when ready, green while listening, blue with a
+  speaker while the assistant speaks, red when muted. A waveform shows in the
+  message box while it listens or speaks. Press the blue speaker, or Esc, to cut
+  a reply off; typing a new message does too.
+- The bin at the top deletes the open chat. **Reconnect** appears if the session
+  ends.
 - **Under a reply**, "tool calls" opens to show which tools ran, how long they
   took and the names of what was sent, never the values or results.
-- **Settings**: voice and microphone, models, MCP servers, instructions and access,
+- **Settings** (in the sidebar): voice and microphone, models, MCP servers, instructions and access,
   with a link to the **API documentation** (`/docs`, behind the same sign-in). ✕, Esc
-  or a click outside returns to your chat; unsaved edits are asked about first. When sign-in is on, **Sign out** is at the foot of
-  the chat list.
+  or a click outside returns to your chat; unsaved edits are asked about first.
 
 ## Models
 
-Choose in the header; set up in **Settings → Models**. **Add a model**, pick the
+Choose in the composer; set up in **Settings → Models**. **Add a model**, pick the
 type, and **Connect**: that lists the provider's models without sending anything
 you said, then pick one and **Save**. Each row says whether it is set up and where
 your chats go; **Ready** does not mean tested, so use **Test** for that. **New
@@ -151,7 +155,7 @@ it adds later. There are no permission settings here: what you may do is decided
 the server and the sign-in you give it. Open a server to see its tools, or turn off
 **Enabled** to stop using it. A tool the server does not mark as read-only is
 marked **Asks first** and waits for your click. When a server needs attention, a
-button in the header takes you there. If two servers offer a tool with the same
+button at the top takes you there. If two servers offer a tool with the same
 name, only the first one's is used.
 
 OAuth tokens are kept in the `oauth/` folder beside your settings, and renewed by
@@ -240,9 +244,9 @@ command is in **[docs/QUICKSTART.md](docs/QUICKSTART.md)**.
 - It starts muted. Loading, reloading, reconnecting and restarting the backend do
   not request the microphone unless you tick **Settings → Voice → Turn the
   microphone on when I open a chat** (per browser, off by default). Then opening
-  the page or a chat, or clicking Connect, turns it on.
-- It turns off, and releases the device, on **Mute**, **Disconnect**, leaving the
-  page, a voice preview, a lost device, a locked screen, and after 3 minutes with
+  the page or a chat, or clicking Reconnect, turns it on.
+- It turns off, and releases the device, when you mute it, on leaving the chat or
+  the page, a voice preview, a lost device, a locked screen, and after 3 minutes with
   nothing said. Nothing turns it back on by itself.
 - Only one page can be connected. A newer one ends the older one's session.
 - Screen locking is detected from Hyprland. Elsewhere only the idle timeout applies.
@@ -301,7 +305,7 @@ updates. An advisory with no fix is accepted only in that script, with its reaso
 - A pause mid-sentence can split one request into two.
 - A resumed chat gives the model the words, not earlier tool results.
 - No microphone or speaker picker, no search or export of history, no
-  attachments. Replies are always spoken (**Stop** silences one).
+  attachments. Replies are always spoken (Esc silences one).
 - MCP text results only: no images, progress or questions from a server.
 - Tested in Chrome only. Remote use is tested on one machine, not yet with a real
   phone or network.

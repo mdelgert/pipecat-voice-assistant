@@ -26,11 +26,14 @@ HEADERS = [(b"content-security-policy", CSP), (b"cache-control", b"no-store"),
            (b"referrer-policy", b"same-origin")]
 FORWARDED = (b"x-forwarded-for", b"x-forwarded-host", b"forwarded", b"x-real-ip")
 MAX_FORM = 4096
-STYLE = """body{margin:0;min-height:100dvh;display:grid;place-items:center;background:#000;
-color:#f5f5f5;font:16px/1.5 system-ui,sans-serif}form{width:min(20rem,90vw);display:grid;gap:10px}
-h1{font-size:1.1rem;margin:0}input,button{font:inherit;color:inherit;border-radius:8px;
-padding:10px 12px;border:1px solid #444;background:#0a0a0a}button{background:#4169e1;border:0}
-p{margin:0;color:#f08a90}"""
+# The colours of client/src/style.css, which a stranger may not fetch.
+STYLE = """body{margin:0;min-height:100dvh;display:grid;place-items:center;background:#0d101a;
+color:#eceef7;font:16px/1.5 system-ui,sans-serif;color-scheme:dark}
+form{width:min(20rem,90vw);display:grid;gap:12px}h1{font-size:1.1rem;margin:0}
+input,button{font:inherit;color:inherit;border-radius:10px;min-height:44px;padding:8px 12px;
+border:1px solid #5f678a;background:#121623}button{background:#5433ee;border-color:#5433ee;
+color:#fff;cursor:pointer}button:hover{background:#4527d3}
+:focus-visible{outline:2px solid #a996ff;outline-offset:2px}p{margin:0;color:#ff848a}"""
 PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>Sign in</title>
 <link rel="stylesheet" href="/login.css"></head><body>
