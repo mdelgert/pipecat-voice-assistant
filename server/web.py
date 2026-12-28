@@ -218,11 +218,7 @@ def add_api(app, store, providers, servers, instructions=None, oauth=None) -> No
 
 
 def add_page(app, folder, voices: list[str], default: str, idle: int, preview, auth) -> None:
-    """Serve our web client and the voice list.
-
-    Must run before the Pipecat runner's main(): the first route that matches
-    wins, so our /client replaces the runner's prebuilt one.
-    """
+    """Serve our web client and the voice list."""
 
     version = app_version()  # what is running, not what was pulled since
 

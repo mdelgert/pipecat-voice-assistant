@@ -22,7 +22,7 @@ uv run --no-project --with "pipecat-ai==$pipecat" --with "mcp==$mcp" python test
 echo "--- chats, settings and model services, against fake providers"
 fastapi=$(awk '/^name = "fastapi"$/{getline; gsub(/version = |"/, ""); print}' server/uv.lock)
 anthropic=$(awk '/^name = "anthropic"$/{getline; gsub(/version = |"/, ""); print}' server/uv.lock)
-uv run --no-project --with "pipecat-ai[anthropic]==$pipecat" --with "mcp==$mcp" \
+uv run --no-project --with "pipecat-ai[anthropic,runner,webrtc]==$pipecat" --with "mcp==$mcp" \
   --with "fastapi==$fastapi" --with httpx python tests/app_integration.py
 echo "--- client"
 scripts/build_client.sh >/dev/null

@@ -46,6 +46,7 @@ from instructions import Instructions  # noqa: E402
 from llm import anthropic_base, llm_service, log_filter  # noqa: E402
 from mcp_config import ConfigError  # noqa: E402
 from oauth import OAuth  # noqa: E402
+from serve import create_app, ice_servers  # noqa: E402
 from settings import Providers, ToolServers  # noqa: E402
 from store import Store  # noqa: E402
 from transcript import Hear, Recorder, Reply, TypedTurns, past_messages  # noqa: E402
@@ -470,6 +471,63 @@ def check_auth(folder: Path):
     print("PASS  a password gates every page, API and socket; sessions end and guessing is slowed")
 
 
+def check_server():
+    """The voice routes: a real WebRTC offer reaches a session with what /start was given."""
+    from aiortc import RTCPeerConnection
+
+    async def offer_sdp():
+        peer = RTCPeerConnection()
+        peer.createDataChannel("rtvi")
+        peer.addTransceiver("audio", direction="sendrecv")
+        await peer.setLocalDescription(await peer.createOffer())
+        sdp = peer.localDescription.sdp
+        await peer.close()
+        return sdp
+
+    sessions = []
+    closed = threading.Event()
+
+    async def run_session(args):
+        sessions.append(args)
+        await args.webrtc_connection.disconnect()
+        closed.set()
+
+    assert ice_servers("") == []
+    assert ice_servers("stun:a:3478, stun:b") == [{"urls": "stun:a:3478"}, {"urls": "stun:b"}]
+    turn = {"urls": "turn:t:3478", "username": "u", "credential": "p"}
+    assert ice_servers(json.dumps([turn])) == ice_servers(json.dumps(turn)) == [turn]
+    for bad in ('[{"username": "u"}]', '{"urls": "turn:t", "password": "p"}', "[1]", "{"):
+        try:
+            ice_servers(bad)
+        except ValueError:
+            continue
+        raise AssertionError(f"accepted {bad}")
+
+    with TestClient(create_app(run_session, "stun:127.0.0.1:9")) as client:
+        assert client.get("/", follow_redirects=False).headers["location"] == "/client/"
+        for path in ("/ws", "/files/x", "/status", "/api/offer", "/docs"):
+            assert client.post(path, json={}).status_code == 404, path
+        started = client.post("/start", json={"transport": "webrtc", "body": {"voice": "v"}}).json()
+        assert started["iceConfig"] == {"iceServers": [{"urls": "stun:127.0.0.1:9"}]}
+        url = f"/sessions/{started['sessionId']}/api/offer"
+        offer = {"sdp": asyncio.run(offer_sdp()), "type": "offer", "pc_id": None,
+                 "restart_pc": False}
+        assert client.post("/sessions/unknown/api/offer", json=offer).status_code == 404
+        assert client.post(url, json={"type": "offer"}).status_code == 422
+        answer = client.post(url, json=offer).json()
+        assert answer["type"] == "answer" and answer["pc_id"], answer
+        assert closed.wait(10), "the session never ran"
+        assert sessions[0].body == {"voice": "v"} and sessions[0].session_id == started["sessionId"]
+        assert client.patch(url, json={"pc_id": "gone", "candidates": []}).status_code == 404
+        for _ in range(100):  # a finished session is forgotten
+            if client.post(url, json=offer).status_code == 404:
+                break
+            time.sleep(0.1)
+        else:
+            raise AssertionError("the finished session still takes offers")
+    print("PASS  the server's own routes connect a session; the runner's others are gone")
+
+
 def check_access(folder: Path):
     auth = Auth(folder / "access")
     listening = {"lan": False, "port": 1, "fixed": False}
@@ -742,6 +800,7 @@ if __name__ == "__main__":
         folder = Path(temporary)
         check_store(folder)
         check_settings(folder)
+        check_server()
         check_auth(folder)
         check_access(folder)
         check_sign_in_address(folder)
