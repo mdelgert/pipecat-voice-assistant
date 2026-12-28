@@ -6,6 +6,7 @@ Needs no GPU, real model, T3 or browser, and makes no outside request.
 """
 
 import asyncio
+import importlib.util
 import json
 import os
 import socket
@@ -43,7 +44,7 @@ from access import add_access  # noqa: E402
 from auth import ATTEMPTS, SESSION_SECONDS, Auth  # noqa: E402
 from guard import Guard  # noqa: E402
 from instructions import Instructions  # noqa: E402
-from llm import anthropic_base, llm_service, log_filter  # noqa: E402
+from llm import anthropic_base, llm_service, log_filter, warm_llm  # noqa: E402
 from mcp_config import ConfigError  # noqa: E402
 from oauth import OAuth  # noqa: E402
 from settings import Providers, ToolServers  # noqa: E402
@@ -470,6 +471,40 @@ def check_auth(folder: Path):
     print("PASS  a password gates every page, API and socket; sessions end and guessing is slowed")
 
 
+# What we override or read inside Pipecat where it has no supported way in. A new
+# release that renames any of it must fail here, not at the next conversation.
+PIPECAT_INTERNALS = {
+    "services/mcp_service.py": (
+        "async def _open_session(self, *, as_owner: bool)",
+        "async def _list_tools_helper(self, session, attach_handlers: bool = False)",
+        "async def _call_tool(self, function_name, arguments, result_callback)",
+        "async def _run_tool(self, function_name, arguments)",
+        "def _results_text(self, function_name, results)",
+        "self._open_session(as_owner=False)", "self._list_tools_helper(session",
+        "self._call_tool(params.function_name", "self._server_params = server_params"),
+    "services/openai/base_llm.py": (
+        "async def _process_context(self, context: LLMContext)",
+        "await self._process_context("),
+    "processors/frame_processor.py": (
+        "def _classify_error(self, exception: Exception)",),
+    "services/stt_service.py": (
+        "self._speech_buffer = SpeechSegmentBuffer()", "self._segment_count += 1",
+        "self._transcribing_segment = segment",
+        "async def _push_segment_frames(self, audio: bytes)",
+        "await self._push_segment_frames(audio)"),
+    "services/whisper/stt.py": ("def _load(self)", "self._load()", "self._model: WhisperModel | None = None"),
+    "services/kokoro/tts.py": ("self._kokoro.create_stream(",),
+}
+
+
+def check_pipecat_internals():
+    root = Path(importlib.util.find_spec("pipecat").origin).parent
+    gone = [f"{name}: {code}" for name, needed in PIPECAT_INTERNALS.items()
+            for code in needed if code not in (root / name).read_text()]
+    assert not gone, "Pipecat changed what we build on:\n" + "\n".join(gone)
+    print("PASS  the Pipecat internals the app depends on are still there")
+
+
 def check_access(folder: Path):
     auth = Auth(folder / "access")
     listening = {"lan": False, "port": 1, "fixed": False}
@@ -670,6 +705,10 @@ async def check_models(folder: Path, port: int):
                                  "key": "test-key", "name": "Fake OpenAI"})
     two = providers.save("two", {"base_url": f"http://127.0.0.1:{port}", "model": "fake-large",
                                  "key": "test-key", "kind": "anthropic", "name": "Fake Claude"})
+    fake_llm.Handler.seen.clear()
+    assert await warm_llm(llm_service(one), one) == ""
+    warm = fake_llm.Handler.seen[-1]
+    assert (warm["max_tokens"], warm["reasoning_effort"]) == (1, "none"), warm
     store = Store(folder / "models.db")
     chat, sent, ran, errors = await converse(
         one, store, ["hello there", 'use tool look_up {"name": "secret-value"}'])
@@ -742,6 +781,7 @@ if __name__ == "__main__":
         folder = Path(temporary)
         check_store(folder)
         check_settings(folder)
+        check_pipecat_internals()
         check_auth(folder)
         check_access(folder)
         check_sign_in_address(folder)

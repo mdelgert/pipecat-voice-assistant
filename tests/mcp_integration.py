@@ -18,6 +18,7 @@ sys.path.insert(0, str(HERE.parent / "server"))
 
 import httpx2  # noqa: E402
 from loguru import logger  # noqa: E402
+from pipecat.frames.frames import LLMTextFrame  # noqa: E402
 from pipecat.services.llm_service import FunctionCallParams  # noqa: E402
 from pipecat.services.openai.base_llm import BaseOpenAILLMService as OpenAILLMService  # noqa: E402
 
@@ -67,20 +68,26 @@ async def empty_answers() -> None:
         llm = LLMService(api_key="x", settings=LLMService.Settings(model="x"))
         said, pending = [], list(replies)
 
-        async def push(frame, *args):
+        async def push(service, frame, *args):
             said.append(frame.text)
 
         async def answer(service, context):
             reply = pending.pop(0)
             if reply:
-                await service._push_llm_text(reply)
+                await service.push_frame(LLMTextFrame(reply))
 
-        llm.push_frame = push
+        # Stubbed below our class, so its own push_frame still sees each frame.
+        had = OpenAILLMService.__dict__.get("push_frame")
         original, OpenAILLMService._process_context = OpenAILLMService._process_context, answer
+        OpenAILLMService.push_frame = push
         try:
             await llm._process_context(None)
         finally:
             OpenAILLMService._process_context = original
+            if had:
+                OpenAILLMService.push_frame = had
+            else:
+                del OpenAILLMService.push_frame
         return said, len(pending)
 
     assert await run("Hello", "unused") == (["Hello"], 1)
