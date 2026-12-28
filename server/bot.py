@@ -372,7 +372,7 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
 
 
 def quiet_logging() -> None:
-    """The runner logs at DEBUG, which writes speech and tool results to disk."""
+    """Pipecat logs at DEBUG by default, which writes speech and tool results to disk."""
     level = os.getenv("LOG_LEVEL", "INFO")
     logger.remove()
     logger.add(sys.stderr, level=level, filter=lambda r: level == "DEBUG" or log_filter(r))
@@ -420,6 +420,9 @@ def choose_listening(arguments: list[str]) -> dict:
             given = arguments[index].partition("=")[2]
             del arguments[index]
     port = int(arguments[arguments.index("--port") + 1]) if "--port" in arguments else 7860
+    for argument in arguments:
+        if argument.startswith("--port="):
+            port = int(argument.partition("=")[2])
     host = given or ("0.0.0.0" if AUTH.enabled and AUTH.network()["lan"] else "127.0.0.1")
     if not given and host == "0.0.0.0" and not can_listen(host, port):
         # Better up on this computer, where the setting can be changed, than not at all.
@@ -450,17 +453,19 @@ async def restart():
 
 
 if __name__ == "__main__":
-    from pipecat.runner.run import app, main
+    import uvicorn
+
+    from serve import create_app
 
     listening = choose_listening(sys.argv)
     if listening["lan"] and not AUTH.enabled:
         raise SystemExit("Listening on the network needs a sign-in: run "
                          "scripts/password.sh set, or unset VOICE_HOST and use Settings, Access")
+    quiet_logging()
+    app = create_app(bot, os.getenv("PIPECAT_ICE_SERVERS", ""))
     app.add_middleware(Guard, auth=AUTH, on_sign_out=end_sessions)
     add_api(app, STORE, PROVIDERS, SERVERS, INSTRUCTIONS, OAUTH)
     add_access(app, AUTH, listening, restart)
     add_page(app, CLIENT_DIR, VOICES, DEFAULT_VOICE, IDLE_SECONDS, preview, AUTH)
     logging.getLogger("uvicorn.access").addFilter(NoQuery())
-    # The runner sets DEBUG logging as it starts; put ours back before the first request.
-    app.router.on_startup.append(quiet_logging)
-    main()
+    uvicorn.run(app, host=listening["host"], port=listening["port"])
