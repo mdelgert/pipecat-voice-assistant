@@ -38,6 +38,13 @@ that is missing, downloads a language model, and opens the chat page when it is
 ready. It asks before using `sudo`. The first run downloads several gigabytes, so
 give it a few minutes.
 
+On **Windows** with an **NVIDIA** card, paste this into PowerShell instead
+([details](docs/WINDOWS.md)):
+
+```powershell
+irm https://raw.githubusercontent.com/mdelgert/pipecat-voice-assistant/master/scripts/get-windows.ps1 | iex
+```
+
 - **To talk**, click the waveform button and allow the microphone. A headset avoids
   the assistant hearing itself. Or just type.
 - **To update**, run the same command again. Chats and settings stay.
@@ -84,7 +91,9 @@ runs in Docker, tested on a Radeon AI PRO R9700 (32 GB).
 ## Requirements
 
 - Linux. The installer can set up Docker on Ubuntu, Debian, Fedora, CentOS, RHEL and
-  Arch, and opens Docker's instructions on others. Windows (WSL) is untested.
+  Arch, and opens Docker's instructions on others.
+- Or Windows 10 (21H2) or 11 with an NVIDIA card, through WSL 2. New: the installer is
+  tested, but not yet a conversation on a real Windows computer.
 - A graphics card for speech recognition: NVIDIA with a working driver, or AMD.
 - Its memory: about **7 GB** with the default local model (8 GB on AMD), or **2 GB**
   (3 GB on AMD) with a model that runs elsewhere. Less is untested.

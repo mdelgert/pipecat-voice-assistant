@@ -15,6 +15,12 @@ jobs:
           node-version: 22
       - uses: astral-sh/setup-uv@v7
       - run: tests/ci.sh
+  windows: # the Windows installer, in the PowerShell that Windows comes with
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - run: powershell -NoProfile -ExecutionPolicy Bypass -File tests\test_windows.ps1
   # So that a Dockerfile or base image change is built before it is merged.
   docker:
     if: github.event_name == 'pull_request' || github.ref == 'refs/heads/master'

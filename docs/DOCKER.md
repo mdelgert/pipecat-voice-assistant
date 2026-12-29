@@ -17,7 +17,8 @@ page. It keeps Python, Node and the speech models out of the host.
 ## The host needs
 
 - Linux. The container uses host networking, which Docker Desktop on macOS and
-  Windows does not provide in the same way.
+  Windows does not provide in the same way. On Windows, [one command](WINDOWS.md)
+  sets up a Linux for it.
 - An NVIDIA GPU and driver, and the
   [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html)
   with its CDI spec (`docker info` should list `cdi: nvidia.com/gpu=all`; if not,

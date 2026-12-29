@@ -173,6 +173,9 @@ ensure_nvidia() {
   offers_nvidia && return
   local page=https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html
   if ! nvidia-smi -L >/dev/null 2>&1; then
+    [[ $(uname -r) != *[mM]icrosoft* ]] ||
+      die "The NVIDIA driver is not working. In WSL it comes from Windows: install or update it there, run
+wsl --shutdown, then run this installer again. Do not install a Linux driver."
     [[ $(distro) != ubuntu ]] ||
       die "The NVIDIA driver is not working. Run this, restart, then run this installer again:
   sudo ubuntu-drivers install"
@@ -285,7 +288,8 @@ main() {
   [[ -z $llm_url ]] || llm_url_checked "$llm_url"
 
   [[ $(uname -s) == Linux ]] || die "This needs a Linux computer with an NVIDIA or AMD graphics card."
-  [[ $(uname -r) != *[mM]icrosoft* ]] || echo "Note: Windows (WSL) is untested; the voice may not connect."
+  [[ $(uname -r) != *[mM]icrosoft* ]] || [[ -n ${VOICE_WINDOWS:-} ]] ||
+    echo "Note: on Windows, scripts/get-windows.ps1 sets all of this up. See docs/WINDOWS.md."
   have curl || die "curl is missing. Install it with your package manager, then run this again."
   local dir="${VOICE_DOCKER_DIR:-$HOME/pipecat-voice-assistant-docker}"
   [[ ! -e $dir/.git ]] || die "$dir is a source checkout; use docker compose there, or set VOICE_DOCKER_DIR."
@@ -434,6 +438,7 @@ Check that the version exists: https://github.com/mdelgert/pipecat-voice-assista
   done
   echo
   local url="http://localhost:$use_port/client/"
+  [[ -z ${VOICE_WINDOWS:-} ]] || return 0 # get-windows.ps1 has its own last words
   echo "Ready: $url"
   echo "Click the waveform button to talk, or just type. Chrome works best; a headset avoids echo."
   echo
