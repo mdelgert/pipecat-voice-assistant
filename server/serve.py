@@ -6,7 +6,9 @@ documented SmallWebRTCRequestHandler; the two URL shapes are the ones its browse
 transport expects.
 """
 
+import asyncio
 import json
+import time
 import uuid
 from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager
@@ -15,6 +17,7 @@ from pathlib import Path
 import uvicorn
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
 from fastapi.responses import RedirectResponse
+from loguru import logger
 from pipecat.runner.types import SmallWebRTCRunnerArguments
 from pipecat.transports.smallwebrtc.connection import IceServer
 from pipecat.transports.smallwebrtc.request_handler import (
@@ -22,6 +25,9 @@ from pipecat.transports.smallwebrtc.request_handler import (
     SmallWebRTCRequest,
     SmallWebRTCRequestHandler,
 )
+
+CONNECT_SECONDS = 60  # how long a voice connection may take to be made, or made again
+WIND_UP_SECONDS = 10  # then how long its session has to end by itself
 
 
 def ice_servers(value: str) -> list[dict]:
@@ -58,6 +64,19 @@ def run(app, on_stop: Callable[[], Awaitable[None]], **options) -> None:
 VERSION = (Path(__file__).resolve().parent.parent / "VERSION").read_text().strip()
 
 
+async def never_connected(connection) -> None:
+    """Return once the connection has gone CONNECT_SECONDS without being made.
+
+    Pipecat's own limit starts at "connecting", which aiortc does not reach until the
+    browser has sent an address it can use.
+    """
+    since = time.monotonic()
+    while time.monotonic() - since < CONNECT_SECONDS:
+        await asyncio.sleep(min(1, CONNECT_SECONDS / 10))
+        if connection.pc.connectionState == "connected":
+            since = time.monotonic()
+
+
 def create_app(run_session: Callable[..., Awaitable[None]], ice: str = "") -> FastAPI:
     """run_session is given the runner arguments of each new WebRTC connection."""
     servers = ice_servers(ice)
@@ -74,10 +93,25 @@ def create_app(run_session: Callable[..., Awaitable[None]], ice: str = "") -> Fa
                   docs_url=None, redoc_url=None)  # both need a CDN
 
     async def run(args: SmallWebRTCRunnerArguments):
+        connection = args.webrtc_connection
+        session = asyncio.create_task(run_session(args))
+        limit = asyncio.create_task(never_connected(connection))
         try:
-            await run_session(args)
+            await asyncio.wait({session, limit}, return_when=asyncio.FIRST_COMPLETED)
+            if not session.done():
+                logger.warning("The voice connection was never made; ending its session")
+                await connection.disconnect()  # normally ends the session too
+                # One that failed before the session listened for it does not.
+                await asyncio.wait({session}, timeout=WIND_UP_SECONDS)
+                if not session.done():
+                    session.cancel()
+            await asyncio.gather(session, return_exceptions=limit.done())
         finally:
+            limit.cancel()
+            session.cancel()
             started.pop(args.session_id, None)
+            # Pipecat's transport leaves a connection that was never made open.
+            await connection.disconnect()
 
     @app.get("/")
     async def root():

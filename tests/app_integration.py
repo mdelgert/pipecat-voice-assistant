@@ -42,6 +42,7 @@ from pipecat.processors.aggregators.llm_response_universal import (  # noqa: E40
 )
 from pipecat.workers.runner import WorkerRunner  # noqa: E402
 
+import serve  # noqa: E402
 from access import add_access, choose_listening  # noqa: E402
 from auth import ATTEMPTS, SESSION_SECONDS, Auth  # noqa: E402
 from guard import Guard  # noqa: E402
@@ -668,6 +669,56 @@ def check_pipecat_internals():
     print("PASS  the Pipecat internals the app depends on are still there")
 
 
+def wait_closed(connection):
+    for _ in range(100):
+        if connection.pc.connectionState == "closed":
+            return
+        time.sleep(0.1)
+    raise AssertionError(f"the connection was left {connection.pc.connectionState}")
+
+
+def check_never_connected():
+    """An offer without a usable address: aiortc stays "new", which Pipecat never ends."""
+    from aiortc import RTCPeerConnection
+
+    async def offer_sdp():
+        peer = RTCPeerConnection()
+        peer.createDataChannel("rtvi")
+        await peer.setLocalDescription(await peer.createOffer())
+        lines = peer.localDescription.sdp.splitlines(keepends=True)
+        await peer.close()
+        return "".join(line for line in lines
+                       if not line.startswith(("a=candidate", "a=end-of-candidates")))
+
+    sessions, states = [], []
+    ended = threading.Event()
+
+    async def run_session(args):
+        sessions.append(args.webrtc_connection)
+        try:
+            while True:  # never ends by itself, and does not notice the connection
+                states.append(args.webrtc_connection.pc.connectionState)
+                await asyncio.sleep(0.05)
+        finally:
+            ended.set()
+
+    limits = serve.CONNECT_SECONDS, serve.WIND_UP_SECONDS
+    serve.CONNECT_SECONDS, serve.WIND_UP_SECONDS = 1, 0.2
+    try:
+        with TestClient(create_app(run_session)) as client:
+            session = client.post("/start", json={}).json()["sessionId"]
+            offer = {"sdp": asyncio.run(offer_sdp()), "type": "offer"}
+            url = f"/sessions/{session}/api/offer"
+            assert client.post(url, json=offer).status_code == 200
+            assert ended.wait(10), "the session went on without a connection"
+            wait_closed(sessions[0])
+            assert set(states) <= {"new", "closed"} and states[0] == "new", set(states)
+            assert client.post(url, json=offer).status_code == 404
+    finally:
+        serve.CONNECT_SECONDS, serve.WIND_UP_SECONDS = limits
+    print("PASS  a voice connection that is never made is closed, and its session ended")
+
+
 def check_server():
     """The voice routes: a real WebRTC offer reaches a session with what /start was given."""
     from aiortc import RTCPeerConnection
@@ -685,8 +736,7 @@ def check_server():
     closed = threading.Event()
 
     async def run_session(args):
-        sessions.append(args)
-        await args.webrtc_connection.disconnect()
+        sessions.append(args)  # and end at once, leaving the connection open
         closed.set()
 
     assert ice_servers("") == []
@@ -726,6 +776,7 @@ def check_server():
             time.sleep(0.1)
         else:
             raise AssertionError("the finished session still takes offers")
+        wait_closed(sessions[0].webrtc_connection)
     print("PASS  the server's own routes connect a session; the runner's others are gone")
 
 
@@ -1045,6 +1096,7 @@ if __name__ == "__main__":
         check_settings(folder)
         check_pipecat_internals()
         check_server()
+        check_never_connected()
         check_auth(folder)
         check_remote_servers(Path(folder))
         check_password_upgrade(folder)

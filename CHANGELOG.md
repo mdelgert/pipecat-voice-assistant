@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **A voice connection that is never made** no longer leaves its session and network
+  sockets open: it is given 60 seconds, then both are closed. A session that ends also
+  always closes its connection.
 - **One command to install** (`scripts/get-docker.sh`): it finds an NVIDIA or AMD card,
   offers to install Docker and NVIDIA's toolkit, sets up a language model, takes a free
   port and opens the page. New options: `--yes`, `--nvidia`, `--no-ollama`, `--no-open`.
