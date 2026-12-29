@@ -12,8 +12,8 @@ RUN npm run build
 FROM rocm/dev-ubuntu-24.04:7.2.4
 # The official ROCm build of CTranslate2, which replaces the CUDA one in uv.lock.
 # Another release needs both values changed.
-ARG CT2_VERSION=4.8.0
-ARG CT2_SHA256=9ec6d82e5682b27af6c535f56525665c949cc63fbef14a9028c47b0164717143
+ARG CT2_VERSION=4.9.5
+ARG CT2_SHA256=d1e8f9b2900aadfe86b69f252829a34548a78390b755998fd77a8a0ea3907f60
 COPY --from=ghcr.io/astral-sh/uv:0.13.12 /uv /uvx /usr/local/bin/
 # The ROCm libraries CTranslate2 loads, then the same libraries as the NVIDIA image.
 RUN apt-get update && apt-get install -y --no-install-recommends \
