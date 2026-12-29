@@ -19,6 +19,9 @@ lock = Path(os.environ["FAKE_LOCK"])
 IDLE = int(os.environ["VOICE_IDLE_SECONDS"])
 silence = lock.with_name("silence.wav")
 failures = []
+# Voice mode with the microphone muted at the start; the factory default is tested apart.
+MUTED = """try { if (!localStorage.getItem('voice-assistant.start-muted'))
+  localStorage.setItem('voice-assistant.start-muted', 'on'); } catch {}"""
 # Count every request for the microphone and keep every track it hands out.
 HOOK = """
 (() => {
@@ -106,6 +109,7 @@ try:
             f"--use-file-for-fake-audio-capture={silence}",
             "--autoplay-policy=no-user-gesture-required"])
         context = browser.new_context(permissions=["microphone"])
+        context.add_init_script(MUTED)
 
         def open_page():
             page = context.new_page()
@@ -202,7 +206,43 @@ try:
         page.wait_for_timeout(2000)
         check("Reconnect leaves the mic off", off(page) and mic(page)["calls"] == calls, str(mic(page)))
 
+        def fresh_browser(before=""):
+            other = browser.new_context(permissions=["microphone"])
+            if before:  # what an earlier release left behind, set once
+                other.add_init_script(f"if (!sessionStorage.seeded) {{ sessionStorage.seeded = 1; {before} }}")
+            tab = other.new_page()
+            tab.add_init_script(HOOK)
+            tab.on("pageerror", lambda e: errors.append(str(e)))
+            tab.goto(url)
+            connected(tab)
+            return other, tab
+
+        other, tab = fresh_browser()
+        check("a new browser starts in voice mode, listening",
+              wait(tab, "() => window.__tracks.some((t) => t.readyState === 'live')", 10000)
+              and tab.get_attribute("body", "data-mode") == "voice"
+              and tab.get_attribute("#mute", "data-mic-state") == "listening")
+        tab.reload()
+        check("and still does on the next visit",
+              wait(tab, "() => window.__tracks.some((t) => t.readyState === 'live')", 30000))
+        tab.click("#mute")
+        tab.click("#new-chat")
+        check("a new chat starts as the settings say",
+              wait(tab, "() => window.__tracks.some((t) => t.readyState === 'live')", 30000))
+        other.close()
+        for before, listens, name in [
+            ("localStorage.setItem('voice-assistant.sidebar', 'open')", False,
+             "someone who never asked for the mic at start stays muted"),
+            ("localStorage.setItem('voice-assistant.mic-start', 'on')", True,
+             "someone who did still starts listening"),
+        ]:
+            other, tab = fresh_browser(before)
+            tab.wait_for_timeout(3000)
+            check(name, (mic(tab)["live"] == 1) == listens, str(mic(tab)))
+            other.close()
+
         denied = browser.new_context()
+        denied.add_init_script(MUTED)
         fresh = denied.new_page()
         fresh.add_init_script(HOOK)
         fresh.goto(url)

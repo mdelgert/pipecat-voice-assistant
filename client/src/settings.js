@@ -77,7 +77,11 @@ export function createSettings({ changed }) {
     }
   };
   const field = (label, input) => el("label", { className: "field" }, el("span", {}, label), input);
-  const box = (input, label) => el("label", { className: "check" }, input, ` ${label}`);
+  /** Every on/off setting is this switch: see docs/DESIGN.md. */
+  const toggle = (input, label) => {
+    input.setAttribute("role", "switch");
+    return el("label", { className: "switch" }, el("span", {}, label), input);
+  };
 
   function readiness(p) {
     if (!p.model) return ["warn", "Needs a model"];
@@ -112,7 +116,7 @@ export function createSettings({ changed }) {
       more.hidden = true;
       inputs.url.focus();
     };
-    const off = box(inputs.off, "Sends data off this computer, even though its address is local");
+    const off = toggle(inputs.off, "Sends data off this computer, even though its address is local");
     off.hidden = !loopback(p.base_url);
     inputs.url.addEventListener("input", () => (off.hidden = !loopback(inputs.url.value)));
     const key = field("API key", inputs.key);
@@ -180,7 +184,7 @@ export function createSettings({ changed }) {
       el("summary", {}, el("span", { className: "what" },
         el("b", {}, p.model ? `${p.name} · ${p.model}` : p.name), badge)),
       ...fields.model, ...fields.connection, forget,
-      box(enabled, "Offer in chats"),
+      toggle(enabled, "Offer in chats"),
       el("div", { className: "actions" },
         button("Save", async () => {
           await save();
@@ -502,7 +506,7 @@ export function createSettings({ changed }) {
         el("span", { className: "what" }, el("b", {}, server.name), summary, badge),
         action),
       blocked,
-      el("label", { className: "check" }, enabled, " Enabled"),
+      toggle(enabled, "Enabled"),
       url, token, useToken,
       server.command ? el("p", { className: "hint" }, `Runs the command ${server.command} (see mcp.json)`) : null,
       tools,

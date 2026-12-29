@@ -19,6 +19,9 @@ HERE = Path(__file__).resolve().parent
 PYTHON = str(HERE.parent / "server/.venv/bin/python")
 CONFIG = Path(os.environ["VOICE_CONFIG_DIR"])
 failures = []
+# Voice mode with the microphone muted at the start; the factory default is tested apart.
+MUTED = """try { if (!localStorage.getItem('voice-assistant.start-muted'))
+  localStorage.setItem('voice-assistant.start-muted', 'on'); } catch {}"""
 
 
 def check(name, ok, detail=""):
@@ -60,6 +63,7 @@ try:
             "--autoplay-policy=no-user-gesture-required"])  # fmt: skip
         context = browser.new_context(permissions=["microphone"],
                                       viewport={"width": 1280, "height": 860})
+        context.add_init_script(MUTED)
         page = context.new_page()
         errors, asked, answers = [], [], [True]
         page.on("pageerror", lambda e: errors.append(str(e)))
@@ -72,7 +76,7 @@ try:
 
         def ready():
             page.wait_for_selector("body[data-phase=ready]", timeout=60000)
-            page.wait_for_selector("#mute:not([disabled])", timeout=30000)
+            page.wait_for_selector("#voice-mode:not([disabled])", state="attached", timeout=30000)
 
         def settings(tab):
             if not page.is_visible("#settings-open"):  # on a phone, in the sidebar
@@ -317,23 +321,37 @@ try:
             "t => document.querySelector('#i-text').value === t", arg=original)
         check("reset restores it", True)
 
-        print("--- microphone at connect")
+        print("--- starting modes")
         page.click("[role=tab][data-tab=voice]")
-        check("startup is muted by default", not page.is_checked("#mic-start")
-              and page.get_attribute("body", "data-mic") == "off")
-        page.check("#mic-start")
+        voice, muted = page.locator("#start-voice"), page.locator("#start-muted")
+        check("both are switches", page.get_by_role("switch", name="Start in voice mode").count() == 1
+              and page.get_by_role("switch", name="Start with microphone muted").count() == 1)
+        check("every checkbox in Settings is a switch",
+              page.locator("#settings input[type=checkbox]:not([role=switch])").count() == 0)
+        check("voice mode by default", voice.is_checked())
+        muted.focus()
+        page.keyboard.press("Space")
+        check("a switch works from the keyboard", not muted.is_checked())
         page.click("#settings-done")
         page.reload()
         ready()
         page.wait_for_selector("body[data-mic=on]", timeout=20000)
-        check("once ticked, a new connection starts with the microphone on", True)
+        check("unmuted at start: a new page listens", page.get_attribute("#mute", "data-mic-state")
+              in ("listening", "speaking"))
         settings("voice")
-        page.uncheck("#mic-start")
+        muted.check()
+        voice.uncheck()
         page.click("#settings-done")
         page.reload()
         ready()
         time.sleep(2)
-        check("unticked, it is muted again", page.get_attribute("body", "data-mic") == "off")
+        check("text mode at start: no microphone", page.get_attribute("body", "data-mode") == "text"
+              and page.is_hidden("#mute") and page.get_attribute("body", "data-mic") == "off")
+        page.click("#voice-mode")
+        check("entering voice mode keeps it muted", page.get_attribute("#mute", "data-mic-state") == "muted")
+        settings("voice")
+        voice.check()
+        page.click("#settings-done")
 
         page.set_viewport_size({"width": 390, "height": 760})
         time.sleep(0.5)

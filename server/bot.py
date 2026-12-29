@@ -63,7 +63,15 @@ from speech import (
     voice_settings,
 )
 from store import Store
-from transcript import Hear, Recorder, Reply, TypedTurns, past_messages
+from transcript import (
+    Hear,
+    Recorder,
+    Reply,
+    SpeakFrame,
+    SpeechGate,
+    TypedTurns,
+    past_messages,
+)
 from web import add_api, add_page
 
 CLIENT_DIR = ROOT / "client" / "dist"
@@ -168,6 +176,7 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
     hear.already(context.get_messages())
     gate = MicGate()
     mic = MicSession(IDLE_SECONDS)
+    speech = SpeechGate(body.get("speak") is not False)  # False: the page is in text mode
     pipeline = Pipeline(
         [
             transport.input(),
@@ -178,6 +187,7 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
             llm,
             Reply(recorder),
             tts,
+            speech,
             transport.output(),
             assistant_aggregator,
         ]
@@ -284,7 +294,8 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
 
     @llm.event_handler("on_function_calls_started")
     async def on_tools_started(llm, calls):
-        await worker.queue_frames([TTSSpeakFrame("One moment.", append_to_context=False)])
+        if speech.speak:
+            await worker.queue_frames([TTSSpeakFrame("One moment.", append_to_context=False)])
 
     @llm.event_handler("on_error")
     async def on_llm_error(llm, error):
@@ -305,6 +316,8 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
     @worker.rtvi.event_handler("on_client_ready")
     async def on_client_ready(rtvi):
         nonlocal connecting
+        if not speech.speak:
+            await worker.queue_frames([SpeakFrame(skip_tts=True)])
         await notify({"type": "session", "chat": recorder.chat, "provider": provider.public(),
                       "blocked": blocked})
         if not blocked:
@@ -339,6 +352,9 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
             elif request == mic_requests:  # not muted again while looking
                 mic.start()
                 gate.muted = False
+        elif message.type == "speak":
+            speech.speak = message.data.get("on") is True
+            await worker.queue_frames([SpeakFrame(skip_tts=not speech.speak)])
         elif message.type == "set-voice" and message.data.get("voice") in VOICES:
             chosen = message.data["voice"]
             logger.info(f"Voice set to {chosen}")

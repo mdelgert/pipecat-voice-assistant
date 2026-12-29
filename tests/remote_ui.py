@@ -17,6 +17,9 @@ BASE = f"https://{NAME}:{proxy_port}"
 USER, PASSWORD = "tester", "a long test password"
 SHOTS = Path(__file__).resolve().parent.parent / "logs/e2e"
 failures = []
+# Voice mode with the microphone muted at the start; the factory default is tested apart.
+MUTED = """try { if (!localStorage.getItem('voice-assistant.start-muted'))
+  localStorage.setItem('voice-assistant.start-muted', 'on'); } catch {}"""
 
 
 def check(name, ok, detail=""):
@@ -34,6 +37,7 @@ with sync_playwright() as p:
     context = browser.new_context(
         permissions=["microphone"], ignore_https_errors=True,
         viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True)  # fmt: skip
+    context.add_init_script(MUTED)
     page = context.new_page()
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))

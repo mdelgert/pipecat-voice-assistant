@@ -66,6 +66,10 @@ HOOK = """
 })();
 """
 
+
+# Voice mode with the microphone muted at the start; the factory default is tested apart.
+MUTED = """try { if (!localStorage.getItem('voice-assistant.start-muted'))
+  localStorage.setItem('voice-assistant.start-muted', 'on'); } catch {}"""
 with sync_playwright() as p:
     browser = p.chromium.launch(
         channel="chrome",
@@ -83,6 +87,7 @@ with sync_playwright() as p:
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.on("request", lambda r: hosts.add(r.url.split("/")[2] if "//" in r.url else r.url[:20]))
     page.add_init_script(HOOK)
+    page.add_init_script(MUTED)
     page.goto(url)
     # The page connects by itself; the mic takes a click.
     page.wait_for_selector("#mute:not([disabled])", timeout=30000)

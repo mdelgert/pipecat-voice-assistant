@@ -16,6 +16,9 @@ from playwright.sync_api import sync_playwright
 wav, log, url = Path(sys.argv[1]).resolve(), Path(sys.argv[2]), sys.argv[3]
 FAKE = ["--use-fake-device-for-media-stream", f"--use-file-for-fake-audio-capture={wav}%noloop"]
 failures = []
+# Voice mode with the microphone muted at the start; the factory default is tested apart.
+MUTED = """try { if (!localStorage.getItem('voice-assistant.start-muted'))
+  localStorage.setItem('voice-assistant.start-muted', 'on'); } catch {}"""
 
 # Keep the peer connection and record what the bot sends.
 HOOK = """
@@ -69,13 +72,15 @@ def log_since(mark):
     return log.read_bytes()[mark:].decode(errors="replace")
 
 
-def open_page(browser, **context):
+def open_page(browser, muted=True, **context):
     context = browser.new_context(**context)
     page = context.new_page()
     errors = []
     page.on("console", lambda m: m.type == "error" and errors.append(m.text))
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.add_init_script(HOOK)
+    if muted:
+        page.add_init_script(MUTED)
     return context, page, errors
 
 
@@ -172,6 +177,9 @@ with sync_playwright() as p:
           page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"))
     page.set_viewport_size({"width": 1000, "height": 720})
     page.screenshot(path=str(log.parent / "e2e" / "ui.png"))
+    time.sleep(0.5)  # the narrow window closed the sidebar, where Settings is
+    if not page.is_visible("#settings-open"):
+        page.click("#sidebar-toggle")
     page.click("#settings-open")
     page.screenshot(path=str(log.parent / "e2e" / "ui-settings.png"))
     browser.close()
@@ -209,6 +217,21 @@ with sync_playwright() as p:
     check("mic starts on the next click", started)
     check("notice cleared", not page.is_visible("#notice"))
     check("no page errors", not errors, errors)
+
+    print("--- factory defaults with the microphone refused")
+    context.close()
+    context, page, errors = open_page(browser, muted=False)
+    page.goto(url)
+    page.wait_for_selector("#notice", state="visible", timeout=30000)
+    check("it says how to recover, and that typing works",
+          "keep typing" in page.inner_text("#notice-text"), page.inner_text("#notice-text"))
+    check("still voice mode, muted", page.get_attribute("body", "data-mode") == "voice"
+          and page.get_attribute("#mute", "data-mic-state") == "muted")
+    page.fill("#input", "Say the word yes.")
+    page.wait_for_selector("#send:not([disabled])", timeout=30000)
+    page.press("#input", "Enter")
+    page.wait_for_selector(".message.assistant p", timeout=60000)
+    check("a typed message is answered", True)
     browser.close()
 
     print("--- unanswered permission prompt")

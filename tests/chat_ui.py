@@ -22,6 +22,9 @@ HERE = Path(__file__).resolve().parent
 PYTHON = str(HERE.parent / "server/.venv/bin/python")
 SHOTS = HERE.parent / "logs/e2e"
 failures = []
+# Voice mode with the microphone muted at the start; the factory default is tested apart.
+MUTED = """try { if (!localStorage.getItem('voice-assistant.start-muted'))
+  localStorage.setItem('voice-assistant.start-muted', 'on'); } catch {}"""
 
 
 def check(name, ok, detail=""):
@@ -116,6 +119,7 @@ with tempfile.TemporaryDirectory() as temporary, sync_playwright() as p:
             "--autoplay-policy=no-user-gesture-required"])  # fmt: skip
         context = browser.new_context(permissions=["microphone"],
                                       viewport={"width": 1280, "height": 820})
+        context.add_init_script(MUTED)
         page = context.new_page()
         errors = []
         page.on("pageerror", lambda e: errors.append(str(e)))
@@ -133,15 +137,21 @@ with tempfile.TemporaryDirectory() as temporary, sync_playwright() as p:
         print("--- typing, local model")
         check("history is open on a desktop", page.is_visible("#sidebar"))
         check("the mic starts muted", page.get_attribute("body", "data-mic") == "off"
-              and page.get_attribute("#mute", "data-mic-state") == "idle")
+              and page.get_attribute("#mute", "data-mic-state") == "muted")
         check("an empty chat says nothing", page.inner_text("#transcript").strip() == "")
         check("one model picker, in the composer", page.locator("select#provider").count() == 1
               and page.locator("#composer select").count() == 1 and page.locator("#top select").count() == 0)
-        check("Send waits for text", page.is_disabled("#send"))
+        check("with nothing typed, the far right is voice mode, not Send",
+              page.is_visible("#voice-mode") and page.is_hidden("#send") and page.is_hidden("#voice-exit"))
+        page.fill("#input", "   ")
+        check("spaces are not a message", page.is_hidden("#send") and page.is_visible("#voice-mode"))
         mic_at = page.locator("#mute").bounding_box()
         page.fill("#input", "one\ntwo\nthree")
         moved = page.locator("#mute").bounding_box()
-        check("the mic keeps its place as the message grows", mic_at == moved, f"{mic_at} {moved}")
+        check("the mic keeps its place as the message grows", mic_at["x"] == moved["x"]
+              and mic_at["y"] == moved["y"], f"{mic_at} {moved}")
+        check("typed text puts Send there, and leaving voice stays possible",
+              page.is_visible("#send") and page.is_hidden("#voice-mode") and page.is_visible("#voice-exit"))
         page.fill("#input", "")
         check("opening the page saves no chat", page.locator("#chats li").count() == 0)
         say(page, "What is two plus two? Answer with the number.")
@@ -215,7 +225,12 @@ with tempfile.TemporaryDirectory() as temporary, sync_playwright() as p:
         page.wait_for_function("() => document.querySelector('[data-name=notes] [role=status]').textContent === 'Saved.'")
         check("testing ran no tool", calls.read_text() == "")
         page.screenshot(path=str(SHOTS / "tools.png"))
+        # Wait for the new session: the old one still looks ready for a moment.
+        page.evaluate("""() => { window.__again = false; new MutationObserver(() => {
+            if (document.body.dataset.phase !== 'ready') window.__again = true; })
+            .observe(document.body, {attributes: true, attributeFilter: ['data-phase']}); }""")
         page.click("#settings-done")
+        page.wait_for_function("() => window.__again")
         connected(page)
         page.fill("#input", "x")  # Send is enabled once the tool servers have connected
         page.wait_for_selector("#send:not([disabled])", timeout=30000)
@@ -308,7 +323,46 @@ with tempfile.TemporaryDirectory() as temporary, sync_playwright() as p:
         check("the inline button mutes", page.get_attribute("body", "data-mic") == "off"
               and page.get_attribute("#mute", "data-mic-state") == "muted")
 
+        print("--- text mode")
+        metrics = HERE.parent / "logs/metrics.jsonl"
+
+        def spoken_work() -> int:
+            return metrics.read_text().count("Kokoro")
+
+        page.click("#mute")
+        page.fill("#input", "keep this draft")
+        page.click("#voice-exit")
+        check("leaving voice keeps the draft", page.input_value("#input") == "keep this draft")
+        check("and releases the microphone, hiding its button", page.is_hidden("#mute")
+              and page.get_attribute("body", "data-mode") == "text"
+              and page.get_attribute("body", "data-mic") == "off")
+        check("the messages stay", page.locator(".message").count() >= 2)
+        page.evaluate("""() => { window.__states = new Set(); new MutationObserver(() =>
+            window.__states.add(document.body.dataset.state)).observe(document.body,
+            {attributes: true, attributeFilter: ['data-state']}); }""")
+        time.sleep(3)  # anything already being said is over
+        before, count = spoken_work(), replies(page).count()
+        say(page, "What is the capital of Italy?")
+        check("a typed message is answered in text mode", answer(page, "rome"))
+        page.wait_for_function("() => document.body.dataset.state === 'listening'", timeout=30000)
+        time.sleep(3)
+        check("and nothing is spoken", "bot" not in page.evaluate("[...window.__states]")
+              and spoken_work() == before and replies(page).count() == count + 1
+              and page.evaluate("document.querySelector('#bot-audio').muted"))
+        page.press("#input", "Control+Shift+V")
+        check("the shortcut starts voice mode again", page.get_attribute("body", "data-mode") == "voice"
+              and page.is_visible("#mute"))
+        say(page, "And of Spain?")
+        check("a typed message in voice mode is spoken", answer(page, "madrid"))
+        page.wait_for_selector("#mute[data-mic-state=speaking]", timeout=30000)
+        page.click("#voice-mode")
+        check("leaving voice stops the speech", page.get_attribute("body", "data-mode") == "text"
+              and page.wait_for_function("() => document.body.dataset.state !== 'bot'"))
+
         print("--- restart and narrow window")
+        page.click("#voice-mode")
+        check("back in voice mode, still muted as the setting says",
+              page.get_attribute("#mute", "data-mic-state") == "muted")
         down_from = len(errors)  # the browser reports errors while the server is down
         bot("stop")
         page.wait_for_selector("body[data-phase=ended]", timeout=60000)
@@ -327,7 +381,7 @@ with tempfile.TemporaryDirectory() as temporary, sync_playwright() as p:
         check("on a phone the history starts closed", small.is_hidden("#sidebar"))
         check("nothing overflows sideways",
               small.evaluate("document.documentElement.scrollWidth <= innerWidth"))
-        for selector in ("#input", "#mute", "#send", "#provider"):
+        for selector in ("#input", "#mute", "#voice-mode", "#provider"):
             box = small.locator(selector).bounding_box()
             check(f"{selector} is on screen", box and box["x"] >= 0 and box["x"] + box["width"] <= 390
                   and box["y"] + box["height"] <= 760, str(box))
