@@ -221,7 +221,8 @@ The environment wins over the file.
 
 A new install starts with one server, a **clock** (`time`), so you can try "What time
 is it in Tokyo?" straight away. To talk to your coding agents, see
-**[Connect T3 Code](docs/T3_CODE.md)**.
+**[Connect T3 Code](docs/T3_CODE.md)**. To check the connection with a test server, see
+**[Run a test MCP server](docs/MCP_EVERYTHING.md)**.
 
 To add your own, in **Settings → MCP Servers**, choose
 **Add a server** and give its address: `http://127.0.0.1:port/mcp` for one on this
