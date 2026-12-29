@@ -8,6 +8,23 @@ browser, and you can talk or type over a reply to stop it. The model is Qwen in
 OpenAI-compatible server can be chosen per chat. It starts in voice mode with the
 microphone on; both are settings.
 
+![A chat in which the assistant checked a calendar and the weather with two tool calls](docs/images/chat.png)
+
+<table>
+  <tr>
+    <td width="43%"><img src="docs/images/confirm.png" alt="A dialog showing a tool and its arguments, with Deny and Allow once buttons"></td>
+    <td width="43%"><img src="docs/images/settings.png" alt="The Settings window on its Voice tab, with a voice picker and two switches"></td>
+    <td width="14%"><img src="docs/images/phone.png" alt="The page at phone size in voice mode, with a green microphone and sound wave"></td>
+  </tr>
+  <tr>
+    <td>A tool that can change something waits for your click</td>
+    <td>Voice, models, MCP servers and access in Settings</td>
+    <td>Voice mode on a phone</td>
+  </tr>
+</table>
+
+The calendar and weather tools shown are demo MCP servers; none are included.
+
 Built with [Pipecat](https://github.com/pipecat-ai/pipecat) for Omarchy (Arch
 Linux) with an NVIDIA GPU. Tested on an RTX 5080 (16 GB). An AMD Docker image
 exists but has not been tried on an AMD GPU.
