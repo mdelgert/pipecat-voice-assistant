@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **AMD GPUs:** the Docker image is tested on a Radeon AI PRO R9700, in a spoken
+  conversation too. It now uses CTranslate2 4.9.5, the version the NVIDIA image has:
+  about 30% faster there than 4.8.0, with 2.7 GiB of GPU memory instead of 1.6.
+  `tests/gpu_speech.py` checks speech recognition on a GPU.
 - **Adding a model:** an API key is asked for only where one is needed. An endpoint
   without one is ready as soon as it is saved, and one that wants a key says so.
 - **All of a service's models** are in an ordinary list, in the add form and in each

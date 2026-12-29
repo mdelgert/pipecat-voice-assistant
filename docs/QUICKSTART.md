@@ -2,7 +2,7 @@
 
 Two ways to run it. They keep **separate** settings and chats, and two copies need
 two ports. Both need Linux, an NVIDIA GPU and driver, and a language model (Ollama
-by default).
+by default). For an AMD GPU, use [Docker with `compose.amd.yaml`](DOCKER.md#amd-rocm).
 
 ## Native
 
@@ -27,7 +27,7 @@ To start at login instead: `./scripts/service.sh enable`, then
 
 ## Docker Compose
 
-Also needs the NVIDIA Container Toolkit ([details](DOCKER.md)). Run these in the
+For NVIDIA. Also needs the NVIDIA Container Toolkit ([details](DOCKER.md)). Run these in the
 project folder.
 
 | Task | Command |
