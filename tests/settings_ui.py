@@ -309,7 +309,7 @@ try:
         page.click("[role=tab][data-tab=instructions]")
         original = page.input_value("#i-text")
         check("the current instructions are shown", "voice assistant" in original
-              and "Never invent" in original)
+              and "never invent" in original)
         page.fill("#i-text", "End every reply with the word banana.")
         page.click("#i-save")
         page.wait_for_function("() => document.querySelector('#i-result').textContent === 'Saved.'")

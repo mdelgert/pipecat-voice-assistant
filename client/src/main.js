@@ -258,6 +258,7 @@ function serverMessage(message) {
 
 // The server is closing this session: signed out, or taken over elsewhere.
 async function sessionEnded(reason) {
+  micWanted = false; // like a dropped connection, it never comes back listening
   await end();
   await api("GET", "voices").catch(() => {}); // goes to the sign-in page if signed out
   fail(reason);

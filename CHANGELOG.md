@@ -17,6 +17,7 @@ A generic voice assistant with MCP tools.
   longer make the local model decline them or talk about tools.
 - **Stopping** during a voice session takes a second, not 36 and a forced kill; the
   page says the assistant is stopping.
+- **Reconnect** after the server ends a session no longer turns the microphone back on.
 - **Ollama:** `install.sh` offers to start it with the computer.
 - **Deploying:** `scripts/deploy.sh` updates the native and Docker copies on one
   computer with a backup, checks and rollback. Docker images carry their commit, and
