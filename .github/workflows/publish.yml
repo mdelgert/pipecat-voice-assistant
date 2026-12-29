@@ -29,7 +29,7 @@ jobs:
           - dockerfile: Dockerfile.amd
             suffix: -rocm
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/image
         with:
           dockerfile: ${{ matrix.dockerfile }}
