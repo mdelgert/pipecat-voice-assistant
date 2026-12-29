@@ -31,9 +31,10 @@ policy is a list of allowed licenses: anything else fails, and so does a package
 license. `GPL-2.0-only`, AGPL, SSPL, BUSL, non-commercial and proprietary licenses are not
 on it.
 
-`ignore-packages` holds the packages that break the policy today. They are open findings in
-the audit, not approvals. Without the list CI could never pass; with it, CI fails only on
-something new.
+`ignore-packages` holds the packages whose terms are not on the list and that are kept
+anyway. Their vendors permit redistribution, on conditions that the audit lists, with the
+one question still open. Being on the list is not proof of a violation, nor legal
+clearance. Without it CI could never pass; with it, CI fails only on something new.
 
 ## When a check fails
 

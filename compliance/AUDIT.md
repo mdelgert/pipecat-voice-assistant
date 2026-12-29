@@ -1,10 +1,13 @@
 # License and redistribution audit
 
-Date: 2026-12-29. Commit audited: `f22a085`. Published images examined: `2.1.0`
+Date: 2026-12-29. Commit audited: `f22a085`. Published images opened: `2.1.0`
 (`sha256:abc11ff5…`) and `2.1.0-rocm` (`sha256:152f283c…`) on ghcr.io.
 
-This is an engineering audit, not legal advice. It records what the files say and where
-terms appear to conflict. The items marked **Lawyer** need one before they are settled.
+Revised the same day against the vendors' own documents. The first version called both
+images an "unresolved conflict". That was too strong: see "What changed in the revision".
+
+This is an engineering audit, not legal advice. It records what the files and the vendors
+say. The items marked **Lawyer** need one before they are settled.
 
 ## Summary
 
@@ -13,62 +16,133 @@ terms appear to conflict. The items marked **Lawyer** need one before they are s
 | Use it yourself, or inside a company | Nothing found that prevents it. NVIDIA's agreement applies to the CUDA libraries. |
 | Use it commercially | No non-commercial license was found in any dependency or model. GPL duties begin when you give copies away. |
 | Publish or fork the source code | Fine under GPL-3.0. The third-party parts are small, and their notices are now complete. |
-| Publish the **NVIDIA** Docker image | **Unresolved conflict** (findings 1 and 2). It is being published today. |
-| Publish the **AMD** Docker image | **Unresolved conflict** (finding 2). It is being published today. |
+| Publish the Docker images | **NVIDIA and Intel both permit it**, on conditions (findings 1 and 2). The images published so far lack required notices (finding 5). One GPL question stays open (finding 1). |
 | Host it for others | The GPL has no network clause, so hosting alone does not require offering the server's source. The web page's JavaScript is sent to visitors and is GPL, so its source must be available to them. Settings links to this repository; a host that changes the page must link to its own source. |
 
-**Decision needed from the owner:** whether to keep publishing the two images while
-findings 1 and 2 are open. Until then, installing natively and building the image on your
-own computer avoid the question, because no combined copy is given to anyone.
+### How sure each point is
+
+| | What | Findings |
+|---|---|---|
+| **Confirmed failures** | The published images lack license texts and notices that MIT, BSD, Apache-2.0, ISC and Intel's license require, and do not say where the source of the GPL parts is. | 5 |
+| **Duties, met by the next release** | Ship the notices. Say where the source is and keep it available. Ship NVIDIA's and Intel's files unmodified, under their own terms. | 1, 2, 5, 8 |
+| **Unresolved** | Whether third-party GPL code and the proprietary libraries, loaded into one process, are one work under the GPL. No confirmed violation, and no clear permission. | 1, 2 |
+| **Not a problem** | GPL programs that only sit in the same image: Debian's and Ubuntu's tools, ROCgdb. | 1 |
+
+### The simplest compliant release
+
+1. Merge this change and publish a new release. The build stops if a notice is missing.
+2. With the owner's approval, remove the older tags from ghcr.io. Every tag there today
+   was built without the notices.
+3. Optional, the owner's decision: add a GPL section 7 permission to this project's own
+   code (finding 1). It costs nothing and settles the question for that code.
+
+Nothing found requires removing CUDA or MKL from the images, or a different way of
+distributing them. To remove the unresolved point too, get counsel's view or change the
+design (finding 1).
 
 ## Findings
 
-### 1. NVIDIA's libraries in a GPL-3.0 image — high — Lawyer
+### 1. NVIDIA's libraries in the NVIDIA image — medium — Lawyer, for one question
 
-The NVIDIA image contains `nvidia-cublas-cu12` 12.9.3.13, `nvidia-cuda-nvrtc-cu12` 12.9.86
-and `nvidia-cudnn-cu12` 9.29.0.40 (2.1 GB), and CTranslate2 contains the static CUDA
-runtime.
+**What is there.** `nvidia-cublas-cu12` 12.9.3.13, `nvidia-cuda-nvrtc-cu12` 12.9.86,
+`nvidia-cudnn-cu12` 9.29.0.40, and the CUDA runtime linked statically into CTranslate2.
 
-- NVIDIA allows redistribution of these files as part of an application with "material
-  additional functionality" (CUDA EULA 1.1.2 and Attachment A; cuDNN supplement, section
-  2: "the runtime files .so and .dll"). The image appears to meet that part.
-- NVIDIA also forbids using the SDK "in any manner that would cause it to become subject
-  to an open source software license" (CUDA EULA 1.2, item 5; cuDNN 2.5), and requires
-  that the application's terms be consistent with its own.
-- GPL-3.0 requires that a combined work be conveyed as a whole under the GPL (section
-  5c), without further restrictions (section 10). The program loads this project's GPL
-  code, Phonemizer, eSpeak NG, x264 and x265 (all GPL) and the CUDA libraries into one
-  process.
-- The GPL's System Library exception (section 1) may or may not cover CUDA. The question
-  is widely argued and this audit does not answer it.
+**NVIDIA permits redistributing them.** From the
+[CUDA 12.9 EULA](https://docs.nvidia.com/cuda/archive/12.9.1/eula/index.html), whose terms
+are also in the wheels, and the cuDNN license in its wheel:
 
-The owner can grant an additional permission (GPL section 7) for the code they hold the
-copyright to. They cannot grant it for eSpeak NG, Phonemizer, x264 or x265.
+| Clause | What it says | This image |
+|---|---|---|
+| 1.1.1 | You may distribute the listed parts "as incorporated in object code format into a software application" | They are part of the application |
+| 1.1.2 | The application has "material additional functionality" | Yes |
+| 1.1.2 | The parts "shall only be accessed by your application" | They are in its private Python environment |
+| 1.1.2 | Your terms are "consistent with" NVIDIA's | The notices now say that the GPL does not cover these files and that NVIDIA's terms do |
+| 1.2 | Not "as a stand-alone product"; notices kept | Yes |
+| 2.3 | Linux files may be redistributed if "not modified in any way" | Installed from NVIDIA's own wheels |
+| 2.6, Attachment A | Lists `libcudart_static.a`, `libcublas.so`, `libcublasLt.so`, `libnvblas.so`, `libnvrtc.so`, `libnvrtc-builtins.so`, and variations by version or architecture | All covered. The wheel's two `.alt` copies of NVRTC are not named there |
+| cuDNN supplement, 2 | "the runtime files .so and .dll" | Covered |
 
-Ways out, for a decision: leave CUDA out of the published image and have the container
-fetch it from PyPI on first start, as it does the models; publish no NVIDIA image and let
-users build it; or get counsel's view that the exception applies.
+**What is not a problem.** The GPL allows an
+["aggregate"](https://www.gnu.org/licenses/gpl-faq.html#MereAggregation) of separate
+programs "even when the licenses of the other software are nonfree or GPL-incompatible"
+(GPL-3.0 section 5, last paragraph). `bash`, `coreutils` and the other system programs
+are that. NVIDIA does the same: its `nvidia/cuda:12.9.1-base-ubuntu24.04` image holds
+`libcudart` beside GPL programs (`bash`, `coreutils`, `grep`, `sed`, `tar`), and the
+`runtime` image adds cuBLAS. This shows that sharing an image is normal. It does not
+answer the next question, because those programs do not load CUDA.
 
-**A smaller first step:** cuDNN looks unused. CTranslate2 4.9.5's build script sets
-`WITH_CUDNN=OFF`, and its library contains no reference to `libcudnn`. Removing the
-package would drop 1.1 GB and one proprietary agreement. It was not tried: this audit
-changes no dependency.
+**What is unresolved.** One Python process loads both kinds of code. Seen in the memory map
+of a running copy: `libespeak-ng`, `libx264`, `libx265`, `libctranslate2`, `libcublas` and
+`libcublasLt`. cuDNN and NVRTC were not loaded; cuBLAS can load NVRTC when it needs it.
 
-### 2. Intel MKL inside CTranslate2 — high — Lawyer
+| GPL part | License | Loaded by | Its own link to CUDA or MKL |
+|---|---|---|---|
+| This project | GPL-3.0-only | Python | Calls Faster-Whisper, which calls CTranslate2 |
+| Phonemizer 3.6.0 | GPL-3.0-or-later | `kokoro_onnx` (MIT) imports it | None |
+| eSpeak NG 1.52.0 | GPL-3.0-or-later | Phonemizer, through `ctypes` | None: needs only the C and C++ libraries |
+| x264, x265 | GPL-2.0-or-later | PyAV's `libavcodec` | None: need only the C and C++ libraries |
 
-PyPI says `ctranslate2` 4.9.5 is MIT and the wheel has no license file. Its
-`libctranslate2` also contains Intel oneMKL 2025.3, linked statically. The build scripts
-say so (`install_mkl.sh 2025.3`), and so do the strings in the library. The same string is
-in the ROCm wheel of the published AMD image.
+- **For a conflict:** the FSF says modules "designed to run linked together in a shared
+  address space" are "almost surely" one program, that
+  [static or dynamic linking makes no difference](https://www.gnu.org/licenses/gpl-faq.html#GPLStaticVsDynamic),
+  and that [containers do not change the answer](https://www.gnu.org/licenses/gpl-faq.html#AggregateContainers).
+  One work would have to be under the GPL as a whole (section 5c), without further
+  restrictions (section 10). NVIDIA forbids any use that would make its SDK "subject to an
+  open source software license" (1.2; cuDNN 2.5).
+- **Against:** no third-party GPL part links to, calls or was written for CUDA or MKL.
+  They are separate, unmodified files, joined only by this project's code and permissive
+  libraries. The FSF itself calls the line "a legal question, which ultimately judges will
+  decide".
+- **The System Library exception is a weak defense here.** The FSF says that libraries
+  [shipped with the program](https://www.gnu.org/licenses/gpl-faq.html#WindowsRuntimeAndGPL)
+  "won't be eligible for this exception anymore". It fits the driver's `libcuda` better,
+  which comes from the host and is not in the image.
+- NVIDIA lets you "develop and test applications released under" open source licenses
+  (1.1.6). That sentence does not mention distribution.
 
-- The Intel Simplified Software License allows commercial use and redistribution in
-  binary form, provided its text goes with the copies. **Fixed here:** the text is now in
-  the images.
-- It also forbids reverse engineering and any modification. That is a further restriction
-  in the sense of GPL-3.0 section 10, so the conflict in finding 1 exists here too, in
-  **both** images.
+**This project's own code is not the obstacle.** A copyright holder
+[does not violate their own license](https://www.gnu.org/licenses/gpl-faq.html#DeveloperViolate),
+and git shows one human author. People who pass the image on do need permission, which the
+owner can give with the FSF's
+[section 7 text](https://www.gnu.org/licenses/gpl-faq.html#GPLIncompatibleLibs). The owner
+cannot give it for Phonemizer, eSpeak NG, x264 or x265. It is not added here, because it
+changes the terms of the project.
 
-Ways out: a CTranslate2 built without MKL (its ARM wheel uses OpenBLAS), or counsel's view.
+**If certainty is wanted later:** run Phonemizer and eSpeak NG as a separate program and use
+a PyAV without x264 and x265, or have the container fetch CUDA on first start (the AMD
+image would still hold MKL). cuDNN also looks unused: CTranslate2 is built with
+`WITH_CUDNN=OFF` and does not mention it. Removing it saves 1.1 GB and one agreement. None
+of this was tried.
+
+### 2. Intel MKL inside CTranslate2 — medium — same open question as finding 1
+
+PyPI says `ctranslate2` is MIT and the wheel has no license file. Its `libctranslate2` also
+contains Intel oneMKL, linked statically: 2025.3 in 4.9.5 (NVIDIA image), according to the
+build script and the library's own strings. The AMD image's 4.8.0 contains it too; its
+version was not established.
+
+**Intel permits this use.** Its
+[oneMKL license FAQ](https://www.intel.com/content/www/us/en/developer/articles/tool/onemkl-license-faq.html)
+says so directly:
+
+> Is including this library in a publicly-available container such as Docker\* allowed?
+> Yes, you can include oneMKL in a public container.
+
+It also says there are "no royalty fees" and "no redistribution limits". It calls itself
+"general guidance", is dated 2019-12-11, and defers to the Intel Simplified Software
+License. That license (October 2022, in the `mkl` 2025.3.1 package) allows use and
+redistribution in binary form if you:
+
+- reproduce the copyright notice and the terms. The published images do not do this for
+  MKL. **Fixed here**;
+- do not use Intel's name to endorse a product;
+- do not modify, reverse engineer or decompile it.
+
+So nothing is wrong between this project and Intel once the notice is there. The last
+condition is not in the GPL. It matters only if MKL and third-party GPL code are one work:
+the open question of finding 1, in **both** images. The FAQ does not mention the GPL.
+
+If certainty is wanted: a CTranslate2 built without MKL (its ARM wheel uses OpenBLAS).
 
 ### 3. PyAV is GPL in practice, not BSD — medium
 
@@ -87,24 +161,41 @@ its GPL list (`patches/ffmpeg.patch`, tag `9.1-2`).
   patent pools. **Lawyer**, for commercial distribution. The application itself sends
   only audio, as Opus.
 
-### 4. OpenSSL 1.1.1 inside OpenCV — medium — Lawyer
+### 4. OpenSSL 1.1.1 and Intel IPP inside OpenCV — low
 
-`opencv-python-headless` 4.14.0.94 contains OpenSSL 1.1.1k. The old OpenSSL license has an
-advertising clause that the FSF considers incompatible with the GPL. Pipecat's WebRTC
-transport imports `cv2`, so it shares a process with GPL code. Its acknowledgement is now
-in the notices. OpenSSL 1.1.1k also no longer gets upstream security fixes. Only an
-upstream change, or a build without it, removes this.
+`opencv-python-headless` 4.14.0.94 contains OpenSSL 1.1.1k, whose old license the FSF
+considers incompatible with the GPL, and Intel's IPP, under the same license as MKL. Both
+notices are in the wheel, so also in the published images.
 
-### 5. Images published without license texts — high — fixed for the next release
+No conflict was found, because the assistant does not load it. Pipecat's WebRTC transport
+imports `cv2` only to convert a video frame, and the assistant uses only audio. It was
+absent from the running process. It is a separate library in the same image. That would
+change if video were added. OpenSSL 1.1.1k no longer gets upstream security fixes.
 
-The published images `2.1.0` and `2.1.0-rocm` contain GPL software but no copy of the GPL,
-no notices from this project, and no license text for `ctranslate2`, `espeakng-loader`,
-`loguru`, `sentencex` and `tokenizers`. GPL-3.0 (sections 4 and 6), MIT, BSD, Apache-2.0
-and ISC all require them. The page also sent browsers bundled JavaScript without its
+### 5. Images published without required notices — high — fixed for the next release
+
+**This is the confirmed failure.** The images `2.1.0` and `2.1.0-rocm` lack:
+
+- the license text of `ctranslate2`, `loguru`, `sentencex` and `tokenizers`, and of the
+  libraries bundled inside `av`. MIT, BSD, Apache-2.0 and ISC require it;
+- Intel's notice for MKL;
+- this project's `LICENSE`, copyright notice and third-party notices;
+- any directions to the source of the GPL parts (GPL-3.0 section 6).
+
+They do contain the text of the GPL, in `/usr/share/common-licenses` and with Phonemizer,
+though nothing connects it to this project or to eSpeak NG. `espeakng-loader` has no
+license text either (finding 7). The page also sent browsers bundled JavaScript without its
 notices, and `swagger-ui-bundle.js` pointed to a file that was not there.
 
-This change adds all of them, and CI now fails if one is missing. **Still to do:** publish
-a new release, then remove or replace the older tags on ghcr.io, which stay as they are.
+`publish.yml` pushes on each version tag and on manual runs from `master`. The registry
+held four builds for each kind of card when this was checked: `2.1.0`, `latest`, and two
+others tagged by commit. No build step in any of the eight copies the notices. There is no
+`2.0.0` image. Any build made before this change is merged has the same fault.
+
+This change adds everything above, and an image is no longer pushed if one is missing.
+**Still to do:** publish a new release, then remove the older tags, with the owner's
+approval. GPL-3.0 section 8 restores the rights of someone who stops a violation, subject
+to its time limits.
 
 ### 6. Where Kokoro's training data came from — medium — Lawyer, for commercial use
 
@@ -125,14 +216,17 @@ license on 2025-11-01. The library and data inside are eSpeak NG 1.52.0, GPL-3.0
 which is compatible. Ask the author to confirm that 0.2.4 is covered, or wait for a
 release that says so.
 
-### 8. Offering the source of GPL parts — medium — Lawyer
+### 8. Offering the source of GPL parts — low
 
 The notices now say where the exact source of each GPL and LGPL part is. GPL-3.0 section
-6(d) allows another party's server, with clear directions. GPL-2.0 section 3, which covers
-some Debian packages that are GPL-2.0-only, speaks of access "from the same place".
-Pointing at Debian's archive is common practice, but it is not certain to be enough. The
-stricter options are to mirror the sources or make a written offer. This audit makes no
-such offer in the owner's name.
+6(d) allows another party's server with clear directions, and the FSF
+[confirms it](https://www.gnu.org/licenses/gpl-faq.html#SourceAndBinaryOnDifferentSites).
+The duty that remains: the source must stay available for as long as the images are.
+
+GPL-2.0 section 3, which covers some Debian packages that are GPL-2.0-only, speaks of access
+"from the same place". Pointing at Debian's archive is common practice, but less clearly
+enough. The stricter options are to mirror the sources or make a written offer. This audit
+makes no such offer in the owner's name.
 
 ### 9. What an image contains depends on the day it is built — low
 
@@ -140,16 +234,26 @@ The base images use moving tags (`python:3.14-slim-bookworm`), `apt-get` takes c
 packages, and `uvx mcp-server-time` takes the newest dependencies, outside `uv.lock`. A
 committed list cannot describe that, so each build writes its own SBOM.
 
-### 10. The image label is incomplete — low
+### 10. The image label was incomplete — low — fixed for the next release
 
-`org.opencontainers.image.licenses` says `GPL-3.0-only`. That is true of this project's
-code and not of everything in the image. It was left alone, because the right value
-depends on findings 1 and 2.
+`org.opencontainers.image.licenses` said `GPL-3.0-only` for the whole image, which could be
+read as putting NVIDIA's and Intel's files under the GPL. It now says
+`GPL-3.0-only AND LicenseRef-Third-Party-Notices`.
 
 ### 11. More in the AMD image than it needs — low
 
 `rocm/dev-ubuntu-24.04` is a development image. It brings ROCgdb (GPL-3.0), compilers,
 headers and samples, and so more source to account for. A runtime base would be smaller.
+
+## What changed in the revision
+
+- "Unresolved conflict" for both images is withdrawn. The first version did not cite
+  Intel's FAQ and did not separate programs that share an image from code that shares a
+  process.
+- "No copy of the GPL" in the published images was wrong. The other missing notices were
+  confirmed again.
+- OpenCV was said to share a process with GPL code. It is not loaded.
+- Added: Intel IPP inside OpenCV, and the registry's contents.
 
 ## What was checked
 
@@ -171,7 +275,7 @@ or weak copyleft: `certifi`, `tqdm` (MPL-2.0), `num2words`, `soundfile`'s libsnd
 
 - **Pipecat** 1.19.0: BSD-2-Clause, © Daily. Its `pipecat-ai-prebuilt` 1.7.0 contains
   another web client with the Geist font (OFL-1.1) and Daily's library, with its own notices.
-- **Faster-Whisper** 1.2.1: MIT. **CTranslate2**: finding 2. **ONNX Runtime** 1.32.0: MIT,
+- **Faster-Whisper** 1.2.1: MIT. **CTranslate2**: findings 1 and 2. **ONNX Runtime** 1.32.0: MIT,
   with its third-party notices.
 
 ### JavaScript (`client/package-lock.json`)
@@ -233,6 +337,8 @@ The terms were read on the audit date. They change, and nothing here watches the
 - Wheels for Windows, macOS and ARM. Only Linux x86-64 was opened.
 - Debian and Ubuntu packages one by one. Their own copyright files are relied on.
 - Trademarks and export rules.
+- The published images other than `2.1.0` and `2.1.0-rocm`: only their build history was
+  read.
 
 ## How it was done
 
@@ -241,3 +347,9 @@ packages were then opened inside the images, because registry data misses what a
 bundles: license files, the wheels' own SBOMs, library names, FFmpeg's `avcodec_license()`
 and `avcodec_configuration()`, and strings in `libctranslate2`. Upstream claims were checked
 at the matching tag. [README.md](README.md) says how to repeat it.
+
+The vendor and FSF pages were read on 2026-12-29. gnu.org did not answer that day, so its FAQ
+was read from the [Internet Archive's copy of 2026-12-24](https://web.archive.org/web/20261224061503/https://www.gnu.org/licenses/gpl-faq.html).
+Linking was checked from each library's list of needed libraries, the imports in the
+installed packages, and the memory map of one running copy of the NVIDIA image. The AMD
+image was not run.

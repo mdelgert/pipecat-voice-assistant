@@ -401,5 +401,5 @@ updates. An advisory with no fix is accepted only in that script, with its reaso
 Copyright (c) 2026 Matthew Elgert. Licensed under the
 [GNU General Public License, version 3](LICENSE). Third-party code is listed in
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The Docker images also contain
-proprietary NVIDIA and Intel libraries: see the [license audit](compliance/AUDIT.md) before
-you redistribute one.
+proprietary NVIDIA and Intel libraries, which their makers allow to be passed on under
+conditions: see the [license audit](compliance/AUDIT.md) before you redistribute one.

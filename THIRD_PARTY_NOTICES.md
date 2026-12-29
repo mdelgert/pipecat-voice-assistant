@@ -43,10 +43,13 @@ The images contain programs under the GPL and LGPL. Their source is public:
 
 - This software contains NVIDIA libraries (cuBLAS, cuDNN, NVRTC and the CUDA runtime),
   © NVIDIA Corporation, under NVIDIA's own license agreements. They are not open source.
-  The agreements are in the `nvidia_*.dist-info/licenses` folders.
+  The agreements are in the `nvidia_*.dist-info/licenses` folders. The GPL does not cover
+  these files. NVIDIA lets them be passed on unmodified, as part of this application and
+  not on their own.
 - This software contains the Intel® oneAPI Math Kernel Library, © Intel Corporation, under
   the [Intel Simplified Software License](compliance/licenses/intel-mkl.txt). It is not
-  open source.
+  open source, and the GPL does not cover it. It may be passed on unmodified, with that
+  license. OpenCV contains Intel® Integrated Performance Primitives under the same license.
 - This product includes software developed by the OpenSSL Project for use in the OpenSSL
   Toolkit (<http://www.openssl.org/>), and cryptographic software written by Eric Young
   (eay@cryptsoft.com).
@@ -269,7 +272,7 @@ Some are for development or for Windows only, and are not in the images.
 | nvidia-cudnn-cu12 | 9.29.0.40 | pypi | LicenseRef-NVIDIA-Proprietary |
 | onnxruntime | 1.32.0 | pypi | MIT |
 | openai | 3.76.1 | pypi | Apache-2.0 |
-| opencv-python-headless | 4.14.0.94 | pypi | Apache-2.0 AND MIT AND LGPL-2.1-or-later AND OpenSSL |
+| opencv-python-headless | 4.14.0.94 | pypi | Apache-2.0 AND MIT AND LGPL-2.1-or-later AND OpenSSL AND LicenseRef-Intel-Simplified |
 | opentelemetry-api | 1.46.2 | pypi | Apache-2.0 |
 | opentelemetry-exporter-http-transport | 0.67b2 | pypi | Apache-2.0 |
 | opentelemetry-exporter-otlp-common | 0.67b2 | pypi | Apache-2.0 |

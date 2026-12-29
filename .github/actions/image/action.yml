@@ -16,7 +16,7 @@ runs:
         docker build --file "$DOCKERFILE" --tag voice:ci \
           --build-arg VOICE_COMMIT="$GITHUB_SHA" \
           --label org.opencontainers.image.source="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
-          --label org.opencontainers.image.licenses=GPL-3.0-only .
+          --label org.opencontainers.image.licenses="GPL-3.0-only AND LicenseRef-Third-Party-Notices" .
     - name: The libraries and modules load in the image # speech.py needs a GPU
       shell: bash
       run: docker run --rm --entrypoint bash voice:ci -c 'cd /app/server && .venv/bin/python -c "import faster_whisper, ctranslate2, kokoro_onnx, onnxruntime, access, llm, mcp_tools, serve, web"'

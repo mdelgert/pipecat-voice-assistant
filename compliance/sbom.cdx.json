@@ -2453,7 +2453,7 @@
       "version": "4.14.0.94",
       "licenses": [
         {
-          "expression": "Apache-2.0 AND MIT AND LGPL-2.1-or-later AND OpenSSL"
+          "expression": "Apache-2.0 AND MIT AND LGPL-2.1-or-later AND OpenSSL AND LicenseRef-Intel-Simplified"
         }
       ],
       "purl": "pkg:pypi/opencv-python-headless@4.14.0.94"

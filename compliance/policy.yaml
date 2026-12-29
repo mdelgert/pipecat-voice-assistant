@@ -25,12 +25,13 @@ allow:
 require-license: true
 require-known-license: true
 
-# Packages that break this policy today and are kept while the question is open. This is
-# a list of unresolved findings, not of approvals: each entry is explained in
-# compliance/AUDIT.md. Do not add one without the owner's agreement.
+# Packages with terms outside the list above, kept on purpose. This is not a list of
+# violations: the vendors permit redistribution, on conditions. They stay named here so
+# that nobody adds another without looking. The conditions, and the GPL question that is
+# still open, are in compliance/AUDIT.md. Do not add one without the owner's agreement.
 ignore-packages:
-  - nvidia-cublas-cu12 # finding 1: NVIDIA proprietary
-  - nvidia-cuda-nvrtc-cu12 # finding 1
-  - nvidia-cudnn-cu12 # finding 1
+  - nvidia-cublas-cu12 # finding 1: NVIDIA's EULA, Attachment A
+  - nvidia-cuda-nvrtc-cu12 # finding 1: the same
+  - nvidia-cudnn-cu12 # finding 1: cuDNN supplement, section 2
   - ctranslate2 # findings 1 and 2: contains Intel MKL and NVIDIA's CUDA runtime
-  - opencv-python-headless # finding 4: contains OpenSSL 1.1.1
+  - opencv-python-headless # finding 4: contains OpenSSL 1.1.1 and Intel IPP; not loaded
