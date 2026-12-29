@@ -8,8 +8,11 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.amd
+      args:
+        VOICE_COMMIT: ${VOICE_COMMIT:-} # shown in Settings
     image: pipecat-voice-assistant-rocm
     restart: unless-stopped
+    stop_grace_period: 40s # an approved change may take 30 seconds to finish
     network_mode: host
     devices:
       - /dev/kfd

@@ -11,6 +11,7 @@ import uuid
 from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager
 
+import uvicorn
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from pipecat.runner.types import SmallWebRTCRunnerArguments
@@ -37,6 +38,20 @@ def ice_servers(value: str) -> list[dict]:
             raise ValueError("PIPECAT_ICE_SERVERS: each server needs urls, and may have "
                              "username and credential")
     return servers
+
+
+def run(app, on_stop: Callable[[], Awaitable[None]], **options) -> None:
+    """Serve until told to stop, ending the voice session first.
+
+    Uvicorn waits for running requests and their background tasks, and a session is
+    one: left alone it would wait until the page hung up, or stop.sh killed us.
+    """
+    class Server(uvicorn.Server):
+        async def shutdown(self, sockets=None):
+            await on_stop()
+            await super().shutdown(sockets)
+
+    Server(uvicorn.Config(app, **options)).run()
 
 
 def create_app(run_session: Callable[..., Awaitable[None]], ice: str = "") -> FastAPI:

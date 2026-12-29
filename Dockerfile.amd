@@ -50,6 +50,10 @@ COPY --chown=app:app --from=client /client/dist client/dist
 RUN mkdir -p models logs
 ENV VOICE_CONFIG=/data/config/config.env VOICE_CONFIG_DIR=/data/config \
     VOICE_DATA_DIR=/data/chats PYTHONUNBUFFERED=1 LD_LIBRARY_PATH=/opt/rocm/lib
+# Last, so that a new commit does not rebuild anything above.
+ARG VOICE_COMMIT=""
+ENV VOICE_COMMIT=$VOICE_COMMIT
+LABEL org.opencontainers.image.revision=$VOICE_COMMIT
 HEALTHCHECK --interval=30s --start-period=15m \
   CMD bash -c 'source /app/env.sh; curl -s -o /dev/null "http://$LOCAL_HOST:$PORT/client/"'
 ENTRYPOINT ["/app/scripts/docker_entry.sh"]
