@@ -282,6 +282,8 @@ class Providers:
             _write_json(self._secrets, secrets)
 
 
+# What a new install starts with, as in mcp.example.json: a clock, which only reads.
+DEFAULT_SERVERS = {"time": {"command": "uvx", "args": ["mcp-server-time==2026.12.25"]}}
 RETIRED = ("allow", "confirm")  # the per-tool permission lists of earlier versions
 
 
@@ -312,6 +314,14 @@ class ToolServers:
     def server(self, name: str):
         """The server as configured, ready to connect to."""
         return parse_server(name, self.entry(name))
+
+    def add_default(self) -> bool:
+        """Start a new install with the clock. A file that exists, even one with no
+        servers left in it, or one named in MCP_CONFIG, is the owner's choice."""
+        if self.path.exists() or os.getenv("MCP_CONFIG"):
+            return False
+        _write_json(self.path, {"mcpServers": DEFAULT_SERVERS})
+        return True
 
     def migrate(self) -> list[str]:
         """Take the retired per-tool lists out of the file, keeping the original beside it.

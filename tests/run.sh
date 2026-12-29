@@ -18,6 +18,8 @@ unset LLM_BASE_URL LLM_MODEL LLM_API_KEY MCP_CONFIG VOICE_HOST VOICE_HOSTS
 source "$ROOT/env.sh"
 export HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1
 cd "$ROOT"
+# No MCP servers, not even the default clock: each suite adds its own.
+mkdir -p -m 700 "$VOICE_CONFIG_DIR" && echo '{"mcpServers": {}}' >"$VOICE_CONFIG_DIR/mcp.json"
 mkdir -p logs/e2e logs/fake-bin
 # A locked screen switches the microphone off, so no suite may see the real one.
 cp tests/bin_hyprctl logs/fake-bin/hyprctl && chmod +x logs/fake-bin/hyprctl

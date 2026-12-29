@@ -39,7 +39,7 @@ env_file() {
 }
 
 compose() {
-  docker compose -p "$C2_PROJECT" --env-file "$(env_file)" \
+  TZ="${TZ:-$(timedatectl show -p Timezone --value 2>/dev/null || true)}" docker compose -p "$C2_PROJECT" --env-file "$(env_file)" \
     --project-directory "$C1_DIR" -f "$C1_DIR/compose.yaml" "$@"
 }
 

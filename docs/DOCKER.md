@@ -5,7 +5,7 @@ There are two images, built from the same code:
 | GPU | Dockerfile | Compose file | Language model | Tested |
 |---|---|---|---|---|
 | NVIDIA | `Dockerfile` | `compose.yaml` | Ollama by default | Yes, RTX 5080 |
-| AMD | `Dockerfile.amd` | `compose.amd.yaml` | Your own OpenAI-compatible server | Yes, Radeon AI PRO R9700 |
+| AMD | `Dockerfile.amd` | `compose.amd.yaml` | Ollama by default | Yes, Radeon AI PRO R9700 |
 
 For AMD, go to [AMD (ROCm)](#amd-rocm). The sections before it are for NVIDIA,
 though the everyday commands, settings, volumes and networking apply to both (add
@@ -22,7 +22,7 @@ page. It keeps Python, Node and the speech models out of the host.
   [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html)
   with its CDI spec (`docker info` should list `cdi: nvidia.com/gpu=all`; if not,
   `sudo nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml`).
-- Docker with Compose v2.
+- Docker 28.3 or newer, with Compose v2.
 - A language model: Ollama on the host, the optional Ollama container, or a
   provider set up in the page.
 
@@ -32,7 +32,20 @@ page. It keeps Python, Node and the speech models out of the host.
 bash -c "$(curl -fsSL https://raw.githubusercontent.com/mdelgert/pipecat-voice-assistant/master/scripts/get-docker.sh)"
 ```
 
-[`scripts/get-docker.sh`](../scripts/get-docker.sh) writes `compose.yaml` and
+[`scripts/get-docker.sh`](../scripts/get-docker.sh) works through this list, asking
+before each change and before any `sudo`:
+
+1. Finds the graphics card. With both kinds it takes the NVIDIA one, because the AMD
+   one is then usually inside the processor.
+2. Installs Docker if it is missing (Docker's own script, or `pacman` on Arch), starts
+   it and lets your user use it. On a system it cannot do this for, it opens Docker's
+   instructions.
+3. NVIDIA: installs the Container Toolkit. It does not install the graphics driver.
+4. Uses Ollama if this computer has it, otherwise runs it in a container, and
+   downloads the default model. An update never adds this to an install without it.
+5. Takes the next free port if 7860 is in use, starts the app and opens the page.
+
+It writes `compose.yaml` and
 `.env` to `~/pipecat-voice-assistant-docker` (or `VOICE_DOCKER_DIR`), pulls the
 image, starts it and waits for the page. Run it again to update: `.env` and the
 volumes stay, and a replaced `compose.yaml` is kept as `compose.yaml.bak`. Run
@@ -40,10 +53,13 @@ volumes stay, and a replaced `compose.yaml` is kept as `compose.yaml.bak`. Run
 
 | Option | Effect |
 |---|---|
-| `--port N` | The port (default 7860) |
+| `--yes` | Answer yes to every question |
+| `--port N` | The port (default 7860, or the next free one) |
+| `--amd`, `--nvidia` | The card to use, instead of the one found |
 | `--tag 2.1.0` | A version instead of `latest`; it stays on later runs |
-| `--ollama` | Also run Ollama in a container and download the default model |
-| `--amd` | The AMD image; needs `--llm-url` and `--llm-model` the first time |
+| `--ollama`, `--no-ollama` | Run Ollama in a container; or set up no language model |
+| `--llm-url URL`, `--llm-model NAME` | Use another model server; or another Ollama model |
+| `--no-open` | Do not open the page |
 
 An install made from a clone under the same Compose project name
 (`pipecat-voice-assistant`) keeps its volumes, and its `.env` is copied over. For
@@ -106,6 +122,7 @@ Put overrides in a `.env` file beside `compose.yaml` and run `docker compose up 
 ```
 PORT=7861
 LLM_BASE_URL=http://127.0.0.1:11434/v1
+TZ=Europe/Oslo
 ```
 
 The keys are those of [`config.env`](../config.env.example); that file also works
@@ -148,23 +165,24 @@ To reach it from other devices, including through a proxy on another machine, se
   (`gfx1201`) has been tried. Speech recognition took about 2.7 GiB of its memory.
 - Docker with Compose v2, and about 17 GB of disk for the image plus 1.9 GB for
   the speech models.
-- An OpenAI-compatible language model server, for example Strata. It must support
-  tool calling for MCP servers to work. Ollama on this computer works too, at
-  `http://127.0.0.1:11434/v1`; this file has no Ollama container.
+- A language model: Ollama on this computer, the optional Ollama container (ROCm), or
+  an OpenAI-compatible server, for example Strata. It must support tool calling for
+  MCP servers to work.
 
 ### Install
 
-Put these in `.env` beside `compose.amd.yaml`:
+The [installer](#install-from-the-published-image) does all of this. From a clone, put these in `.env` beside `compose.amd.yaml`:
 
 ```
 RENDER_GID=<the number from: getent group render>
 VIDEO_GID=<the number from: getent group video>
-LLM_BASE_URL=http://127.0.0.1:<your server's port>/v1
-LLM_MODEL=<the model name it serves>
 ```
 
+For a server other than Ollama, add `LLM_BASE_URL=http://127.0.0.1:<port>/v1` and
+`LLM_MODEL=<the model name it serves>`.
+
 `VIDEO_GID` defaults to 44, which is right on Debian and Ubuntu but not on Arch.
-`get-docker.sh --amd` fills in both numbers. A server on another machine
+A server on another machine
 needs `https`, and `LLM_API_KEY` if it wants one. A server on this computer is
 sent `reasoning_effort: none`; if yours rejects that, add an empty
 `LLM_REASONING_EFFORT=` line.
@@ -181,7 +199,7 @@ docker compose -f compose.amd.yaml logs -f voice
 | Speech recognition (faster-whisper) | GPU, CTranslate2 from `uv.lock` with CUDA libraries | GPU, official ROCm CTranslate2 4.9.5 wheel on ROCm 7.2.4 |
 | Speech (Kokoro) | CPU | CPU |
 | Voice and turn detection | CPU | CPU |
-| Language model | Ollama or any provider | Any OpenAI-compatible server |
+| Language model | Ollama or any provider | Ollama or any provider |
 
 The app still asks for the device `cuda`: CTranslate2's ROCm build uses that name
 for AMD GPUs.

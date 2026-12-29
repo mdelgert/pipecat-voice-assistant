@@ -330,6 +330,19 @@ def check_settings(folder: Path):
     assert servers.migrate() == [] and backup.read_text() == old
     assert ToolServers(folder / "config" / "none.json").migrate() == []
     assert not (folder / "config" / "none.json").exists()
+    # A new install starts with the clock; a list the owner emptied stays empty.
+    fresh = ToolServers(folder / "fresh" / "mcp.json")
+    example = Path(__file__).resolve().parent.parent
+    assert fresh.add_default() and not fresh.add_default()
+    assert json.loads(fresh.path.read_text()) == json.loads(
+        (example / "mcp.example.json").read_text())
+    clock = fresh.entry("time")["args"][0]
+    assert all(clock in (example / name).read_text() for name in ("Dockerfile", "Dockerfile.amd"))
+    fresh.path.write_text('{"mcpServers": {}}')
+    assert not fresh.add_default() and fresh.list() == []
+    os.environ["MCP_CONFIG"] = "elsewhere.json"
+    assert not ToolServers(folder / "none" / "mcp.json").add_default()
+    del os.environ["MCP_CONFIG"]
     servers.path.write_text("{typo")
     try:
         servers.save("d", {"url": "https://a.example"})

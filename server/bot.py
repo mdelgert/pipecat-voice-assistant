@@ -80,10 +80,12 @@ MAX_TYPED = 8000
 PROVIDERS = Providers()
 SERVERS = ToolServers()
 try:
+    if SERVERS.add_default():
+        logger.info("MCP settings: added the clock")
     if moved := SERVERS.migrate():
         logger.info(f"MCP settings: removed per-tool permissions for {', '.join(moved)}")
 except (ConfigError, OSError) as error:  # it is reported again when the file is loaded
-    logger.warning(f"MCP settings not migrated: {type(error).__name__}")
+    logger.warning(f"MCP settings not prepared: {type(error).__name__}")
 STORE = Store(data_dir() / "chats.db")
 AUTH = Auth()
 INSTRUCTIONS = Instructions()

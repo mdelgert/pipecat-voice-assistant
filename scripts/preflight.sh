@@ -22,7 +22,7 @@ if gpu=$(nvidia-smi --query-gpu=memory.total,memory.free,name --format=csv,nohea
   ((total >= need)) || warn "less than ${need} MiB of GPU memory; untested"
   ((free >= need)) || warn "only ${free} MiB of GPU memory free now"
 else
-  fail "no working NVIDIA driver (nvidia-smi failed)"
+  fail "no working NVIDIA driver (nvidia-smi failed); with an AMD GPU, use scripts/get-docker.sh"
 fi
 
 if [[ -d $ROOT/server/.venv && -d $ROOT/models/hf ]]; then
