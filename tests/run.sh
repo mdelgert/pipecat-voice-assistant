@@ -18,7 +18,10 @@ unset LLM_BASE_URL LLM_MODEL LLM_API_KEY MCP_CONFIG VOICE_HOST VOICE_HOSTS
 source "$ROOT/env.sh"
 export HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1
 cd "$ROOT"
-mkdir -p logs/e2e
+mkdir -p logs/e2e logs/fake-bin
+# A locked screen switches the microphone off, so no suite may see the real one.
+cp tests/bin_hyprctl logs/fake-bin/hyprctl && chmod +x logs/fake-bin/hyprctl
+export PATH="$ROOT/logs/fake-bin:$PATH"
 url="http://localhost:$PORT/client/"
 if [[ -f logs/bot.pid ]] && kill -0 "$(cat logs/bot.pid)" 2>/dev/null; then
   echo "A bot from this folder is running; stop it first (./stop.sh)"; exit 1
@@ -45,9 +48,7 @@ case ${1:-} in
     wav tools-mic.wav tools
     timeout 700 uvx --with playwright==1.66.1 python tests/tools_ui.py logs/tools-mic.wav "$url" ;;
   mic)
-    mkdir -p logs/fake-bin
-    cp tests/bin_hyprctl logs/fake-bin/hyprctl && chmod +x logs/fake-bin/hyprctl
-    export PATH="$ROOT/logs/fake-bin:$PATH" FAKE_LOCK="$ROOT/logs/fake-lock" VOICE_IDLE_SECONDS=15
+    export FAKE_LOCK="$ROOT/logs/fake-lock" VOICE_IDLE_SECONDS=15
     ./start.sh >/dev/null
     timeout 700 uvx --with playwright==1.66.1 python tests/mic_lifecycle.py "$url" ;;
   ui)
@@ -110,7 +111,7 @@ CONF
     esac
     ./start.sh >/dev/null
     timeout 400 uvx --with playwright==1.66.1 python tests/remote_ui.py \
-      logs/ui-mic.wav "$url" "$proxy_port" ;;
+      logs/ui-mic.wav "$url" "$proxy_port" "$work/cert.pem" "$work/key.pem" ;;
   "")
     wav mic.wav
     ./start.sh >/dev/null

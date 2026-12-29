@@ -1,14 +1,16 @@
 """An MCP server behind a small OAuth sign-in, for tests: metadata, dynamic client
-registration, an authorization page that approves at once, and tokens with PKCE.
+registration, an authorization page, and tokens with PKCE.
 
-    oauth_mcp_server.py PORT [--no-registration] [--authorize-at ORIGIN]
+    oauth_mcp_server.py PORT [--no-registration] [--authorize-at ORIGIN] [--ask]
 
 --authorize-at advertises the approval page at another origin, as a server that
 other devices can reach does. The test then plays that browser against this one.
+--ask shows a page with an Approve link; without it, approval is given at once.
 """
 
 import base64
 import hashlib
+import html
 import secrets
 import sys
 from urllib.parse import urlencode
@@ -17,7 +19,7 @@ import uvicorn
 from mcp.server import MCPServer
 from mcp.types import ToolAnnotations
 from starlette.requests import Request
-from starlette.responses import JSONResponse, RedirectResponse
+from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse
 
 port = int(sys.argv[1])
 BASE = f"http://127.0.0.1:{port}"
@@ -69,7 +71,10 @@ async def app(scope, receive, send):
         code = secrets.token_urlsafe(16)
         codes[code] = (query["code_challenge"], query["redirect_uri"])
         back = urlencode({"code": code, "state": query["state"], "iss": BASE})
-        return await answer(RedirectResponse(f"{query['redirect_uri']}?{back}", 302))
+        target = f"{query['redirect_uri']}?{back}"
+        if "--ask" in sys.argv:
+            return await answer(HTMLResponse(f'<a id="approve" href="{html.escape(target)}">Approve</a>'))
+        return await answer(RedirectResponse(target, 302))
     if path == "/token":
         form = await request.form()
         verifier = str(form.get("code_verifier", ""))
