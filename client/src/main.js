@@ -2,6 +2,7 @@ import { PipecatClient } from "@pipecat-ai/client-js";
 import { SmallWebRTCTransport } from "@pipecat-ai/small-webrtc-transport";
 import { api, el } from "./api.js";
 import { createHistory } from "./history.js";
+import { CONNECT_SECONDS, watchLink } from "./link.js";
 import { MicManager } from "./media.js";
 import { createSettings } from "./settings.js";
 import { createTranscript } from "./transcript.js";
@@ -24,8 +25,12 @@ const MIC_HELP = {
   lost: "The microphone was disconnected.",
   unknown: "The microphone could not be started.",
 };
+const NO_LINK = LOCAL_PAGE
+  ? "No voice connection could be made. With no network connected, this computer needs the setup under “Without a network” in the README."
+  : "No voice connection could be made. Check the network, then reconnect.";
 const LABELS = {
   connecting: "Connecting…",
+  reconnecting: "Reconnecting…",
   permission: "Allow microphone access to talk",
   listening: "Listening",
   user: "Hearing you",
@@ -40,6 +45,9 @@ const wave = createWave($("wave"));
 let micTrack = null; // for the waveform only
 let client = null;
 let phase = "ended"; // ended | connecting | ready
+let linked = true; // false while a connection that was made is interrupted
+let unwatch = null; // stops following it
+let retry = false; // the connection was lost, not ended: try again when the network is back
 let activity = "listening"; // listening | user | thinking | bot
 let muted = true; // whether nothing is being captured
 // The page's mode and the user's last word on the microphone; both outlast a
@@ -116,6 +124,7 @@ function micState() {
 function render() {
   let state = activity;
   if (phase !== "ready") state = phase;
+  else if (!linked) state = "reconnecting";
   else if (state === "listening" && voiceMode && muted) state = "muted";
   else if (state === "listening" && voiceMode && !live) state = "permission";
   document.body.dataset.state = state;
@@ -145,7 +154,7 @@ function render() {
   $("send").hidden = !typed;
   $("voice-exit").hidden = !(voiceMode && typed); // leaving must not cost the draft
   $("stop").hidden = !(ready && voiceMode && activity === "bot");
-  const source = !voiceMode ? null : activity === "bot" ? audio.srcObject?.getAudioTracks()[0] : !muted ? micTrack : null;
+  const source = !voiceMode || !linked ? null : activity === "bot" ? audio.srcObject?.getAudioTracks()[0] : !muted ? micTrack : null;
   wave.show(source ?? null);
   $("composer").dataset.wave = source && !$("input").value ? (activity === "bot" ? "speaking" : "listening") : "";
   // The waveform and the buttons already show these; keep the words for screen readers.
@@ -295,7 +304,9 @@ let starting = null; // the connection being made
 
 async function connect() {
   const mineAttempt = ++attempt;
+  const limit = setTimeout(() => mineAttempt === attempt && lose(NO_LINK), CONNECT_SECONDS * 1000);
   fail("");
+  retry = false;
   phase = "connecting";
   activity = "listening";
   muted = true;
@@ -326,14 +337,25 @@ async function connect() {
     }),
   });
 
+  const transport = new SmallWebRTCTransport({ mediaManager: manager });
   mine = new PipecatClient({
-    transport: new SmallWebRTCTransport({ mediaManager: manager }),
+    transport,
     enableMic: false,
     enableCam: false,
     callbacks: {
       onTransportStateChanged: on((state) => {
         // A dropped connection never comes back with the microphone on.
         if (!muted && state !== "ready" && state !== "connected") micOff(null);
+      }),
+      onConnected: on(() => {
+        clearTimeout(limit);
+        unwatch = watchLink(transport.pc, {
+          changed: (up) => {
+            linked = up;
+            render();
+          },
+          lost: () => lose("The voice connection was lost."),
+        });
       }),
       onServerMessage: on(serverMessage),
       onBotReady: on(() => {
@@ -349,6 +371,7 @@ async function connect() {
         muted = true;
         live = false;
         manager.disconnect();
+        stopWatching();
         client = null;
         phase = "ended";
         audio.srcObject = null;
@@ -404,8 +427,25 @@ async function connect() {
     if (client !== mine) return;
     await end();
     await api("GET", "voices").catch(() => {}); // goes to the sign-in page if signed out
+    if (phase !== "ended") return; // connecting again already
     fail(`Could not connect: ${error?.message || "is the server running?"}`);
+    retry = true;
   }
+}
+
+function stopWatching() {
+  unwatch?.();
+  unwatch = null;
+  linked = true;
+}
+
+/** There is no voice connection, or no longer one. */
+async function lose(message) {
+  micWanted = false; // it does not come back listening
+  const ended = end();
+  retry = true;
+  fail(message);
+  await ended;
 }
 
 async function end() {
@@ -414,6 +454,7 @@ async function end() {
   const pending = starting;
   starting = null;
   releaseMic(); // the device first, before anything else can fail
+  stopWatching();
   client = null;
   phase = "ended";
   audio.srcObject = null;
@@ -745,6 +786,8 @@ document.addEventListener("visibilitychange", () => {
   if (document.hidden && matchMedia("(pointer: coarse)").matches) micOff(null);
   if (!document.hidden) maybeStartMic(); // a chat that connected out of sight
 });
+// Not in a hidden page: connecting ends the session of any other page.
+addEventListener("online", () => retry && phase === "ended" && !document.hidden && connect());
 addEventListener("pageshow", (event) => event.persisted && connect());
 
 // The list lies over the chat in a narrow window, so it does not stay open into one.

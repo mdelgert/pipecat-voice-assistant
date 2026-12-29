@@ -10,6 +10,7 @@ import dataclasses
 import os
 import re
 import time
+from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import urlsplit
 
@@ -27,6 +28,7 @@ from mcp.types import (
 )
 from pipecat.adapters.llm.schemas.direct_function import tool_options
 from pipecat.adapters.llm.schemas.function_schema import FunctionSchema
+from pipecat.adapters.llm.schemas.tools_schema import ToolsSchema
 from pipecat.services.mcp_service import MCPClient
 
 from mcp_config import (
@@ -150,16 +152,47 @@ async def headers_for(server: Server, oauth) -> dict[str, str]:
     return headers
 
 
-def _client(server: Server, headers: dict) -> Client:
+def _client(server: Server, headers: dict, env: dict | None = None) -> Client:
     if server.url:
         params = StreamableHttpParameters(url=server.url, headers=headers)
     else:
         # A program is started without our environment; a clock needs the time zone.
         zone = {"TZ": os.environ["TZ"]} if os.getenv("TZ") else {}
         params = StdioServerParameters(
-            command=server.command, args=server.args, env={**zone, **server.env} or None
+            command=server.command, args=server.args, env={**zone, **(env or {}), **server.env} or None
         )
     return Client(server_params=params, tools_arguments=server.arguments)
+
+
+def _pinned(server: Server) -> bool:
+    """A uvx program of a set version: the one in uv's cache is the one it would download."""
+    return (bool(server.command) and Path(server.command).name == "uvx"
+            and any("==" in arg for arg in server.args))
+
+
+async def _close(client: MCPClient) -> None:
+    try:
+        await client.close()
+    except Exception as error:
+        logger.warning(f"MCP close: {type(error).__name__}")
+
+
+async def _open(server: Server, headers: dict) -> tuple[Client, ToolsSchema]:
+    """Connect and ask for the tools.
+
+    A pinned uvx program is first started from the cache alone. Left to itself uvx asks
+    PyPI first, and with no network it keeps trying for longer than we wait.
+    """
+    for env in ([{"UV_OFFLINE": "1"}] if _pinned(server) else []) + [{}]:
+        client = _client(server, headers, env)
+        try:
+            return client, await asyncio.wait_for(client.tools(), CONNECT_TIMEOUT)
+        except BaseException as error:
+            await _close(client)
+            if not env or not isinstance(error, Exception) or isinstance(error, TimeoutError):
+                raise
+            logger.info(f"MCP {server.name}: not downloaded yet")
+    raise AssertionError("unreachable")
 
 
 def _answer(state: str, detail: str, **more) -> dict:
@@ -266,8 +299,7 @@ async def discover(server: Server, oauth=None) -> tuple[list[dict], str]:
     """Every tool a server offers, and whether it asks first. Runs none of them."""
     client = None
     try:
-        client = _client(server, await headers_for(server, oauth))
-        schema = await asyncio.wait_for(client.tools(), CONNECT_TIMEOUT)
+        client, schema = await _open(server, await headers_for(server, oauth))
         return [
             {"name": t.name, "description": (t.description or "")[:300],
              "asks": t.name not in client.read_only}
@@ -279,10 +311,7 @@ async def discover(server: Server, oauth=None) -> tuple[list[dict], str]:
         return [], (await why(server, oauth))["detail"]
     finally:
         if client:
-            try:
-                await client.close()
-            except Exception as error:
-                logger.warning(f"MCP close: {type(error).__name__}")
+            await _close(client)
 
 
 def _gate(server: Server, tool: FunctionSchema, needs_click: bool, confirmations, emit,
@@ -418,9 +447,8 @@ class McpTools:
 
     async def _connect(self, server: Server):
         try:
-            client = _client(server, await headers_for(server, self._oauth))
+            client, schema = await _open(server, await headers_for(server, self._oauth))
             self._clients.append(client)
-            schema = await asyncio.wait_for(client.tools(), CONNECT_TIMEOUT)
         except Exception as error:  # the text can hold URLs or headers
             logger.error(f"MCP {server.name}: {type(error).__name__}")
             return server, [], await why(server, self._oauth)
@@ -481,29 +509,56 @@ class McpTools:
 
         return reconnect
 
-    async def connect(self) -> list[FunctionSchema]:
-        taken: set[str] = set()
-        for server, tools, failure in await asyncio.gather(*map(self._connect, self._servers)):
-            added = []
-            for tool, needs_click, (reconnect, renewed, signed_out) in tools:
-                if not USABLE_NAME.fullmatch(tool.name):
-                    logger.warning(f"MCP {server.name}: a tool with an unusable name was skipped")
-                    continue
-                if tool.name in taken:
-                    logger.warning(f"MCP {server.name}: {tool.name} is already provided; skipped")
-                    continue
-                taken.add(tool.name)
-                gate = _gate(server, tool, needs_click, self._confirmations, self._emit,
-                             reconnect, self._writes, renewed, signed_out)
-                added.append(_expose(server, tool, gate))
-            state = failure["state"] if failure else "connected"
-            problem = failure["detail"] if failure else ""
-            self.tools += added
-            self.status.append(
-                {"name": server.name, "tools": len(added), "problem": problem, "state": state}
-            )
-            logger.info(f"MCP {server.name}: {len(added)} tools {problem}".rstrip())
+    async def connect(self, arrived=None) -> list[FunctionSchema]:
+        """Connect to every server at once.
+
+        `arrived` is awaited after each, with `tools` and `status` as they are by then: a
+        slow server holds up nobody else's tools.
+        """
+        found: dict[str, tuple[list[FunctionSchema], dict]] = {}
+
+        async def one(server: Server):
+            found[server.name] = self._offer(*await self._connect(server))
+            self._settle(found)
+            if arrived:
+                await arrived()
+
+        async with asyncio.TaskGroup() as group:
+            for server in self._servers:
+                group.create_task(one(server))
+        for offered, entry in found.values():
+            logger.info(f"MCP {entry['name']}: {entry['tools']} tools {entry['problem']}".rstrip())
+            if skipped := len(offered) - entry["tools"]:
+                logger.warning(f"MCP {entry['name']}: skipped {skipped} already provided by another")
         return self.tools
+
+    def _offer(self, server: Server, tools: list, failure: dict | None):
+        """One server's usable tools, and its line of the status."""
+        offered = []
+        for tool, needs_click, (reconnect, renewed, signed_out) in tools:
+            if not USABLE_NAME.fullmatch(tool.name):
+                logger.warning(f"MCP {server.name}: a tool with an unusable name was skipped")
+                continue
+            gate = _gate(server, tool, needs_click, self._confirmations, self._emit,
+                         reconnect, self._writes, renewed, signed_out)
+            offered.append(_expose(server, tool, gate))
+        return offered, {"name": server.name, "tools": len(offered),
+                         "problem": failure["detail"] if failure else "",
+                         "state": failure["state"] if failure else "connected"}
+
+    def _settle(self, found: dict) -> None:
+        """In the order of the settings: the first server there that has a name keeps it."""
+        taken: set[str] = set()
+        self.tools, self.status = [], []
+        for server in self._servers:
+            if server.name not in found:
+                continue
+            offered, entry = found[server.name]
+            added = [tool for tool in offered if tool.name not in taken]
+            taken.update(tool.name for tool in added)
+            entry["tools"] = len(added)
+            self.tools += added
+            self.status.append(entry)
 
     async def close(self) -> None:
         if self._writes:

@@ -33,6 +33,22 @@ services:
       - data:/data # settings, keys, sign-in and chats
       - models:/app/models # speech models, downloaded on first start
 
+  # Does nothing but keep a network of its own up, so that voice still works in a browser on
+  # this computer when no other network is connected: WebRTC does not use 127.0.0.1.
+  offline:
+    image: ${VOICE_IMAGE:-pipecat-voice-assistant}
+    pull_policy: never # the image above
+    depends_on: [voice]
+    restart: unless-stopped
+    init: true
+    entrypoint: [sleep, infinity]
+    healthcheck:
+      disable: true
+    networks: [offline]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
   # Optional, when the computer has no Ollama of its own:
   #   docker compose --profile ollama up -d
   ollama:
@@ -45,6 +61,10 @@ services:
       - 127.0.0.1:11434:11434 # this computer only
     volumes:
       - ollama:/root/.ollama
+
+networks:
+  offline:
+    internal: true # no way out, and nothing is published
 
 volumes:
   data:

@@ -22,8 +22,9 @@ from pipecat.frames.frames import LLMTextFrame  # noqa: E402
 from pipecat.services.llm_service import FunctionCallParams  # noqa: E402
 from pipecat.services.openai.base_llm import BaseOpenAILLMService as OpenAILLMService  # noqa: E402
 
+import mcp_tools  # noqa: E402
 from llm import NO_ANSWER, LLMService  # noqa: E402
-from mcp_config import MAX_RESULT, Confirmations, load  # noqa: E402
+from mcp_config import MAX_RESULT, Confirmations, Server, load  # noqa: E402
 from mcp_tools import (  # noqa: E402
     DECLINED,
     ERRORED,
@@ -94,6 +95,55 @@ async def empty_answers() -> None:
     assert await run("", "Hello") == (["Hello"], 0)
     assert await run("", " ") == ([" ", NO_ANSWER], 0)
     print("PASS  an empty answer is asked again once, then admitted")
+
+
+async def slow_and_cached(folder: Path) -> None:
+    """A server that does not answer holds up only its own tools; uvx uses its cache first."""
+    local = {"command": sys.executable, "args": [str(HERE / "mcp_test_server.py"), "--stdio"],
+             "env": {"MCP_TEST_LOG": str(folder / "calls")}}
+    settings = folder / "slow.json"
+    settings.write_text(json.dumps({"mcpServers": {
+        "silent": {"command": "sleep", "args": ["60"]}, "first": local, "second": local}}))
+    seen = []
+
+    async def arrived():
+        seen.append((time.monotonic() - started, len(session.tools),
+                     {s["name"]: s["tools"] for s in session.status}))
+
+    async def emit(payload):
+        pass
+
+    session = McpTools(load(settings)[0], Confirmations(emit, lambda: True), emit)
+    was, mcp_tools.CONNECT_TIMEOUT = mcp_tools.CONNECT_TIMEOUT, 6
+    started = time.monotonic()
+    try:
+        await session.connect(arrived)
+    finally:
+        mcp_tools.CONNECT_TIMEOUT = was
+        await session.close()
+    assert seen[1][0] < 5 and seen[1][1] == 11, seen
+    assert seen[1][2] == {"first": 11, "second": 0}, seen  # whichever of them was quicker
+    assert [s["name"] for s in session.status] == ["silent", "first", "second"]
+    assert session.status[0]["problem"] and seen[-1][0] >= 6, session.status
+    print("PASS  tools arrive server by server, and names go in the order of the settings")
+
+    # A stand-in uvx that, like the real one, fails at once when told to stay offline
+    # with nothing in its cache.
+    tried, uvx = folder / "tried", folder / "uvx"
+    for cached, pinned, expected in ((True, True, ["1"]), (False, True, ["1", "-"]), (True, False, ["-"])):
+        tried.write_text("")
+        uvx.write_text(f"""#!/bin/sh
+echo "${{UV_OFFLINE:--}}" >>{tried}
+[ "$UV_OFFLINE" != 1 ] || {"true" if cached else "exit 2"}
+exec {sys.executable} {HERE / "mcp_test_server.py"} --stdio
+""")
+        uvx.chmod(0o755)
+        server = Server(name="clock", command=str(uvx), args=["x==1.0" if pinned else "x"],
+                        env={"MCP_TEST_LOG": str(folder / "calls")})
+        found, problem = await mcp_tools.discover(server)
+        assert found and not problem, problem
+        assert tried.read_text().split() == expected, (cached, pinned, tried.read_text())
+    print("PASS  a pinned uvx server starts from the cache, and is downloaded if it is not there")
 
 
 async def main(folder: Path) -> None:
@@ -338,6 +388,7 @@ async def sign_in(folder: Path) -> None:
 
 with tempfile.TemporaryDirectory() as temporary:
     asyncio.run(empty_answers())
+    asyncio.run(asyncio.wait_for(slow_and_cached(Path(temporary)), 60))
     asyncio.run(asyncio.wait_for(main(Path(temporary)), 120))
     asyncio.run(asyncio.wait_for(sign_in(Path(temporary)), 60))
 print("MCP integration checks passed")

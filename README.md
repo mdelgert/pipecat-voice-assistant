@@ -130,6 +130,7 @@ For Docker, see [Everyday](docs/DOCKER.md#everyday).
 | `./update.sh [--ref <tag>]` | Update, reinstall, restart if it was running |
 | `./scripts/preflight.sh` | Say what is missing |
 | `./scripts/service.sh enable\|disable\|status` | The optional login service |
+| `./scripts/offline.sh enable\|disable\|status` | Voice [without a network](#without-a-network) |
 | `./scripts/launcher.sh install\|remove` | The optional launcher entry |
 | `./uninstall.sh` | Remove service, launcher and downloads; `--purge` also removes settings, keys and chats |
 
@@ -149,7 +150,7 @@ For Docker, see [Everyday](docs/DOCKER.md#everyday).
   while the assistant speaks. To cut a reply off, talk over it, press **Stop
   speaking** or Esc, or send a new message.
 - The bin at the top deletes the open chat. **Reconnect** appears if the session
-  ends.
+  ends. If the network drops, the page says so and connects again when it is back.
 - **Under a reply**, "tool calls" opens to show which tools ran, how long they
   took and the names of what was sent, never the values or results.
 - **Settings** (in the sidebar): voice and microphone, models, MCP servers, instructions and access,
@@ -359,6 +360,26 @@ results. `LOG_LEVEL=DEBUG` changes that: it writes both to disk.
 Without a sign-in, **anyone who can use this computer can read your chats and
 change settings**; only this computer is served, and requests from another site's
 page are refused. Set one in Settings → Access before sharing the computer.
+
+## Without a network
+
+Once the models are downloaded, everything runs with the cable out and Wi-Fi off, on the
+computer that runs the assistant. Voice needs one thing for that: browsers do not send it
+over `127.0.0.1`, so there has to be another local address.
+
+- **Docker:** the small `offline` container keeps one up. Nothing to do. An install from
+  before it gets it with the next update.
+- **Native:** the installer offers to add one, with `sudo`. To do it later:
+
+  ```bash
+  ./scripts/offline.sh enable    # or: disable, status
+  ```
+
+  It installs a system service that adds the address `10.254.254.1` to this computer, which
+  no other computer can reach.
+
+Remote models and MCP servers on other computers do need the network. The ones that do
+not answer do not hold up the rest.
 
 ## How it works
 

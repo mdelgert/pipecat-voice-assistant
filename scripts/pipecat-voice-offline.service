@@ -1,0 +1,16 @@
+# Installed by scripts/offline.sh. An address that exists whether or not a network is
+# connected: WebRTC, which carries the voice, does not use 127.0.0.1. Nothing outside this
+# computer can reach it.
+[Unit]
+Description=Local address for the voice assistant when no network is connected
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/ip link add voice0 type dummy
+ExecStart=/usr/bin/ip address add 10.254.254.1/32 dev voice0
+ExecStart=/usr/bin/ip link set voice0 up
+ExecStop=/usr/bin/ip link delete voice0
+
+[Install]
+WantedBy=multi-user.target

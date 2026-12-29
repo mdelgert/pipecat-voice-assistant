@@ -30,5 +30,5 @@ uv run --no-project --with "pipecat-ai[anthropic,runner,webrtc]==$pipecat" --wit
   --with "fastapi==$fastapi" --with httpx --with "argon2-cffi==$argon2" python tests/app_integration.py
 echo "--- client"
 scripts/build_client.sh >/dev/null
-node --test tests/media.test.mjs
+node --test tests/media.test.mjs tests/link.test.mjs
 echo "All checks passed."
