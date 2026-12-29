@@ -4,15 +4,19 @@
 # "localhost" keeps meaning this computer, for the sign-in rules, Ollama and MCP.
 services:
   voice:
-    build: .
+    build:
+      context: .
+      args:
+        VOICE_COMMIT: ${VOICE_COMMIT:-} # shown in Settings; scripts/deploy.sh sets it
     image: pipecat-voice-assistant
     restart: unless-stopped
+    stop_grace_period: 40s # an approved change may take 30 seconds to finish
     network_mode: host
     devices:
       - nvidia.com/gpu=all # needs the NVIDIA Container Toolkit's CDI spec
     environment: # from your shell or a .env file beside this one; unset keeps the default
       PORT: ${PORT:-7860}
-      VOICE_HOST: # unset: every interface; 127.0.0.1: this computer only
+      VOICE_HOST: # unset: this computer only; 0.0.0.0: other devices too (needs a sign-in)
       VOICE_HOSTS:
       PIPECAT_ICE_SERVERS:
       FORWARDED_ALLOW_IPS:

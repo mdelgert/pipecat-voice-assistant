@@ -60,6 +60,7 @@ case ${1:-} in
     ./start.sh >/dev/null
     timeout 500 uvx --with playwright==1.66.1 python tests/settings_ui.py logs/ui-mic.wav "$url" ;;
   access)
+    export VOICE_HOST=0.0.0.0 # it tries the computer's own network address
     ./start.sh >/dev/null
     timeout 500 uvx --with playwright==1.66.1 python tests/access_ui.py "$url" "$PORT" ;;
   remote)

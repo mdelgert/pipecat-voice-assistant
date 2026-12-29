@@ -56,6 +56,9 @@ docker compose exec ollama ollama pull qwen3.5:4b
 | `docker compose down` | Remove the containers, keeping the data |
 | `docker compose down -v` | Also delete settings, keys, chats and models |
 
+Updating from before 2.0.0 and using it from other devices? Put
+`VOICE_HOST=0.0.0.0` in `.env`.
+
 After an upgrade that goes wrong: `git switch --detach <the previous commit>`, then
 `docker compose up -d --build`.
 
@@ -85,8 +88,8 @@ Host networking means `127.0.0.1` inside the container is this computer: Ollama 
 an MCP server running on the host is reached at its usual address. Other machines'
 services need `https`.
 
-The page is served on every interface (`VOICE_HOST` in `.env` narrows that). Without
-a sign-in only this computer is let in.
+The page is served to this computer only. `VOICE_HOST=0.0.0.0` in `.env` serves
+other devices too; without a sign-in only this computer is let in.
 
 To reach it from other devices, including through a proxy on another machine, see
 [the worked example](REMOTE_ACCESS.md#example-a-proxy-on-another-machine).

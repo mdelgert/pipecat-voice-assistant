@@ -114,6 +114,24 @@ export function createSettings({ changed }) {
     return { inputs, connection, model, body, offer };
   }
 
+  // From another device, the server asks for the password before it changes a model,
+  // the instructions or a server.
+  const asksPassword = () => !!access?.enabled && !access.local;
+  const withPassword = (body = {}) => {
+    if (!asksPassword()) return body;
+    if (!access.editable) {
+      throw new Error("Change this over https, or on the computer running the assistant.");
+    }
+    if (!$("t-current").value) {
+      $("t-current").focus();
+      throw new Error("Enter your current password above.");
+    }
+    return { ...body, current: $("t-current").value };
+  };
+  const change = (where, body) => api("PUT", where, withPassword(body));
+  // A removal has nothing else to say, so it has a body only when the password goes along.
+  const remove = (where) => api("DELETE", where, asksPassword() ? withPassword() : undefined);
+
   const test = (id) => api("POST", path("providers", id, "/test"), {});
 
   function modelCard(p, open) {
@@ -129,7 +147,7 @@ export function createSettings({ changed }) {
     const badge = el("span", { className: "badge", textContent: words });
     badge.dataset.kind = kind;
     const save = async (extra = {}) => {
-      providers = await api("PUT", path("providers", p.id),
+      providers = await change(path("providers", p.id),
         { ...fields.body(), model: fields.inputs.model.value, enabled: enabled.checked, ...extra });
       dirty.delete(key);
       changed();
@@ -176,7 +194,7 @@ export function createSettings({ changed }) {
         button("Add another model", async () => openAdder(p)),
         button(stays ? "Reset" : "Remove", async () => {
           if (!confirm(`${stays ? "Reset" : "Remove"} ${p.name} and forget its saved key?`)) return;
-          providers = await api("DELETE", path("providers", p.id));
+          providers = await remove(path("providers", p.id));
           dirty.delete(key);
           changed();
           listModels();
@@ -207,7 +225,12 @@ export function createSettings({ changed }) {
   }
 
   $("p-default").onchange = guard("p-result", async () => {
-    providers = await api("PUT", path("providers", $("p-default").value), { default: true });
+    try {
+      providers = await change(path("providers", $("p-default").value), { default: true });
+    } catch (error) {
+      $("p-default").value = providers.default;
+      throw error;
+    }
     changed();
     listModels();
     say("p-result", "New chats will use it.");
@@ -235,7 +258,7 @@ export function createSettings({ changed }) {
     $("p-form").hidden = true;
     $("p-add").hidden = false;
     if (!pending) return;
-    providers = await api("DELETE", path("providers", pending));
+    providers = await remove(path("providers", pending));
     changed();
     listModels();
   }
@@ -290,10 +313,10 @@ export function createSettings({ changed }) {
       // Only a preset's own id brings its protocol with it.
       const protocol = id === type || custom ? {} : { kind: start.kind };
       // Saved switched off, so it can be tested before chats may use it.
-      providers = await api("PUT", path("providers", id), { ...body(), ...protocol, enabled: false });
+      providers = await change(path("providers", id), { ...body(), ...protocol, enabled: false });
       if (adder !== mine) {
         // Cancelled or closed while it was being saved.
-        providers = await api("DELETE", path("providers", id));
+        providers = await remove(path("providers", id));
         return listModels();
       }
       mine.id = id;
@@ -318,7 +341,7 @@ export function createSettings({ changed }) {
       const id = mine.id;
       mine.id = null; // being kept: Cancel no longer deletes it
       try {
-        providers = await api("PUT", path("providers", id), { ...body(), model: name, enabled: true });
+        providers = await change(path("providers", id), { ...body(), model: name, enabled: true });
       } catch (error) {
         mine.id = id;
         throw error;
@@ -338,20 +361,6 @@ export function createSettings({ changed }) {
   $("p-add").onclick = guard("p-result", () => openAdder());
 
   /* ---------- MCP servers ---------- */
-
-  // From another device, the server asks for the password before it changes a server.
-  const asksPassword = () => !!access?.enabled && !access.local;
-  const withPassword = (body = {}) => {
-    if (!asksPassword()) return body;
-    if (!access.editable) {
-      throw new Error("Change MCP servers over https, or on the computer running the assistant.");
-    }
-    if (!$("t-current").value) {
-      $("t-current").focus();
-      throw new Error("Enter your current password above.");
-    }
-    return { ...body, current: $("t-current").value };
-  };
 
   function card(server) {
     const key = `server:${server.name}`;
@@ -495,8 +504,7 @@ export function createSettings({ changed }) {
         signOut,
         button("Remove", async () => {
           if (!confirm(`Remove ${server.name}?`)) return;
-          await api("DELETE", path("tools", server.name),
-            asksPassword() ? withPassword() : undefined);
+          await remove(path("tools", server.name));
           dirty.delete(key);
           node.remove();
           changed();
@@ -524,8 +532,6 @@ export function createSettings({ changed }) {
   }
 
   async function loadServers() {
-    $("t-current-row").hidden = !(asksPassword() && access.editable);
-    $("t-remote").hidden = !(asksPassword() && !access.editable);
     try {
       const { servers, file } = await api("GET", "tools");
       // Cards with unsaved edits are kept as they are.
@@ -580,14 +586,14 @@ export function createSettings({ changed }) {
 
   $("i-text").addEventListener("input", () => dirty.add("instructions"));
   $("i-save").onclick = guard("i-result", async () => {
-    instructions = await api("PUT", "instructions", { text: $("i-text").value });
+    instructions = await change("instructions", { text: $("i-text").value });
     changed();
     showInstructions();
     say("i-result", "Saved.");
   });
   $("i-reset").onclick = guard("i-result", async () => {
     if (!confirm("Replace your instructions with the default ones?")) return;
-    instructions = await api("DELETE", "instructions");
+    instructions = await remove("instructions");
     changed();
     showInstructions();
     say("i-result", "Default restored.");
@@ -657,12 +663,17 @@ export function createSettings({ changed }) {
       say("a-result", "");
       access = await api("GET", "access");
       fillAccess();
+      $("t-current-row").hidden = !(asksPassword() && access.editable);
+      $("t-remote").hidden = !(asksPassword() && !access.editable);
       await loadServers();
     },
     // Closing for good: nothing half added is left behind.
-    closing() {
-      $("t-current").value = "";
-      return cancelAdder();
+    async closing() {
+      try {
+        await cancelAdder(); // may need the password
+      } finally {
+        $("t-current").value = "";
+      }
     },
     unsaved: () => dirty.size > 0 || !!adder?.id || !!$("t-name").value || !!$("t-url").value,
   };

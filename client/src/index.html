@@ -78,6 +78,11 @@
         <button type="button" role="tab" data-tab="access" aria-selected="false">Access</button>
       </div>
 
+      <div id="guarded" hidden>
+        <p id="t-remote" class="callout" hidden>Models, MCP servers and instructions can be changed over https, or on the computer running the assistant.</p>
+        <div id="t-current-row" class="field" hidden><label for="t-current">Current password (needed to change models, instructions or servers)</label><input id="t-current" type="password" autocomplete="current-password" /></div>
+      </div>
+
       <section id="tab-voice" role="tabpanel">
         <h3>Voice Settings</h3>
         <label for="voice">Voice</label>
@@ -102,8 +107,6 @@
       </section>
 
       <section id="tab-tool-servers" role="tabpanel" hidden>
-        <p id="t-remote" class="callout" hidden>Servers can be changed over https, or on the computer running the assistant.</p>
-        <div id="t-current-row" class="field" hidden><label for="t-current">Current password (needed to change or sign in to a server)</label><input id="t-current" type="password" autocomplete="current-password" /></div>
         <div id="t-list"></div>
         <button id="t-add" type="button" class="primary">Add a server</button>
         <div id="t-form" hidden>

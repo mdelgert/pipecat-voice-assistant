@@ -258,6 +258,7 @@ function serverMessage(message) {
 
 // The server is closing this session: signed out, or taken over elsewhere.
 async function sessionEnded(reason) {
+  micWanted = false; // like a dropped connection, it never comes back listening
   await end();
   await api("GET", "voices").catch(() => {}); // goes to the sign-in page if signed out
   fail(reason);
@@ -637,6 +638,8 @@ for (const tab of document.querySelectorAll("[role=tab]")) {
       other.setAttribute("aria-selected", String(other === tab));
       $(`tab-${other.dataset.tab}`).hidden = other !== tab;
     }
+    // The password that models, instructions and servers ask for from another device.
+    $("guarded").hidden = !["models", "tool-servers", "instructions"].includes(tab.dataset.tab);
   };
 }
 async function openSettings(tab) {

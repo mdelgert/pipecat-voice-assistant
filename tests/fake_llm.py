@@ -3,7 +3,8 @@
     python tests/fake_llm.py [port]
 
 It echoes the last user message and says how many user turns it was given.
-"use tool NAME {json}" calls that tool, "slow" streams slowly, "break" fails.
+"use tool NAME {json}" calls that tool, "slow" streams slowly, "recite" streams a
+long reply, "break" fails.
 Needs the key "test-key". GET /_seen returns what it was sent.
 """
 
@@ -15,13 +16,20 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 KEY = "test-key"
 MODELS = ["fake-small", "fake-large"]
-CALL = re.compile(r"use tool (\w+) ?(\{.*\})?")
+CALL = re.compile(r"use tool (\w+)")
 
 
 def words(content) -> str:
     if isinstance(content, str):
         return content
     return " ".join(b.get("text", "") for b in content or [] if isinstance(b, dict))
+
+
+def arguments(rest: str) -> dict:
+    """The {json} after a tool's name, on the same line."""
+    line = rest.removeprefix(" ").partition("\n")[0]
+    end = line.rfind("}")
+    return json.loads(line[: end + 1]) if line.startswith("{") and end > 0 else {}
 
 
 def decide(messages: list, tools: list[str]) -> dict:
@@ -35,7 +43,7 @@ def decide(messages: list, tools: list[str]) -> dict:
     turns = [words(m["content"]) for m in messages if m["role"] == "user" and words(m["content"])]
     call = CALL.search(turns[-1])
     if call and call[1] in tools:
-        return {"tool": call[1], "arguments": json.loads(call[2] or "{}")}
+        return {"tool": call[1], "arguments": arguments(turns[-1][call.end():])}
     return {"text": f"You said: {turns[-1].rstrip('.')}. That is user turn {len(turns)}."}
 
 
@@ -94,6 +102,9 @@ class Handler(BaseHTTPRequestHandler):
         delay = 0.4 if "slow" in newest else 0
         if "slow" in newest:
             pieces = pieces + ["and more. "] * 10
+        if "recite" in newest:  # long enough to scroll, and still growing while we look
+            delay = 0.1
+            pieces = [f"Sentence {n} of a long reply that goes on. " for n in range(400)]
         try:
             (self.anthropic if anthropic else self.openai)(request["model"], answer, pieces, delay)
         except (BrokenPipeError, ConnectionResetError):

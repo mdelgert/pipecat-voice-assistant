@@ -44,8 +44,26 @@ function copyButton(message) {
 export function createTranscript(list) {
   const shown = new Map(); // id -> { message, node }
 
-  const nearBottom = () => list.scrollHeight - list.scrollTop - list.clientHeight < 60;
-  const toBottom = () => (list.scrollTop = list.scrollHeight);
+  // The list only grows; the pane around it is what scrolls.
+  const pane = list.parentElement;
+  let follow = true; // until you scroll up to read back
+  let last = 0;
+  const toBottom = () => {
+    follow = true;
+    pane.scrollTop = pane.scrollHeight;
+  };
+  pane.addEventListener("scroll", () => {
+    const gap = pane.scrollHeight - pane.scrollTop - pane.clientHeight;
+    // Any step up lets go, however small; arriving back near the end takes hold again.
+    if (gap < 2) follow = true;
+    else if (pane.scrollTop < last) follow = false;
+    else if (gap < 60) follow = true;
+    last = pane.scrollTop;
+  });
+  // Streaming words, tool activity, a taller composer, a smaller window: all change a size.
+  const grew = new ResizeObserver(() => follow && toBottom());
+  grew.observe(list);
+  grew.observe(pane);
 
   function activity(node, calls) {
     let box = node.querySelector("details");
@@ -75,9 +93,9 @@ export function createTranscript(list) {
   }
 
   function upsert(message) {
-    const follow = nearBottom() || message.role === "user";
     let entry = shown.get(message.id);
     if (!entry) {
+      if (message.role === "user") follow = true; // what you just said is shown
       const who = message.role === "user" ? "You" : "Assistant";
       const model = message.model ? `${message.provider} · ${message.model}` : "";
       // Sides and colour show who spoke; the words are for screen readers.
@@ -96,7 +114,6 @@ export function createTranscript(list) {
     }
     entry.message = message;
     draw(entry);
-    if (follow) toBottom();
   }
 
   return {
@@ -106,10 +123,8 @@ export function createTranscript(list) {
     delta(id, text) {
       const entry = shown.get(id);
       if (!entry) return;
-      const follow = nearBottom();
       entry.message.text += text;
       entry.node.querySelector("p").textContent = entry.message.text;
-      if (follow) toBottom();
     },
     show(messages) {
       shown.clear();

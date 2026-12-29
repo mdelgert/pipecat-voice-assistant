@@ -2,11 +2,15 @@
 
 Once there is a password, every change needs it typed again. A new username or
 password can be saved over HTTPS; the first one and removing it only on the
-computer running the assistant. Who can reach the server at all is up to the
-firewall, Docker or a reverse proxy (and VOICE_HOST).
+computer running the assistant.
+
+The server listens on this computer only unless VOICE_HOST (or --host) names an
+address. Who gets in from there is the Guard's job: nobody but this computer until
+there is a password. TLS comes from a reverse proxy.
 """
 
 import asyncio
+import ipaddress
 import os
 import socket
 
@@ -19,9 +23,9 @@ from guard import is_https, is_local, set_session
 
 
 def choose_listening(arguments: list[str]) -> dict:
-    """Where to listen: every IPv4 interface, unless --host or VOICE_HOST say otherwise.
+    """Where to listen: this computer, unless --host or VOICE_HOST say otherwise.
 
-    Who gets in is the Guard's job: without a password, only this computer.
+    Other devices need both: an address here, and a password (guard.py).
     """
     given = os.getenv("VOICE_HOST", "")
     for index in reversed(range(len(arguments))):  # taken out, and put back as one
@@ -35,13 +39,20 @@ def choose_listening(arguments: list[str]) -> dict:
     for argument in arguments:
         if argument.startswith("--port="):
             port = int(argument.partition("=")[2])
-    host = given or "0.0.0.0"
-    if not given and not can_listen(host, port):
+    host = given or "127.0.0.1"
+    if is_every_interface(host) and not can_listen(host, port):
         # Better up on this computer than not at all.
         logger.error(f"Port {port} is taken on the network; serving this computer only")
         host = "127.0.0.1"
     arguments += ["--host", host]
     return {"host": host, "port": port}
+
+
+def is_every_interface(host: str) -> bool:
+    try:
+        return ipaddress.ip_address(host).is_unspecified
+    except ValueError:
+        return False
 
 
 def can_listen(host: str, port: int) -> bool:

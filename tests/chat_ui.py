@@ -64,6 +64,28 @@ def say(page, text):
     page.press("#input", "Enter")
 
 
+# How far the conversation is from its end: the pane that scrolls, not the message list.
+GAP = "(() => { const t = document.querySelector('#transcript'); return t.scrollHeight - t.scrollTop - t.clientHeight; })()"
+
+
+def follows(page, seconds=1.5):
+    """Whether the newest words stay in view while we watch."""
+    worst = 0
+    for _ in range(int(seconds / 0.1)):
+        page.wait_for_timeout(100)
+        # What was painted: not the instant between a word arriving and the next frame.
+        worst = max(worst, page.evaluate(
+            f"() => new Promise(done => requestAnimationFrame(() => setTimeout(() => done({GAP}))))"))
+    return worst < 5, f"{worst}px behind"
+
+
+def wheel(page, pixels):
+    box = page.locator("#transcript").bounding_box()
+    page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    page.mouse.wheel(0, pixels)
+    page.wait_for_timeout(300)
+
+
 def replies(page):
     return page.locator(".message.assistant p")
 
@@ -206,6 +228,31 @@ with tempfile.TemporaryDirectory() as temporary, sync_playwright() as p:
         check("each reply keeps its own model", "Ollama" in
               page.locator(".message.assistant .model").first.inner_text() and "fake-small" in
               page.locator(".message.assistant .model").last.inner_text())
+
+        print("--- following a long reply, in voice mode")
+        say(page, "recite please")
+        page.wait_for_function("() => { const t = document.querySelector('#transcript');"
+                               " return t.scrollHeight > t.clientHeight + 200; }", timeout=30000)
+        check("the newest words stay in view as the reply grows", *follows(page))
+        page.fill("#input", "one\ntwo\nthree\nfour\nfive")
+        check("and when the composer grows", *follows(page))
+        page.fill("#input", "")
+        page.set_viewport_size({"width": 1280, "height": 560})
+        check("and when the window shrinks", *follows(page))
+        page.set_viewport_size({"width": 1280, "height": 820})
+        wheel(page, -20)
+        check("a small scroll up is not pulled back", not follows(page)[0], f"{page.evaluate(GAP)}px up")
+        wheel(page, -500)
+        held = page.evaluate("document.querySelector('#transcript').scrollTop")
+        page.wait_for_timeout(1500)
+        now = page.evaluate("document.querySelector('#transcript').scrollTop")
+        check("reading back stays put while the reply goes on", now == held, f"{held} -> {now}")
+        wheel(page, 100000)
+        check("back at the end, it follows again", *follows(page))
+        wheel(page, -500)
+        say(page, "Third question")
+        check("sending a message shows it", answer(page, "third question") and follows(page, 0.5)[0],
+              f"{page.evaluate(GAP)}px behind")
 
         print("--- tools")
         page.click("#settings-open")

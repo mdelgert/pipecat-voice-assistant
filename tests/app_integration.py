@@ -199,6 +199,28 @@ def check_remote_servers(folder: Path):
     assert local.delete("/api/tools/a").status_code == 200
     print("PASS  MCP servers change from elsewhere only over https with the password")
 
+    # Models and instructions follow the same rule.
+    model = {"base_url": "https://m.example/v1", "model": "m", "key": "k3y"}
+    changes = [("PUT", "/api/providers/mine", model), ("DELETE", "/api/providers/mine", {}),
+               ("PUT", "/api/instructions", {"text": "Only haiku."}),
+               ("DELETE", "/api/instructions", {})]
+    stored = Providers(folder / "servers")
+    for method, where, body in changes:
+        refused = lan.request(method, where, json={**body, "current": password})
+        assert refused.status_code == 403 and "https" in refused.json()["detail"], where
+        for wrong in (body, {**body, "current": "wrong wrong wrong"}):
+            assert away.request(method, where, json=wrong).status_code == 400, where
+        auth.succeeded("192.168.1.5")  # keep the wrong guesses from locking the test out
+    assert "mine" not in stored.all()
+    for method, where, body in changes:
+        done = away.request(method, where, json={**body, "current": password})
+        assert done.status_code == 200 and "k3y" not in done.text, (where, done.text)
+    assert all(password not in f.read_text() for f in (folder / "servers").glob("*.json"))
+    assert away.delete("/api/instructions").status_code == 415
+    for method, where, body in changes:  # on this computer the session is enough
+        assert local.request(method, where, json=body).status_code == 200, where
+    print("PASS  models and instructions change from elsewhere only over https with the password")
+
 
 def check_docs(folder: Path):
     """/docs is our own page, behind the sign-in, and needs nothing the policy refuses."""
@@ -371,7 +393,7 @@ def check_api(folder: Path, port: int):
     old = {"active": "custom-1", "profiles": {"custom-1": {"name": "Mine", "text": "Only haiku."}}}
     (legacy / "instructions.json").write_text(json.dumps(old))
     moved = Instructions(legacy)
-    assert moved.prompt().startswith("Only haiku.\n\n") and "Never invent" in moved.prompt()
+    assert moved.prompt().startswith("Only haiku.\n\n") and "never invent" in moved.prompt()
     assert json.loads((legacy / "instructions.json.bak").read_text()) == old
     assert json.loads((legacy / "instructions.json").read_text())["text"] == moved.prompt()
     (legacy / "instructions.json").write_text(json.dumps({"active": "research", "profiles": {}}))
@@ -693,7 +715,7 @@ def check_server():
 
 
 def check_listening(folder: Path):
-    """Every interface by default; VOICE_HOST or --host narrow it."""
+    """This computer by default; VOICE_HOST or --host open it to other devices."""
     def chosen(*extra, env=""):
         os.environ["VOICE_HOST"] = env
         arguments = ["bot.py", "--port", str(free_port()), *extra]
@@ -702,12 +724,20 @@ def check_listening(folder: Path):
         return host
 
     try:
-        assert chosen() == "0.0.0.0"
+        assert chosen() == "127.0.0.1"
+        assert chosen(env="0.0.0.0") == "0.0.0.0"
         assert chosen(env="127.0.0.1") == "127.0.0.1"
         assert chosen("--host", "127.0.0.2", env="127.0.0.1") == "127.0.0.2"
     finally:
         os.environ.pop("VOICE_HOST", None)
-    print("PASS  it listens on every interface unless told otherwise")
+    with socket.socket() as taken:  # another program holds the port on one address
+        taken.bind(("127.0.0.2", 0))
+        taken.listen()
+        os.environ["VOICE_HOST"] = "0.0.0.0"
+        arguments = ["bot.py", "--port", str(taken.getsockname()[1])]
+        assert choose_listening(arguments)["host"] == "127.0.0.1"
+        os.environ.pop("VOICE_HOST")
+    print("PASS  it listens on this computer unless told otherwise")
 
 
 def check_access(folder: Path):

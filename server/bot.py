@@ -425,9 +425,9 @@ async def _end_active(reason: str):
 
 
 if __name__ == "__main__":
-    import uvicorn
+    from functools import partial
 
-    from serve import create_app
+    from serve import create_app, run
 
     listening = choose_listening(sys.argv)
     quiet_logging()
@@ -437,4 +437,5 @@ if __name__ == "__main__":
     add_access(app, AUTH, listening["port"])
     add_page(app, CLIENT_DIR, VOICES, DEFAULT_VOICE, IDLE_SECONDS, preview, AUTH)
     logging.getLogger("uvicorn.access").addFilter(NoQuery())
-    uvicorn.run(app, host=listening["host"], port=listening["port"])
+    run(app, partial(end_sessions, "The assistant is stopping."),
+        host=listening["host"], port=listening["port"])

@@ -49,9 +49,10 @@ models.
 Nothing is required to use it on this computer: no account, no password.
 
 To let other devices in, open the page **on this computer**, then
-**Settings → Access**: set a username and password, and **Save sign-in**. The
-assistant already listens on every interface; without a sign-in it turns everyone
-else away.
+**Settings → Access**: set a username and password, and **Save sign-in**. Then set
+`VOICE_HOST=0.0.0.0` (in `config.env`; Docker: `.env`) and restart: by default the
+assistant listens on this computer only. Without a sign-in it turns everyone else
+away, whatever it listens on.
 
 A firewall may also have to allow the port, and a remote **microphone** needs
 HTTPS. See [remote access](REMOTE_ACCESS.md).
@@ -70,6 +71,7 @@ the assistant's computer.
 
 ```
 PORT=7862
+VOICE_HOST=0.0.0.0
 VOICE_HOSTS=voice.example.com
 FORWARDED_ALLOW_IPS=192.168.1.5
 ```
@@ -106,7 +108,7 @@ sudo ufw delete allow from 192.168.1.5 to any port 7862 proto tcp
 ```
 
 To stop serving the proxy too, remove the `VOICE_HOSTS` and `FORWARDED_ALLOW_IPS`
-lines, set `VOICE_HOST=127.0.0.1` and restart.
+lines, remove `VOICE_HOST` too, and restart.
 
 **With Docker:**
 
