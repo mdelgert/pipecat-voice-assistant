@@ -122,7 +122,7 @@
         <label class="field"><span>What the assistant is told</span><textarea id="i-text" rows="12"></textarea></label>
         <div class="actions"><button id="i-save" type="button" class="primary">Save</button><button id="i-reset" type="button" class="remove">Restore default</button></div>
         <p id="i-result" class="hint" role="status"></p>
-        <p class="hint">Used for every chat. Your approval clicks and your consent are enforced by the app, whatever this says.</p>
+        <p class="hint">Used for every chat. Your approval clicks are enforced by the app, whatever this says.</p>
       </section>
 
       <section id="tab-access" role="tabpanel" hidden>
@@ -152,17 +152,6 @@
       </form>
     </dialog>
 
-    <dialog id="consent" aria-labelledby="consent-title">
-      <form method="dialog">
-        <h2 id="consent-title">Send this chat off this computer?</h2>
-        <p>With <strong id="consent-name"></strong>, the messages in this chat (as text), what you say or type next and the results of your tools are sent to <strong id="consent-host"></strong>. It may cost money.</p>
-        <p class="hint">Only text is sent, never your audio.</p>
-        <div class="row end">
-          <button value="no" autofocus>Don't send</button>
-          <button value="yes" class="primary">Agree and send</button>
-        </div>
-      </form>
-    </dialog>
     <audio id="bot-audio" autoplay></audio>
   </body>
 </html>

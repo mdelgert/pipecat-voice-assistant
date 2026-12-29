@@ -199,8 +199,10 @@ with tempfile.TemporaryDirectory() as temporary, sync_playwright() as p:
         form.get_by_label("API key", exact=True).fill("test-key")
         form.get_by_role("button", name="Connect").click()
         page.wait_for_function("() => document.querySelector('#p-result').textContent.includes('Connected')")
-        check("the connection test lists models", page.locator("#p-form datalist option").count() == 2)
-        form.get_by_label("Model", exact=True).fill("fake-small")
+        models = form.get_by_label("Model", exact=True)
+        check("every model is listed, whichever is chosen", models.locator("option").all_inner_texts()
+              == ["fake-large", "fake-small", "Type a name…"])
+        models.select_option("fake-small")
         page.screenshot(path=str(SHOTS / "models.png"))
         form.get_by_role("button", name="Save", exact=True).click()
         page.wait_for_selector("#p-list details[data-id=fake]")
@@ -213,16 +215,19 @@ with tempfile.TemporaryDirectory() as temporary, sync_playwright() as p:
         page.click("#settings-done")
         connected(page)
         page.select_option("#provider", "fake")
-        page.wait_for_selector("#consent[open]")
-        check("sharing is explained before anything is sent", "sent to" in page.inner_text("#consent"))
-        page.click("#consent button[value=no]")
-        page.wait_for_selector("body[data-phase=ended]")
-        check("declining sends nothing", seen() == 0 and page.is_disabled("#send"))
-        page.click("#reconnect")
-        page.wait_for_selector("#consent[open]")
-        page.click("#consent button[value=yes]")
+        page.wait_for_selector("body[data-phase=connecting]")
         connected(page)
-        check("a remote model is flagged", page.is_visible("#remote"))
+        check("choosing a model connects to it, with nothing else to press",
+              page.locator("dialog[open]").count() == 0 and page.is_hidden("#error"))
+        check("a remote model is flagged, and nothing is sent yet",
+              page.is_visible("#remote") and seen() == 0)
+        page.evaluate("""() => { for (const id of ['ollama', 'fake', 'ollama', 'fake']) {
+            const s = document.querySelector('#provider'); s.value = id; s.onchange(); } }""")
+        page.wait_for_selector("body[data-phase=connecting]")
+        connected(page)
+        page.wait_for_timeout(1500)
+        check("changing your mind quickly ends on the last choice", page.input_value("#provider") == "fake"
+              and page.get_attribute("body", "data-phase") == "ready" and page.is_hidden("#error"))
         say(page, "Second question")
         check("the new model is given the chat's history", answer(page, "user turn 2"))
         check("each reply keeps its own model", "Ollama" in
@@ -309,7 +314,6 @@ with tempfile.TemporaryDirectory() as temporary, sync_playwright() as p:
             headers: {'content-type': 'application/json'}, body: JSON.stringify({name: 'Fake Claude',
             kind: 'anthropic', base_url: base, model: 'fake-large', key: 'test-key'})})""", fake)
         page.reload()
-        connected(page) if page.locator("#consent[open]").count() == 0 else None
         connected(page)
         check("a reload restores the chat", page.locator(".message").count() >= 8)
         page.select_option("#provider", "fakeclaude")

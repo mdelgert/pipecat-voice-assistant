@@ -117,12 +117,17 @@ try:
         settings("models")
         row = page.locator("#p-list details[data-id=ollama]")
         row.locator("summary").click()
-        row.get_by_label("Model", exact=True).fill("not-saved")
+        models = row.get_by_label("Model", exact=True)
+        models.wait_for()  # opening the row lists them
+        check("a row lists the service's models, with its own chosen",
+              models.input_value().startswith("qwen3.5") and row.get_by_label("Model name").is_hidden())
+        models.select_option("")
+        row.get_by_label("Model name", exact=True).fill("not-saved")
         answers[0] = False
         outside()
         check("an unsaved edit is asked about", asked and "unsaved" in asked[-1])
         check("saying no keeps the panel and the edit",
-              is_open() and row.get_by_label("Model", exact=True).input_value() == "not-saved")
+              is_open() and row.get_by_label("Model name", exact=True).input_value() == "not-saved")
         page.keyboard.press("Escape")
         check("Escape asks too", is_open() and len(asked) == 2)
         page.keyboard.press("Escape")

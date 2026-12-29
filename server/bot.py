@@ -130,15 +130,18 @@ def record(**fields) -> None:
         file.write(json.dumps({"time": round(time.time(), 3), **fields}) + "\n")
 
 
-def blocked_reason(provider, chat: dict | None, consent: str | None) -> str:
-    """Why this session must not call the model, or ''."""
+def blocked_reason(provider, consent: str | None) -> str:
+    """Why this session must not call the model, or ''.
+
+    `consent` is the address of the model the page showed as chosen. If this session would
+    use another remote one (it was moved or removed meanwhile), the chat is not sent there.
+    """
     if not provider.enabled:
         return f"{provider.name} is turned off. Choose another model, or turn it on in Settings."
     if provider.problem:
         return f"{provider.name}: {provider.problem.lower()}. Set it up in Settings."
-    agreed = {consent, *(chat["shared"] if chat else [])}
-    if not provider.local and provider.origin not in agreed:
-        return f"Nothing is sent to {provider.name} until you agree to share this chat."
+    if not provider.local and provider.origin != consent:
+        return f"The chosen model changed, so nothing is sent to {provider.name}. Choose a model again."
     return ""
 
 
@@ -150,7 +153,7 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
     chat = STORE.chat(chat_id) if chat_id else None
     provider = PROVIDERS.get(body.get("provider") or (chat and chat["provider"]))
     consent = body.get("consent") if body.get("consent") == provider.origin else None
-    blocked = blocked_reason(provider, chat, consent)
+    blocked = blocked_reason(provider, consent)
     logger.info(f"Starting session with voice {voice}, model {provider.model}")
     if not provider.local:
         logger.warning("This session sends the chat and tool results off this computer")

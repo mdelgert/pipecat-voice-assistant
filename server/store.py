@@ -82,7 +82,7 @@ class Store:
         return cursor.rowcount > 0
 
     def use(self, key: str, provider: str, shared_with: str | None = None) -> None:
-        """Remember the chat's provider, and an origin the user agreed to send it to."""
+        """Remember the chat's provider, and an origin it was sent to."""
         chat = self.chat(key)
         if not chat:
             return

@@ -162,11 +162,13 @@ offering it, and **Add another model** to reuse its address and key.
 | LiteLLM | a LiteLLM proxy on port 4000, model name | a stand-in server only |
 | Custom | any OpenAI- or Anthropic-style address | a stand-in server only |
 
-- A provider that is not on this computer gets a chat only after you agree, per
-  chat and address: its text, what you say next and your tools' results. Your
-  audio never leaves. A banner stays up while it is in use.
-- A proxy at a local address may still send data elsewhere. The LiteLLM preset asks
-  for consent for that reason, as do Ollama's `cloud` models. For another local
+- Choosing a model is all it takes: the chat carries on with it. One that is not on
+  this computer is sent the chat's text, what you say next and your tools' results,
+  never your audio. A banner names where it goes for as long as it is in use.
+- An API key is optional, except for OpenAI and Claude themselves. If another service
+  turns out to need one, **Connect** or **Test** says so.
+- A proxy at a local address may still send data elsewhere. The LiteLLM preset shows
+  the banner for that reason, as do Ollama's `cloud` models. For another local
   proxy, set `"off_machine": true` on its entry in `providers.json`.
 - A remote address must use `https`.
 - The model is given the newest 16 turns of a chat, words only.
@@ -283,7 +285,7 @@ read-only. If your clock starts asking, its version does not declare that: use t
 **Settings → Instructions** holds the one set of instructions used for every chat.
 Edit and **Save**, or **Restore default**. A change applies from the next
 connection. What the assistant may do does not depend on this text: a tool that is
-not read-only needs your click, and a remote model needs your consent. (The voice library adds a short note of its own about tools
+not read-only needs your click. (The voice library adds a short note of its own about tools
 that are still running.)
 
 If you had edited a profile of an earlier version and it was in use, your text

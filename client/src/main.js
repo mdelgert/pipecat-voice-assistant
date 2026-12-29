@@ -88,7 +88,6 @@ function startMode() {
 }
 
 let chat = null; // the open chat's id; null until a new one has a message
-let shared = []; // origins this chat may be sent to
 let providers = { default: "", providers: [] };
 let providerId = null;
 let blocked = ""; // why this session can't talk to a model
@@ -241,7 +240,6 @@ function serverMessage(message) {
     render();
   } else if (message?.type === "chat") {
     chat = message.chat.id;
-    shared = message.chat.shared;
     stored.set(CHAT_KEY, chat);
     $("title").textContent = message.chat.title;
     history.select(chat);
@@ -292,24 +290,6 @@ for (const type of ["pointerdown", "keydown"]) {
 
 /* ---------- session ---------- */
 
-/** A model off this computer gets a chat only after you agree. */
-async function consent() {
-  // Another tab may have changed it since this one looked.
-  providers = await settings.providers().catch(() => providers);
-  const model = provider();
-  if (!model || model.local || model.problem) return true;
-  if (shared.includes(model.origin)) return true;
-  const dialog = $("consent");
-  $("consent-name").textContent = `${model.name} (${model.model})`;
-  $("consent-host").textContent = new URL(model.base_url).host;
-  dialog.returnValue = "";
-  dialog.showModal();
-  await new Promise((done) => dialog.addEventListener("close", done, { once: true }));
-  if (dialog.returnValue !== "yes") return false;
-  shared = [...shared, model.origin];
-  return true;
-}
-
 let attempt = 0; // only the newest request to connect goes through
 let starting = null; // the connection being made
 
@@ -327,14 +307,12 @@ async function connect() {
   toolsReady = false;
   $("tools").hidden = true;
   render();
-  const agreed = await consent();
+  // Another tab may have changed the models since this one looked.
+  const latest = await settings.providers().catch(() => providers);
   if (mineAttempt !== attempt) return;
-  if (!agreed) {
-    phase = "ended";
-    render();
-    fail("Nothing was sent. Choose a model on this computer, or connect again to agree.");
-    return;
-  }
+  providers = latest;
+  if (!provider()) showProviders();
+  render();
   let mine = null;
   // Events from a session that has since been ended are ignored.
   const on = (handler) => (...args) => client === mine && handler(...args);
@@ -418,7 +396,7 @@ async function connect() {
       endpoint: `${location.origin}/start`,
       requestData: {
         transport: "webrtc",
-        body: { voice, chat, speak: voiceMode, remote: !LOCAL_PAGE && matchMedia("(pointer: coarse)").matches, provider: providerId, consent: shared.includes(provider()?.origin) ? provider().origin : null },
+        body: { voice, chat, speak: voiceMode, remote: !LOCAL_PAGE && matchMedia("(pointer: coarse)").matches, provider: providerId, consent: provider()?.origin ?? null },
       },
     });
     await starting;
@@ -546,7 +524,6 @@ async function openChat(id, fresh = false) {
   if (mine !== opening) return; // another chat was picked meanwhile
   if (fresh) startMode();
   chat = found?.id ?? null;
-  shared = found?.shared ?? [];
   const known = offered().some((p) => p.id === found?.provider);
   providerId = known ? found.provider : providers.default;
   stored.set(CHAT_KEY, chat);
@@ -687,16 +664,18 @@ $("settings").onclose = async () => {
   stopPreview();
   if (!settingsDirty) return;
   // Changes to models and tools apply to a new session.
+  const mine = ++opening;
   await end();
-  providers = await settings.providers();
-  if (!provider()) providerId = providers.default;
+  providers = await settings.providers().catch(() => providers);
   showProviders();
-  await connect();
+  if (mine === opening) await connect();
 };
+// Choosing a model is all it takes: the chat goes on with it, in the same mode.
 $("provider").onchange = async () => {
-  await end();
+  const mine = ++opening;
   providerId = $("provider").value;
-  await connect();
+  await end();
+  if (mine === opening) await connect(); // not if another was picked meanwhile
 };
 $("new-chat").onclick = () => openChat(null, true);
 $("sidebar-toggle").onclick = () => sidebar(!document.body.classList.contains("sidebar-open"), true);
