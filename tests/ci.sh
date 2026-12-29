@@ -11,6 +11,7 @@ if docker compose version >/dev/null 2>&1; then
 fi
 echo "--- install scripts"
 tests/test_install.sh
+tests/test_deploy.sh
 echo "--- python"
 ruff=$(awk '/^name = "ruff"$/{getline; gsub(/version = |"/, ""); print}' server/uv.lock)
 (cd server && uvx "ruff@$ruff" check . ../tests)
