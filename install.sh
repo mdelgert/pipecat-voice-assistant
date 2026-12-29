@@ -58,6 +58,9 @@ main() {
   ((!ollama)) || setup_ollama
 
   (cd "$ROOT/server" && uv sync --frozen --no-dev)
+  # The clock a new install starts with; downloading it later could outlast its first use.
+  uvx "$(grep -o 'mcp-server-time==[0-9.]*' "$ROOT/mcp.example.json")" --help >/dev/null ||
+    echo "The clock (mcp-server-time) did not download; it is tried again on first use."
   "$ROOT/scripts/fetch_models.sh"
   "$ROOT/scripts/build_client.sh"
 

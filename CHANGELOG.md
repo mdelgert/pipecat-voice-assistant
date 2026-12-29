@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **One command to install** (`scripts/get-docker.sh`): it finds an NVIDIA or AMD card,
+  offers to install Docker and NVIDIA's toolkit, sets up a language model, takes a free
+  port and opens the page. New options: `--yes`, `--nvidia`, `--no-ollama`, `--no-open`.
+- **AMD:** Ollama can run in a container (`ollama` profile in `compose.amd.yaml`), so
+  `--llm-url` is no longer required.
+- **A clock is included:** without an `mcp.json`, one is made with the `time` MCP
+  server. Remove it in Settings if you do not want it. In Docker, set `TZ`.
+- New guide: [Connect T3 Code](docs/T3_CODE.md).
 - **AMD GPUs:** the Docker image is tested on a Radeon AI PRO R9700, in a spoken
   conversation too. It now uses CTranslate2 4.9.5, the version the NVIDIA image has:
   about 30% faster there than 4.8.0, with 2.7 GiB of GPU memory instead of 1.6.

@@ -7,6 +7,7 @@ apart from the arguments shown in a confirmation question.
 
 import asyncio
 import dataclasses
+import os
 import re
 import time
 from types import SimpleNamespace
@@ -145,8 +146,10 @@ def _client(server: Server, headers: dict) -> Client:
     if server.url:
         params = StreamableHttpParameters(url=server.url, headers=headers)
     else:
+        # A program is started without our environment; a clock needs the time zone.
+        zone = {"TZ": os.environ["TZ"]} if os.getenv("TZ") else {}
         params = StdioServerParameters(
-            command=server.command, args=server.args, env=server.env or None
+            command=server.command, args=server.args, env={**zone, **server.env} or None
         )
     return Client(server_params=params, tools_arguments=server.arguments)
 

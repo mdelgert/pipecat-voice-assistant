@@ -28,6 +28,7 @@ services:
       KOKORO_VOICE:
       VOICE_IDLE_SECONDS:
       LOG_LEVEL:
+      TZ: # this computer's time zone, such as Europe/Oslo, for the clock; unset: UTC
     volumes:
       - data:/data # settings, keys, sign-in and chats
       - models:/app/models # speech models, downloaded on first start

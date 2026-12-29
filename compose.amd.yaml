@@ -1,8 +1,8 @@
 # compose.yaml for an AMD GPU. See docs/DOCKER.md.
 #   docker compose -f compose.amd.yaml up -d --build
 #
-# The language model is not part of this: run an OpenAI-compatible server (such as
-# Strata) on this computer and set LLM_BASE_URL and LLM_MODEL in .env.
+# The language model is Ollama on this computer, the optional container below, or any
+# OpenAI-compatible server (such as Strata) set as LLM_BASE_URL and LLM_MODEL in .env.
 services:
   voice:
     build:
@@ -34,10 +34,26 @@ services:
       KOKORO_VOICE:
       VOICE_IDLE_SECONDS:
       LOG_LEVEL:
+      TZ: # this computer's time zone, such as Europe/Oslo, for the clock; unset: UTC
     volumes:
       - data:/data # settings, keys, sign-in and chats
       - models:/app/models # speech models, downloaded on first start
 
+  # Optional, when the computer has no Ollama of its own:
+  #   docker compose -f compose.amd.yaml --profile ollama up -d
+  ollama:
+    image: ollama/ollama:rocm
+    profiles: [ollama]
+    restart: unless-stopped
+    devices:
+      - /dev/kfd
+      - /dev/dri
+    ports:
+      - 127.0.0.1:11434:11434 # this computer only
+    volumes:
+      - ollama:/root/.ollama
+
 volumes:
   data:
   models:
+  ollama:

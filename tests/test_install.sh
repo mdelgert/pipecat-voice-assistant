@@ -13,10 +13,11 @@ mkdir -p "$copy" "$bin" "$work/config" "$work/data" "$work/state"
 git -C "$src" ls-files -z --cached --others --exclude-standard | (cd "$src" && xargs -0 cp --parents -t "$copy")
 export XDG_CONFIG_HOME="$work/config" XDG_DATA_HOME="$work/data" XDG_STATE_HOME="$work/state"
 export LOG="$work/calls"
+unset DISPLAY WAYLAND_DISPLAY TZ VOICE_IMAGE # no real browser
 unset VOICE_CONFIG PORT VOICE_IDLE_SECONDS LLM_BASE_URL LLM_MODEL LLM_API_KEY LLM_REASONING_EFFORT MCP_CONFIG
 
 stub() { printf '#!/usr/bin/env bash\n%s\n' "$2" >"$bin/$1"; chmod +x "$bin/$1"; }
-for name in pacman uv curl git npm claude hyprctl google-chrome-stable; do stub "$name" 'exit 0'; done
+for name in pacman uv uvx curl git npm claude hyprctl google-chrome-stable; do stub "$name" 'exit 0'; done
 stub nvidia-smi 'echo "16000, 12000, Test GPU"'
 stub df 'printf "Avail\n99000000\n"'  # not this machine's free space
 stub systemctl 'echo "systemctl $*" >>"$LOG"; [[ $* == *is-active* ]] && exit 1; exit 0'
@@ -185,5 +186,93 @@ check "a plain-http remote model server is refused" '((code != 0))'
 stub docker 'case $1 in info) echo nothing ;; esac; exit 0'
 get_docker; code=$?
 check "without the NVIDIA runtime it stops" '((code != 0)) && grep -q "Container Toolkit" "$work/docker.log"'
+
+# ---------- a computer with nothing on it yet ----------
+# Only these real commands, so that this machine's own Docker or driver is not found.
+tools="$work/tools" fresh="$work/fresh" sys="$work/system"
+mkdir -p "$tools" "$fresh" "$sys/etc" "$sys/dev/dri"
+for name in awk bash cat chmod cmp cp cut df env getent grep head id install mkdir mktemp mv rm sed \
+  seq setsid sh sleep sort stat tail touch tr uname; do
+  ln -s "$(PATH=$real_path type -P "$name")" "$tools/$name"
+done
+card() { # card PCI-VENDOR...: the display devices this computer has
+  rm -rf -- "${sys:?}/sys"
+  local id=0 vendor
+  for vendor in "$@"; do
+    id=$((id + 1))
+    mkdir -p "$sys/sys/bus/pci/devices/$id"
+    echo 0x030000 >"$sys/sys/bus/pci/devices/$id/class"
+    echo "$vendor" >"$sys/sys/bus/pci/devices/$id/vendor"
+  done
+}
+put() { printf '#!/usr/bin/env bash\n%s\n' "$2" >"$fresh/$1"; chmod +x "$fresh/$1"; }
+bare() { # a new computer: Arch, no Docker, no driver, no Ollama
+  rm -f -- "${fresh:?}"/*
+  rm -rf -- "${work:?}/new"
+  : >"$LOG"
+  echo 'ID=arch' >"$sys/etc/os-release"
+  : >"$sys/dev/kfd"
+  cp "$bin/curl" "$fresh/curl"
+  # No Ollama answers; everything else does.
+  sed -i '2i [[ $* != *11434* ]] || exit 7' "$fresh/curl"
+  for name in xdg-open pacman; do put "$name" "echo \"$name \$*\" >>\"\$LOG\""; done
+  put ss 'exit 0'
+  put timedatectl 'echo Europe/Oslo'
+  put systemctl 'exit 0'
+  # Installing Docker or the toolkit makes them appear.
+  put sudo 'echo "sudo $*" >>"$LOG"
+case "$*" in
+  *"docker docker-compose"* | "sh "*) cp "$FRESH/../docker-stub" "$FRESH/docker" ;;
+  *nvidia-container-toolkit*) printf "#!/bin/sh\n" >"$FRESH/nvidia-ctk"; chmod +x "$FRESH/nvidia-ctk" ;;
+  "nvidia-ctk cdi generate"*) touch "$FRESH/../cdi" ;;
+esac'
+  rm -f -- "$work/cdi"
+}
+printf '#!/usr/bin/env bash\n%s\n' 'echo "docker $*" >>"$LOG"
+[[ $1 != info || ! -e $FRESH/../cdi ]] || echo "cdi: nvidia.com/gpu=all"
+exit 0' >"$work/docker-stub"
+chmod +x "$work/docker-stub"
+fresh_install() { FRESH=$fresh PATH="$fresh:$tools" DISPLAY=:9 VOICE_SYSTEM=$sys VOICE_RAW="file://$work/raw" \
+  VOICE_DOCKER_DIR=$work/new bash "$src/scripts/get-docker.sh" "$@" </dev/null >"$work/new.log" 2>&1; }
+env_has() { grep -qx "$1" "$work/new/.env"; }
+
+bare; card 0x8086; fresh_install --yes; code=$?
+check "without an NVIDIA or AMD card nothing is installed" \
+  '((code == 1)) && grep -q "No NVIDIA or AMD" "$work/new.log" && ! grep -q sudo "$LOG"'
+bare; card 0x1002; fresh_install; code=$?
+check "Docker is not installed without a yes; its page opens" \
+  '((code == 1)) && ! grep -q sudo "$LOG" && { sleep 1; grep -q "xdg-open https://docs.docker.com/engine/install/" "$LOG"; }'
+bare; card 0x1002; fresh_install --yes; code=$?
+check "an AMD card is found, and Docker and Ollama are set up for it" \
+  '((code == 0)) && grep -q "sudo pacman .*docker docker-compose" "$LOG" &&
+   env_has "VOICE_IMAGE=.*:latest-rocm" && env_has COMPOSE_PROFILES=ollama &&
+   grep -q "ollama ollama pull qwen3.5:4b" "$LOG" && ! grep -q nvidia "$LOG"'
+((code == 0)) || cat "$work/new.log"
+check "the clock gets this computer's time zone" 'env_has TZ=Europe/Oslo'
+check "the page opens at the end" 'sleep 1; grep -q "xdg-open http://localhost:7860/client/" "$LOG"'
+bare; card 0x1002 0x10de; put nvidia-smi 'echo 16000'; fresh_install --yes --no-open; code=$?
+check "NVIDIA comes before AMD graphics, and its toolkit is installed" \
+  '((code == 0)) && grep -q "sudo pacman .*nvidia-container-toolkit" "$LOG" &&
+   grep -q "sudo nvidia-ctk cdi generate" "$LOG" && env_has "VOICE_IMAGE=.*:latest"'
+((code == 0)) || cat "$work/new.log"
+check "--no-open opens nothing" 'sleep 1; ! grep -q xdg-open "$LOG"'
+bare; card 0x10de; fresh_install --yes; code=$?
+check "a missing NVIDIA driver is explained, not installed" \
+  '((code == 1)) && grep -q "driver is not working" "$work/new.log" && ! grep -q "toolkit" "$LOG"'
+bare; card 0x1002; echo 'ID=ubuntu' >"$sys/etc/os-release"; rm "$fresh/pacman"; fresh_install --yes; code=$?
+check "Ubuntu gets Docker from Docker's script" '((code == 0)) && grep -q "sudo sh " "$LOG"'
+bare; card 0x1002; echo 'ID=other' >"$sys/etc/os-release"; rm "$fresh/pacman"; fresh_install --yes; code=$?
+check "an unknown system is sent to Docker's page" \
+  '((code == 1)) && ! grep -q sudo "$LOG" && grep -q "docs.docker.com/engine/install" "$work/new.log"'
+bare; card 0x1002; put ss '[[ $* != *:7860* ]] || echo LISTEN'; fresh_install --yes; code=$?
+check "a port in use is replaced by the next free one" '((code == 0)) && env_has PORT=7861'
+bare; card 0x1002; fresh_install --yes --llm-url https://models.example/v1 --llm-model m; code=$?
+check "with another model server Ollama is not added" \
+  '((code == 0)) && ! grep -q "ollama pull" "$LOG" && ! grep -q COMPOSE_PROFILES "$work/new/.env"'
+bare; card 0x1002; fresh_install --yes; : >"$LOG"; echo COMPOSE_PROFILES= >>"$work/new/.env"
+put docker 'echo "docker $*" >>"$LOG"; [[ $1 != ps ]] || echo abc; [[ $* != *Config.Image* ]] || echo x-rocm; exit 0'
+fresh_install --yes; code=$?
+check "an update does not add Ollama to an install without it" \
+  '((code == 0)) && ! grep -q "ollama pull" "$LOG" && grep -q " pull" "$LOG"'
 
 exit $failed

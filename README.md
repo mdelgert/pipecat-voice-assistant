@@ -15,6 +15,7 @@
   <b><a href="docs/QUICKSTART.md">Quick start</a></b> ·
   <b><a href="docs/DOCKER.md">Docker</a></b> ·
   <b><a href="#mcp-servers">MCP tools</a></b> ·
+  <b><a href="docs/T3_CODE.md">T3 Code</a></b> ·
   <b><a href="docs/REMOTE_ACCESS.md">Phone and remote use</a></b> ·
   <b><a href="CHANGELOG.md">What's new</a></b>
 </p>
@@ -23,6 +24,26 @@ A **self-hosted, local AI assistant** for your own computer. Talk or type in the
 same conversation, in your browser, and let it use tools through
 [MCP](https://modelcontextprotocol.io). Speech recognition, speech synthesis and,
 by default, the language model all run on your own GPU.
+
+## Install
+
+On Linux with an **NVIDIA or AMD** graphics card, paste this into a terminal:
+
+```bash
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/mdelgert/pipecat-voice-assistant/master/scripts/get-docker.sh)"
+```
+
+That is all. It finds your graphics card, offers to install Docker and anything else
+that is missing, downloads a language model, and opens the chat page when it is
+ready. It asks before using `sudo`. The first run downloads several gigabytes, so
+give it a few minutes.
+
+- **To talk**, click the waveform button and allow the microphone. A headset avoids
+  the assistant hearing itself. Or just type.
+- **To update**, run the same command again. Chats and settings stay.
+- **Private:** only this computer can open the page until you set up
+  [remote use](docs/REMOTE_ACCESS.md).
+- **`curl` not found?** On Ubuntu or Debian: `sudo apt install curl`.
 
 <table>
   <tr>
@@ -54,7 +75,7 @@ by default, the language model all run on your own GPU.
   </tr>
 </table>
 
-The calendar and weather tools shown are demo MCP servers; none are included.
+The calendar and weather tools shown are demo MCP servers; only a clock is included.
 
 Built with [Pipecat](https://github.com/pipecat-ai/pipecat) for Omarchy (Arch
 Linux) with an NVIDIA GPU. Tested on an RTX 5080 (16 GB). On AMD it
@@ -62,23 +83,19 @@ runs in Docker, tested on a Radeon AI PRO R9700 (32 GB).
 
 ## Requirements
 
-- Omarchy (Arch Linux). [Docker](docs/DOCKER.md) needs Linux; for NVIDIA also the
-  NVIDIA Container Toolkit.
-- A GPU for speech recognition: NVIDIA with a working driver, or AMD through
-  [Docker only](docs/DOCKER.md#amd-rocm). The figures below are NVIDIA's; speech
-  took about 2.7 GiB on the R9700.
-- GPU memory: **7000 MiB** with the default local model, or **2000 MiB** with
-  `LLM_BASE_URL` set to another model server. Less is untested;
-  `scripts/preflight.sh` warns about it. Speech alone used about 1.1 GB.
-- About 14 GB of free disk for the first install.
+- Linux. The installer can set up Docker on Ubuntu, Debian, Fedora, CentOS, RHEL and
+  Arch, and opens Docker's instructions on others. Windows (WSL) is untested.
+- A graphics card for speech recognition: NVIDIA with a working driver, or AMD.
+- Its memory: about **7 GB** with the default local model (8 GB on AMD), or **2 GB**
+  (3 GB on AMD) with a model that runs elsewhere. Less is untested.
+- Free disk: about 20 GB, or 35 GB on AMD.
 
-## Install
+## Other ways to install
 
-Two one-line installers. Both serve **this computer only** until you set up
-[remote use](docs/REMOTE_ACCESS.md), and both are safe to run again: that updates
-the install and keeps settings, keys, the sign-in and chats.
+[docs/DOCKER.md](docs/DOCKER.md) has the installer's options and how to build from a
+clone.
 
-### Omarchy (native)
+### Native, for advanced use (Omarchy with NVIDIA only)
 
 ```bash
 bash -c "$(curl -fsSL https://raw.githubusercontent.com/mdelgert/pipecat-voice-assistant/master/scripts/get-native.sh)"
@@ -87,30 +104,16 @@ bash -c "$(curl -fsSL https://raw.githubusercontent.com/mdelgert/pipecat-voice-a
 It puts the code in `~/pipecat-voice-assistant` (or `VOICE_DIR`) and runs
 `install.sh`, which checks the machine (`scripts/preflight.sh`, which changes
 nothing), asks before using `sudo` and before downloading (about 3 GB of Python
-packages and 1.9 GB of speech models, all inside that folder). It needs a working
-NVIDIA driver. Then run `./start.sh` in that folder and open
-<http://localhost:7860/client/> in Chrome. A headset avoids the assistant hearing
-itself. On any other system, use Docker.
+packages and 1.9 GB of speech models, all inside that folder). Then run `./start.sh`
+in that folder and open <http://localhost:7860/client/> in Chrome.
 
 `install.sh`'s options go after `--`, for example
 `bash -c "$(curl -fsSL …)" -- --port 7870 --launcher`: `--ref <tag>`, `--port N`,
 `--launcher`, `--service` (start the backend at login) and `--yes`.
 
-### Docker (any Linux)
+## Run (native)
 
-```bash
-bash -c "$(curl -fsSL https://raw.githubusercontent.com/mdelgert/pipecat-voice-assistant/master/scripts/get-docker.sh)"
-```
-
-It pulls a prebuilt image from
-[GitHub Container Registry](https://github.com/mdelgert/pipecat-voice-assistant/pkgs/container/pipecat-voice-assistant)
-and starts it from `~/pipecat-voice-assistant-docker`; nothing is built here. It
-needs Docker with Compose v2 and, for NVIDIA, the NVIDIA Container Toolkit. The
-language model is Ollama on this computer; without one, add `-- --ollama` to run it
-in a container too. `--port N`, `--tag 2.1.0` and `--amd` (for an AMD GPU)
-are also options: see [docs/DOCKER.md](docs/DOCKER.md).
-
-## Run
+For Docker, see [Everyday](docs/DOCKER.md#everyday).
 
 | Command | Effect |
 |---|---|
@@ -205,7 +208,11 @@ The environment wins over the file.
 
 ## MCP servers
 
-Without any server the assistant only talks. In **Settings → MCP Servers**, choose
+A new install starts with one server, a **clock** (`time`), so you can try "What time
+is it in Tokyo?" straight away. To talk to your coding agents, see
+**[Connect T3 Code](docs/T3_CODE.md)**.
+
+To add your own, in **Settings → MCP Servers**, choose
 **Add a server** and give its address: `http://127.0.0.1:port/mcp` for one on this
 computer, `https` for any other. The assistant asks the server what it needs,
 wherever it is:
@@ -236,11 +243,10 @@ not let apps register themselves needs a token instead.
 
 The page writes `mcp.json`. A server that runs a local command can only be added
 there by hand, so that a web page can never decide what your computer runs.
-[`mcp.example.json`](mcp.example.json) adds a clock:
-
-```bash
-cp mcp.example.json ~/.config/pipecat-voice-assistant/mcp.json
-```
+[`mcp.example.json`](mcp.example.json) is what a new install starts with: the
+[clock](https://github.com/modelcontextprotocol/servers/tree/main/src/time). It is
+added only when there is no `mcp.json`, so remove it or turn it off and it stays that
+way. In Docker it uses the time zone in `TZ` in `.env`, which the installer sets.
 
 Each entry under `mcpServers` is a local command (`command`, `args`, `env`) or an
 HTTP server (`url`, `headers`, `bearerTokenFile`). `${NAME}` is read from the
@@ -270,8 +276,8 @@ environment.
 - A server that fails to connect only loses its own tools; the page says why.
 
 Some servers need an older MCP library than others, which `uvx --with "mcp<2"`
-gives them. The first run of the example downloads the clock, which can exceed the
-15 s connection limit; reconnect after it has finished.
+gives them. A server's first run may download it, which can exceed the 15 s connection
+limit; reconnect after it has finished.
 
 **Coming from an earlier version:** the `allow` and `confirm` lists are removed
 from `mcp.json` at the next start, and the original is kept beside it as

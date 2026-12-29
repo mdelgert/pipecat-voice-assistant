@@ -19,6 +19,8 @@ WORKDIR /app/server
 ENV UV_PYTHON_DOWNLOADS=never UV_LINK_MODE=copy
 COPY --chown=app:app server/pyproject.toml server/uv.lock server/.python-version ./
 RUN uv sync --frozen --no-dev --python /usr/local/bin/python3 && rm -rf /home/app/.cache/uv
+# The clock every new install starts with (mcp.example.json), so its first use is quick.
+RUN uvx mcp-server-time==2026.12.25 --help >/dev/null
 WORKDIR /app
 COPY --chown=app:app env.sh VERSION ./
 COPY --chown=app:app scripts/ scripts/
