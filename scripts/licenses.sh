@@ -17,10 +17,10 @@ trap 'rm -rf -- "${work:?}"' EXIT
 curate='
   def curate: ($c[0].concluded["\(.name | ascii_downcase)@\(.version)"].license) as $known
     | if $known then .licenses = [{expression: $known}]
-      else (.licenses // []) |= map(
+      else .licenses = ((.licenses // []) | map(
         if .license.name then ($c[0].aliases[.license.name]) as $id
           | if $id then {license: {id: $id}} else . end
-        else . end) end;'
+        else . end)) end;'
 
 # Syft reads the two lockfiles and asks PyPI for the licenses uv.lock does not hold.
 make_sbom() {
@@ -146,9 +146,12 @@ PY
     | map("\(length) \(.[0])") | join(", ")' "$out"
   echo "--- license policy, on the Python packages in the image"
   # Debian's and Ubuntu's packages list every license of every source file, so an allow
-  # list says nothing useful about them. They are in the SBOM, not in this check.
+  # list says nothing useful about them. They are in the SBOM, not in this check. Python
+  # packages in dist-packages are theirs too: pip and uv never install there.
   jq --slurpfile c compliance/curations.json "$curate"'
-    .components |= (map(select(.purl // "" | startswith("pkg:pypi/")) | curate))
+    .components |= (map(select(.purl // "" | startswith("pkg:pypi/"))
+        | select(any(.properties[]?; .value | startswith("/usr/lib/python3/dist-packages/")) | not)
+        | curate))
     | del(.dependencies)' "$out" >"$work/image.json"
   apply_policy image.json
 }

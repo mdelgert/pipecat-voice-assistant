@@ -90,7 +90,8 @@ connects the tools; it does not detect licenses itself.
 - The tools believe what packages say. They called `av` BSD and `ctranslate2` MIT. Only the
   hand-kept files know better, and only for packages someone opened.
 - System packages in the images are in the SBOM but not judged: Debian lists every license
-  of every source file, so an allow list cannot work on them.
+  of every source file, so an allow list cannot work on them. That includes the Python
+  packages Ubuntu installs in the AMD image.
 - Models are pinned and their license labels watched, but nothing reads their terms.
   Provider terms are not watched at all.
 - The check needs PyPI and Docker Hub. An outage fails it; run it again.
