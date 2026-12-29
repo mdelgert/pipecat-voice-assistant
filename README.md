@@ -1,12 +1,43 @@
 # pipecat-voice-assistant
 
-A chat and voice assistant for your own computer that can use tools through
-[MCP](https://modelcontextprotocol.io). Type or talk in the same conversation.
-Speech recognition and speech synthesis run locally, audio is real time in the
-browser, and you can talk or type over a reply to stop it. The model is Qwen in
-[Ollama](https://ollama.com) by default; OpenAI, Claude, LiteLLM and any
-OpenAI-compatible server can be chosen per chat. It starts in voice mode with the
-microphone on; both are settings.
+<p align="center">
+  <img src="docs/images/banner.svg" width="100%" alt="Your own local AI assistant. Talk or type. Self-hosted, private, on your own GPU.">
+</p>
+
+<p align="center">
+  <a href="https://github.com/mdelgert/pipecat-voice-assistant/actions/workflows/ci.yml"><img src="https://github.com/mdelgert/pipecat-voice-assistant/actions/workflows/ci.yml/badge.svg?branch=master" alt="CI status"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPLv3-5433ee" alt="License: GPLv3"></a>
+  <a href="https://github.com/mdelgert/pipecat-voice-assistant/pkgs/container/pipecat-voice-assistant"><img src="https://img.shields.io/badge/docker-ghcr.io-55bdff" alt="Docker image on ghcr.io"></a>
+</p>
+
+<p align="center">
+  <b><a href="#install">Install</a></b> ·
+  <b><a href="docs/QUICKSTART.md">Quick start</a></b> ·
+  <b><a href="docs/DOCKER.md">Docker</a></b> ·
+  <b><a href="#mcp-servers">MCP tools</a></b> ·
+  <b><a href="docs/REMOTE_ACCESS.md">Phone and remote use</a></b> ·
+  <b><a href="CHANGELOG.md">What's new</a></b>
+</p>
+
+A **self-hosted, local AI assistant** for your own computer. Talk or type in the
+same conversation, in your browser, and let it use tools through
+[MCP](https://modelcontextprotocol.io). Speech recognition, speech synthesis and,
+by default, the language model all run on your own GPU.
+
+<table>
+  <tr>
+    <td width="33%" valign="top"><img src="docs/images/icons/voice.svg" width="48" alt=""><br><b>Talk or type</b><br>Real-time voice and text in one chat. Switch whenever you like.</td>
+    <td width="33%" valign="top"><img src="docs/images/icons/interrupt.svg" width="48" alt=""><br><b>Just interrupt it</b><br>Talk or type over a reply and it stops to listen.</td>
+    <td width="33%" valign="top"><img src="docs/images/icons/private.svg" width="48" alt=""><br><b>Private by default</b><br>Local speech, a local model and chats saved on your computer.</td>
+  </tr>
+  <tr>
+    <td valign="top"><img src="docs/images/icons/models.svg" width="48" alt=""><br><b>Choose the model</b><br>Qwen in <a href="https://ollama.com">Ollama</a> by default. OpenAI, Claude, LiteLLM or any OpenAI-compatible server, per chat.</td>
+    <td valign="top"><img src="docs/images/icons/tools.svg" width="48" alt=""><br><b>Tools, with a safety catch</b><br>Connect MCP servers. Tools not marked read-only wait for your click.</td>
+    <td valign="top"><img src="docs/images/icons/phone.svg" width="48" alt=""><br><b>On your phone too</b><br>Set a sign-in and HTTPS to use it from another device.</td>
+  </tr>
+</table>
+
+## See it in action
 
 ![A chat in which the assistant checked a calendar and the weather with two tool calls](docs/images/chat.png)
 
@@ -308,6 +339,8 @@ change settings**; only this computer is served, and requests from another site'
 page are refused. Set one in Settings → Access before sharing the computer.
 
 ## How it works
+
+![You talk, Whisper turns it to text, the language model answers and can use your MCP tools, Kokoro speaks, and you hear it](docs/images/how-it-works.svg)
 
 Browser microphone → WebRTC → VAD and end-of-turn → Whisper → language model
 (with MCP tools) → Kokoro → browser speaker.
