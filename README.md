@@ -126,7 +126,7 @@ the page, and changing a provider's or server's address forgets them.
 | `config.env` key | Default |
 |---|---|
 | `PORT` | `7860` |
-| `VOICE_HOST`, `VOICE_HOSTS` | unset: every interface, no proxy names ([remote use](docs/REMOTE_ACCESS.md)) |
+| `VOICE_HOST`, `VOICE_HOSTS` | unset: this computer only, no proxy names ([remote use](docs/REMOTE_ACCESS.md)) |
 | `PIPECAT_ICE_SERVERS` | none |
 | `VOICE_IDLE_SECONDS` | `180` (5 to 3600) |
 | `KOKORO_VOICE`, `WHISPER_MODEL` | `af_heart`, `large-v3-turbo` |
@@ -236,8 +236,8 @@ username and password; every page, API and voice connection then asks for it. Se
 
 ## Phone and remote use
 
-Set a sign-in, then let your firewall or reverse proxy through (name a proxy in
-`VOICE_HOSTS`). Talking from another device needs HTTPS. See
+Set a sign-in and `VOICE_HOST=0.0.0.0`, then let your firewall or reverse proxy
+through (name a proxy in `VOICE_HOSTS`). Talking from another device needs HTTPS. See
 **[docs/REMOTE_ACCESS.md](docs/REMOTE_ACCESS.md)**; every start, stop and update
 command is in **[docs/QUICKSTART.md](docs/QUICKSTART.md)**.
 

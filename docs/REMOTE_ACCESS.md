@@ -1,17 +1,18 @@
 # Using the assistant from a phone or another computer
 
-The assistant listens on every IPv4 interface. **Without a sign-in it serves only the
-computer it runs on**: everyone else gets `403`. Set the sign-in in **Settings →
-Access** on that computer, at `http://localhost:<port>/client/` (or run
-`scripts/password.sh set`). Which other machines can reach the port is up to your
-firewall, Docker or reverse proxy.
+The assistant listens on this computer only until you name an address in
+`VOICE_HOST` (`0.0.0.0` for every IPv4 interface). **Without a sign-in it serves only
+the computer it runs on**, whatever it listens on: everyone else gets `403`. Set the
+sign-in in **Settings → Access** on that computer, at
+`http://localhost:<port>/client/` (or run `scripts/password.sh set`). Which other
+machines can reach the port is then up to your firewall or reverse proxy.
 
 | You want | Do this |
 |---|---|
-| Type from another device on your network | Set a sign-in; allow the port in the firewall |
+| Type from another device on your network | Set a sign-in and `VOICE_HOST=0.0.0.0`; allow the port in the firewall |
 | **Talk** from another device | The same, **plus HTTPS** |
-| Use an HTTPS reverse proxy | Set a sign-in; put the proxy's name in `VOICE_HOSTS` |
-| Keep it to this computer even with a sign-in | `VOICE_HOST=127.0.0.1` |
+| Use an HTTPS reverse proxy | Set a sign-in; put the proxy's name in `VOICE_HOSTS` (and `VOICE_HOST=0.0.0.0` if the proxy is on another machine) |
+| Keep it to this computer even with a sign-in | Nothing: that is the default |
 
 No particular VPN or network provider is needed.
 
@@ -54,15 +55,16 @@ is listed already).
 | Add, edit, switch off or remove an MCP server with an address; its token; its sign-in | yes | current password | no |
 | Switch off or remove a server that runs a command | yes | no | no |
 | Define a command | in `mcp.json` only | no | no |
+| Add, change or remove a model or its key; pick the default; the instructions | yes | current password | no |
 
-Testing a server, and seeing its tools, needs only the sign-in. Models and
-instructions are not covered by this table: any signed-in browser can change them.
+Testing a model or a server, and seeing its tools, needs only the sign-in.
 
 ## Who can reach it
 
-`VOICE_HOST` sets the address it listens on (default `0.0.0.0`, every IPv4
-interface; `127.0.0.1` for this computer only). If the port is taken on the network
-it serves this computer only and says so in the log.
+`VOICE_HOST` sets the address it listens on (default `127.0.0.1`, this computer
+only; `0.0.0.0` for every IPv4 interface). If the port is taken on the network it
+serves this computer only and says so in the log. The assistant itself speaks plain
+HTTP: for other devices, put an HTTPS proxy in front.
 
 **Firewall.** The assistant does not change it. With ufw, for a `192.168.1.0/24`
 network and port 7860:
@@ -124,6 +126,7 @@ name is `voice.example.com`. Use your own.
 
 ```
 PORT=7862
+VOICE_HOST=0.0.0.0
 VOICE_HOSTS=voice.example.com
 FORWARDED_ALLOW_IPS=192.168.1.5
 ```
@@ -175,12 +178,13 @@ service needs beyond those in `config.env` go in a drop-in file,
 
 ```ini
 [Service]
-Environment="PORT=7861" "VOICE_HOSTS=voice.example.com"
+Environment="PORT=7861" "VOICE_HOST=0.0.0.0" "VOICE_HOSTS=voice.example.com"
 Environment="FORWARDED_ALLOW_IPS=192.168.100.3"
 ```
 
 The language model must start with the computer too. For Ollama that is
-`sudo systemctl enable ollama`.
+`sudo systemctl enable ollama`, which `install.sh` offers to run. A user service
+cannot start a system one, so this has to be done once with `sudo`.
 
 To check it, `systemctl --user kill -s KILL pipecat-voice-assistant.service`,
 wait, and see that `systemctl --user status` shows it running again. After a
@@ -245,11 +249,10 @@ PIPECAT_ICE_SERVERS=[{"urls":"turn:turn.example.com:3478","username":"u","creden
 `VOICE_HOST` (the address to listen on) and `VOICE_HOSTS` (proxy names) go in
 `config.env` or the environment; the page has no controls for them.
 
-**Updating from an earlier release:** it now listens on the network whether or not
-"Let other devices on my network connect" was ticked. With a sign-in, devices that
-can reach the port now get the sign-in page; set `VOICE_HOST=127.0.0.1` to keep it
-to this computer. Proxy names saved from the page are still accepted until the
-sign-in is removed; move them to `VOICE_HOSTS`.
+**Updating from an earlier release:** "Let other devices on my network connect" is
+no longer read. If it was ticked, set `VOICE_HOST=0.0.0.0`. Proxy names saved from
+the page are still accepted until the sign-in is removed; move them to
+`VOICE_HOSTS`.
 
 ## Checked and not checked
 

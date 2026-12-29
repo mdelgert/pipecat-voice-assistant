@@ -1,16 +1,26 @@
 # Changelog
 
-## 2.0.0-rc.1 (candidate, not released)
+## 2.0.0 (2026-12-28)
 
 A generic voice assistant with MCP tools.
 
 - **Fixed:** the conversation follows new messages and a reply as it grows.
   Scrolling up to read back holds your place.
-- **Listening:** it now listens on every interface; without a sign-in only this
-  computer is let in. The "Let other devices on my network connect" switch and the
-  proxy name field are gone: use the firewall, `VOICE_HOSTS`, and `VOICE_HOST` to
-  narrow. **If you had a sign-in with network access off**, other devices that can
-  reach the port now see the sign-in page.
+- **Listening:** this computer only, unless `VOICE_HOST` says otherwise. **To keep
+  using it from another device, set `VOICE_HOST=0.0.0.0`** (and a sign-in: without
+  one only this computer is let in). The "Let other devices on my network connect"
+  switch and the proxy name field are gone: use `VOICE_HOST`, `VOICE_HOSTS` and the
+  firewall.
+- **From another device, models and instructions** now need HTTPS and the current
+  password to change, as MCP servers do.
+- **Plain questions** are answered even with no tools: the default instructions no
+  longer make the local model decline them or talk about tools.
+- **Stopping** during a voice session takes a second, not 36 and a forced kill; the
+  page says the assistant is stopping.
+- **Ollama:** `install.sh` offers to start it with the computer.
+- **Deploying:** `scripts/deploy.sh` updates the native and Docker copies on one
+  computer with a backup, checks and rollback. Docker images carry their commit, and
+  Settings shows it. CI now builds both images.
 - **Ollama** is set up like any other provider. The "Sends data off this computer"
   switch is gone from model forms; consent behaves as before.
 - **Text and voice modes**, switched at the far right of the composer. Text mode
