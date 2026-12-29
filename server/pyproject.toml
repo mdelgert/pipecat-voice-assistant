@@ -1,6 +1,6 @@
 [project]
 name = "pipecat-voice-assistant"
-version = "2.0.0"
+version = "2.1.0"
 description = "A voice assistant with local speech, a configurable language model and MCP tools"
 # onnxruntime, a pipecat-ai dependency, has no Python 3.15 wheels yet.
 requires-python = ">=3.11,<3.15"

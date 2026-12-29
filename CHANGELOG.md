@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.1.0 (2026-12-28)
 
 - **Settings no longer asks for the current password**, on any tab: being signed in
   is enough to change models, MCP servers, instructions and the sign-in, in the page
@@ -13,6 +13,10 @@
   `scripts/get-docker.sh`.
 - Prebuilt images at `ghcr.io/mdelgert/pipecat-voice-assistant`, published for
   release tags.
+- **Docker images** now use Python 3.14 and Node 26. The native install stays on
+  Python 3.11. `huggingface-hub` is 2.8 and `rich` 15, with patch updates to others.
+- **Tests:** the browser suites no longer depend on whether the screen is locked, and
+  `tests/run.sh remote` approves an MCP server's OAuth sign-in over HTTPS.
 
 ## 2.0.0 (2026-12-28)
 

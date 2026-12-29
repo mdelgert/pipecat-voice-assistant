@@ -9,11 +9,11 @@ jobs:
   checks:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@v7
       - run: tests/ci.sh
   # So that a Dockerfile or base image change is built before it is merged.
   docker:
@@ -25,7 +25,7 @@ jobs:
       matrix:
         dockerfile: [Dockerfile, Dockerfile.amd]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/image
         with:
           dockerfile: ${{ matrix.dockerfile }}

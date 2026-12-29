@@ -1,12 +1,12 @@
 # The same application as the native install, in a container. See docs/DOCKER.md.
-FROM node:24-bookworm-slim AS client
+FROM node:26-bookworm-slim AS client
 WORKDIR /client
 COPY client/package.json client/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY client/ ./
 RUN npm run build
 
-FROM python:3.11-slim-bookworm
+FROM python:3.14-slim-bookworm
 COPY --from=ghcr.io/astral-sh/uv:0.13.12 /uv /uvx /usr/local/bin/
 # Libraries the audio and video packages load; curl is for the model downloads.
 RUN apt-get update && apt-get install -y --no-install-recommends \
