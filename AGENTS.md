@@ -3,6 +3,23 @@
 The standing workflow for agents. What Matthew asks for in a task wins over it.
 It applies to this repository only.
 
+## Hard rules
+
+These three come before everything else in this file.
+
+1. **One implementation thread at a time** in this repository. Before changing
+   anything, check for an active one: running T3 threads, and open PRs or
+   unfinished work belonging to another thread. A thread stays active until its
+   work is finished or Matthew stops it. If one is active, queue behind it or
+   decline, and tell Matthew plainly which thread is active. Read-only, research
+   and audit tasks are exempt.
+2. **The AMD GPU box (Radeon AI PRO) is for inference validation only.** Never use
+   it as a test or deployment target. All functional testing happens in the
+   Docker C2 environment.
+3. **Every status update states** the branch name, the commit SHA, the C2 URL if
+   deployed (otherwise "not deployed"), and the test results (or "not run", with
+   the reason). Never claim work is done without these.
+
 ## Which kind of task
 
 - **Read-only, research or audit:** change nothing. No branch or PR needed.
@@ -11,13 +28,13 @@ It applies to this repository only.
 
 ## Implementation
 
-1. Branch from `origin/master` in your own worktree. Check open PRs, other
-   worktrees and running tasks for overlapping work, and coordinate.
+1. Check that no other implementation thread is active (hard rule 1), then
+   branch from `origin/master` in your own worktree.
 2. Make the change and run the tests that cover it (see below).
 3. Commit, push, and open or update **one** PR for the task.
 4. Bring the branch up to date with `master`, check it together with what has
-   merged since you started, and get every CI, audit, CodeQL and dependency
-   review check green. Fix what fails.
+   merged since you started, try it on C2, and get every CI, audit, CodeQL and
+   dependency review check green. Fix what fails.
 5. Merge the PR with a merge commit. Matthew's standing authorization covers
    this; no separate manual acceptance is needed.
 6. Deploy the merged `master` commit to **both** C1 and C2, and verify both.
@@ -43,6 +60,9 @@ copies, so they stay on one commit.
 Follow `docs/DESIGN.md`: in particular, every on/off setting is a switch.
 
 ## Tests
+
+Functional testing, meaning trying the running application, happens on C2.
+The suites below are automated checks and do not replace it.
 
 - `tests/ci.sh` is what CI runs. It needs no GPU or browser.
 - `tests/run.sh [chat|ui|tools|mic|settings|access|remote]` needs the GPU, the
@@ -103,8 +123,8 @@ credentials and data: never `down -v`, never delete a volume or those folders.
 4. Verify both: the service is active and the container healthy; each
    `/client/` answers `303` or `401`; signed out, `/docs` and `/openapi.json`
    answer `401`; the container's files match the commit. C1's Settings shows its
-   commit; C2's shows none. Signed-in checks need Matthew's password: do them in
-   a throwaway copy of the same build, and say that is what you did.
+   commit; C2's shows none. Signed-in checks on C2 need Matthew's password: if
+   you cannot do them, report them as not verified and ask Matthew to check.
 
 C1's port, hosts and trusted proxy are in the unit's drop-in,
 `~/.config/systemd/user/pipecat-voice-assistant.service.d/network.conf`.
