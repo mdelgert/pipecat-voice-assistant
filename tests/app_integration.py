@@ -730,8 +730,8 @@ def check_listening(folder: Path):
         assert chosen("--host", "127.0.0.2", env="127.0.0.1") == "127.0.0.2"
     finally:
         os.environ.pop("VOICE_HOST", None)
-    with socket.socket() as taken:  # another program holds the port on the network
-        taken.bind(("0.0.0.0", 0))
+    with socket.socket() as taken:  # another program holds the port on one address
+        taken.bind(("127.0.0.2", 0))
         taken.listen()
         os.environ["VOICE_HOST"] = "0.0.0.0"
         arguments = ["bot.py", "--port", str(taken.getsockname()[1])]
