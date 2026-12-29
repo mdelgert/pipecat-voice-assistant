@@ -13,10 +13,12 @@ These three come before everything else in this file.
    work is finished or Matthew stops it. If one is active, queue behind it or
    decline, and tell Matthew plainly which thread is active. Read-only, research
    and audit tasks are exempt.
-2. **The AMD GPU box (Radeon AI PRO) is for inference validation only.** Never use
-   it as a test or deployment target. All functional testing happens in the Docker
-   C2 environment, on the merged release: nothing is deployed to either copy
-   before it is merged, and a release always goes to both C1 and C2.
+2. **The AMD GPU box (`l1`, Radeon AI PRO R9700) runs one local copy** of the
+   assistant, for Matthew's own use. Leave it running. Update it only when Matthew
+   asks, and only with merged `master`. Apart from that, use the box only to
+   validate inference, never as a test target. All functional testing happens in
+   the Docker C2 environment, on the merged release: nothing is deployed to any
+   copy before it is merged, and a release always goes to both C1 and C2.
 3. **Every status update states** the branch name, the commit SHA, the C2 URL if
    deployed (otherwise "not deployed"), and the test results (or "not run", with
    the reason). Never claim work is done without these.
@@ -118,6 +120,14 @@ C1's port, hosts and trusted proxy are in the unit's drop-in,
 **Rollback** puts the earlier commit and image back and leaves the data alone.
 Restore the backed-up data only if the older code cannot read the newer (the
 Argon2id password file is one such case).
+
+### The copy on l1
+
+Compose project `pipecat-l1` in `~/.local/share/pipecat-l1` on `l1`, with the AMD
+image. It answers at `http://localhost:7860/client/` on that computer only; there is
+no DNS name or proxy for it. `scripts/deploy.sh` does not cover it, and a task is
+done without it: it may be on an older commit than C1 and C2. Keep its `.env` and
+volumes, as for the other copies.
 
 ## Cleanup
 
