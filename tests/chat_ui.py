@@ -175,7 +175,6 @@ with tempfile.TemporaryDirectory() as temporary, sync_playwright() as p:
         form.get_by_label("Name", exact=True).fill("Fake")
         form.get_by_label("Address", exact=True).fill(f"{fake}/v1")
         form.get_by_label("API key", exact=True).fill("test-key")
-        form.get_by_label("Sends data off").check()
         form.get_by_role("button", name="Connect").click()
         page.wait_for_function("() => document.querySelector('#p-result').textContent.includes('Connected')")
         check("the connection test lists models", page.locator("#p-form datalist option").count() == 2)
@@ -185,6 +184,10 @@ with tempfile.TemporaryDirectory() as temporary, sync_playwright() as p:
         page.wait_for_selector("#p-list details[data-id=fake]")
         check("the key is not echoed back",
               page.locator("#p-list details[data-id=fake] input[type=password]").input_value() == "")
+        # A local proxy that sends elsewhere is marked in providers.json; no switch for it.
+        page.evaluate("""() => fetch('/api/providers/fake', {method: 'PUT',
+            headers: {'content-type': 'application/json'}, body: '{"off_machine": true}'})
+            .then(r => r.ok || Promise.reject(r.status))""")
         page.click("#settings-done")
         connected(page)
         page.select_option("#provider", "fake")

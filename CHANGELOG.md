@@ -4,6 +4,13 @@
 
 A generic voice assistant with MCP tools.
 
+- **Listening:** it now listens on every interface; without a sign-in only this
+  computer is let in. The "Let other devices on my network connect" switch and the
+  proxy name field are gone: use the firewall, `VOICE_HOSTS`, and `VOICE_HOST` to
+  narrow. **If you had a sign-in with network access off**, other devices that can
+  reach the port now see the sign-in page.
+- **Ollama** is set up like any other provider. The "Sends data off this computer"
+  switch is gone from model forms; consent behaves as before.
 - **Text and voice modes**, switched at the far right of the composer. Text mode
   captures and speaks nothing. **New defaults:** the page starts in voice mode
   with the microphone on (both are switches in Settings → Voice); browsers used
@@ -33,8 +40,7 @@ A generic voice assistant with MCP tools.
 - **Version:** Settings shows the running release and, from a git checkout, its
   commit.
 - **Remote use:** an optional username and password over every page, API and voice
-  connection, set with network access in **Settings → Access** (this computer only
-  by default); HTTPS reverse proxy setup in `docs/REMOTE_ACCESS.md`, and
+  connection, set in **Settings → Access**; HTTPS reverse proxy setup in `docs/REMOTE_ACCESS.md`, and
   `docs/QUICKSTART.md` for native and Docker. A phone releases
   its microphone when locked or switched away from.
 - **From another device:** over HTTPS and with the current password, a signed-in

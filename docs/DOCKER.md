@@ -51,7 +51,7 @@ docker compose exec ollama ollama pull qwen3.5:4b
 |---|---|
 | `docker compose up -d` / `stop` | Start / stop and free GPU memory |
 | `docker compose logs -f voice` | The log |
-| Settings → Access in the page | Sign-in and network access ([remote use](REMOTE_ACCESS.md)) |
+| Settings → Access in the page | The sign-in ([remote use](REMOTE_ACCESS.md)) |
 | `git pull && docker compose up -d --build` | Upgrade; settings, chats and models stay |
 | `docker compose down` | Remove the containers, keeping the data |
 | `docker compose down -v` | Also delete settings, keys, chats and models |
@@ -81,13 +81,15 @@ install. Both can be installed at once, but give them different ports.
 
 ## Networking
 
-Host networking means `127.0.0.1` inside the container is this computer: the page
-is served only here by default, and Ollama or an MCP server running on the host is
-reached at its usual address. Other machines' services need `https`.
+Host networking means `127.0.0.1` inside the container is this computer: Ollama or
+an MCP server running on the host is reached at its usual address. Other machines'
+services need `https`.
+
+The page is served on every interface (`VOICE_HOST` in `.env` narrows that). Without
+a sign-in only this computer is let in.
 
 To reach it from other devices, including through a proxy on another machine, see
-[the worked example](REMOTE_ACCESS.md#example-a-proxy-on-another-machine): without
-those settings it listens on `127.0.0.1` only.
+[the worked example](REMOTE_ACCESS.md#example-a-proxy-on-another-machine).
 
 ## What differs from native
 

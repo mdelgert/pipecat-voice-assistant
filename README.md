@@ -101,8 +101,9 @@ offering it, and **Add another model** to reuse its address and key.
 - A provider that is not on this computer gets a chat only after you agree, per
   chat and address: its text, what you say next and your tools' results. Your
   audio never leaves. A banner stays up while it is in use.
-- A proxy on this computer may still send data elsewhere: tick **Sends data off
-  this computer** (on by default for LiteLLM). Ollama's `cloud` models count.
+- A proxy at a local address may still send data elsewhere. The LiteLLM preset asks
+  for consent for that reason, as do Ollama's `cloud` models. For another local
+  proxy, set `"off_machine": true` on its entry in `providers.json`.
 - A remote address must use `https`.
 - The model is given the newest 16 turns of a chat, words only.
 
@@ -125,7 +126,7 @@ the page, and changing a provider's or server's address forgets them.
 | `config.env` key | Default |
 |---|---|
 | `PORT` | `7860` |
-| `VOICE_HOST`, `VOICE_HOSTS` | unset: chosen in Settings → Access ([remote use](docs/REMOTE_ACCESS.md)) |
+| `VOICE_HOST`, `VOICE_HOSTS` | unset: every interface, no proxy names ([remote use](docs/REMOTE_ACCESS.md)) |
 | `PIPECAT_ICE_SERVERS` | none |
 | `VOICE_IDLE_SECONDS` | `180` (5 to 3600) |
 | `KOKORO_VOICE`, `WHISPER_MODEL` | `af_heart`, `large-v3-turbo` |
@@ -229,15 +230,14 @@ example, is replaced by the default.
 ## Sign-in (optional)
 
 The sign-in is **off by default**: only this computer is served, with no account or
-password. Turn it on in **Settings → Access** by setting a username and password;
-every page, API and voice connection then asks for it. It is required before other
-devices on your network can connect. See
+password; anyone else gets `403`. Turn it on in **Settings → Access** by setting a
+username and password; every page, API and voice connection then asks for it. See
 [docs/REMOTE_ACCESS.md](docs/REMOTE_ACCESS.md).
 
 ## Phone and remote use
 
-In **Settings → Access**, set a username and password, then allow your network or
-name your HTTPS reverse proxy. Talking from another device needs HTTPS. See
+Set a sign-in, then let your firewall or reverse proxy through (name a proxy in
+`VOICE_HOSTS`). Talking from another device needs HTTPS. See
 **[docs/REMOTE_ACCESS.md](docs/REMOTE_ACCESS.md)**; every start, stop and update
 command is in **[docs/QUICKSTART.md](docs/QUICKSTART.md)**.
 
@@ -271,8 +271,7 @@ results. `LOG_LEVEL=DEBUG` changes that: it writes both to disk.
 
 Without a sign-in, **anyone who can use this computer can read your chats and
 change settings**; only this computer is served, and requests from another site's
-page are refused. Set one in Settings → Access before sharing the computer; it is
-required before the page listens on the network.
+page are refused. Set one in Settings → Access before sharing the computer.
 
 ## How it works
 

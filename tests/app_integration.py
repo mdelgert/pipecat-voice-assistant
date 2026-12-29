@@ -42,7 +42,7 @@ from pipecat.processors.aggregators.llm_response_universal import (  # noqa: E40
 )
 from pipecat.workers.runner import WorkerRunner  # noqa: E402
 
-from access import add_access  # noqa: E402
+from access import add_access, choose_listening  # noqa: E402
 from auth import ATTEMPTS, SESSION_SECONDS, Auth  # noqa: E402
 from guard import Guard  # noqa: E402
 from instructions import Instructions  # noqa: E402
@@ -77,7 +77,7 @@ def check_sign_in_address(folder: Path):
             time.sleep(0.1)
         auth = Auth(folder / "proxy")
         auth.set_password("me", "a long test password")
-        auth.save_network(False, ["voice.example.com"])
+        (auth.folder / "network.json").write_text('{"lan": false, "names": ["voice.example.com"]}')
         servers = ToolServers(folder / "proxy" / "mcp.json")
         servers.save("cloud", {"url": f"http://127.0.0.1:{port}/mcp"})
         app = FastAPI()
@@ -151,7 +151,7 @@ def check_remote_servers(folder: Path):
     password = "a long test password"
     auth = Auth(folder / "servers")
     auth.set_password("me", password)
-    auth.save_network(False, ["voice.example.com"])
+    (auth.folder / "network.json").write_text('{"lan": false, "names": ["voice.example.com"]}')
     path = folder / "servers" / "mcp.json"
     path.write_text(json.dumps({"mcpServers": {"clock": {"command": "true"}}}))
     servers = ToolServers(path)
@@ -252,6 +252,11 @@ def check_settings(folder: Path):
     assert not providers.save("mine", {"base_url": "http://localhost:1/v1", "model": "a",
                                        "off_machine": True}).local
     assert not providers.save("ollama", {"model": "big:cloud"}).local
+    assert not providers.save("mine", {"model": "b"}).local, "an edit keeps the consent flag"
+    assert not providers.save("litellm", {"model": "m"}).local, "the proxy preset keeps it"
+    assert providers.get("ollama").name == "Ollama"
+    providers.save("ollama", {"name": "Ollama (this computer)"})
+    assert providers.get("ollama").name == "Ollama", "the earlier name is shortened"
     for bad in ({"base_url": "http://example.com/v1"}, {"base_url": "https://u:p@x.com"},
                 {"base_url": "file:///etc/passwd"}):
         try:
@@ -687,26 +692,42 @@ def check_server():
     print("PASS  the server's own routes connect a session; the runner's others are gone")
 
 
+def check_listening(folder: Path):
+    """Every interface by default; VOICE_HOST or --host narrow it."""
+    def chosen(*extra, env=""):
+        os.environ["VOICE_HOST"] = env
+        arguments = ["bot.py", "--port", str(free_port()), *extra]
+        host = choose_listening(arguments)["host"]
+        assert arguments[-2:] == ["--host", host]
+        return host
+
+    try:
+        assert chosen() == "0.0.0.0"
+        assert chosen(env="127.0.0.1") == "127.0.0.1"
+        assert chosen("--host", "127.0.0.2", env="127.0.0.1") == "127.0.0.2"
+    finally:
+        os.environ.pop("VOICE_HOST", None)
+    print("PASS  it listens on every interface unless told otherwise")
+
+
 def check_access(folder: Path):
     auth = Auth(folder / "access")
-    listening = {"lan": False, "port": 1, "fixed": False}
-    restarts = []
-
-    async def restart():
-        restarts.append(True)
-
     app = FastAPI()
     app.add_middleware(Guard, auth=auth)
-    add_access(app, auth, listening, restart)
+    add_access(app, auth, 1)
 
     def browser(address="127.0.0.1", base="http://localhost:1"):
         return TestClient(app, base_url=base, client=(address, 5000), follow_redirects=False)
 
     local = browser()
     read = local.get("/api/access").json()
-    assert read["editable"] and not read["enabled"] and not read["lan"]
-    early = local.put("/api/access/network", json={"lan": True})
-    assert early.status_code == 400 and not restarts and not auth.network()["lan"]
+    assert read["editable"] and not read["enabled"]
+    # Listening everywhere, yet with no password only this computer is let in.
+    for stranger in (browser("192.168.1.9", "http://192.168.1.2:1"), browser("192.168.1.9")):
+        assert stranger.get("/api/access").status_code == 403
+        assert stranger.put("/api/access/password", json={
+            "username": "them", "password": "x" * 12}).status_code == 403
+    assert not auth.enabled
     assert local.put("/api/access/password", content="{}").status_code == 415
     assert local.put("/api/access/password", json={"username": "me", "password": "short"}
                      ).status_code == 400
@@ -719,28 +740,18 @@ def check_access(folder: Path):
     assert browser().get("/api/access").status_code == 401, "others have to sign in"
 
     # Every further change needs the current password.
-    for body in ({"lan": True}, {"lan": True, "current": "wrong wrong wrong"}):
-        assert local.put("/api/access/network", json=body).status_code == 400
-    assert not auth.network()["lan"]
     current = "x" * 12
-    bad = local.put("/api/access/network", json={"lan": False, "current": current,
-                                                 "names": ["https://a.example"]})
-    assert bad.status_code == 400
-    opened = local.put("/api/access/network", json={"lan": True, "current": current,
-                                                    "names": ["Voice.Example.com"]})
-    assert opened.json()["restarting"] and auth.network() == {
-        "lan": True, "names": ["voice.example.com"]}
-
-    # A saved proxy name is accepted at once; signed in there, nothing can be changed.
-    listening["lan"] = True
+    for body in ({}, {"current": "wrong wrong wrong"}):
+        assert local.request("DELETE", "/api/access/password", json=body).status_code == 400
+    assert auth.enabled
+    # A proxy name saved by an earlier release is still accepted.
+    (auth.folder / "network.json").write_text('{"lan": false, "names": ["voice.example.com"]}')
     away = browser("127.0.0.1", "https://voice.example.com")
     visitor = {"x-forwarded-for": "203.0.113.5", "origin": "https://voice.example.com"}
     signed = away.post("/login", data={"username": "me", "password": current}, headers=visitor)
     assert signed.status_code == 303 and "secure" in signed.headers["set-cookie"].lower()
     read = away.get("/api/access").json()
     assert read["editable"] and not read["local"]
-    assert away.put("/api/access/network", json={"lan": False, "current": current},
-                    headers=visitor).status_code == 403
     assert away.request("DELETE", "/api/access/password", json={"current": current},
                         headers=visitor).status_code == 403
     lan = browser("192.168.1.9", "http://192.168.1.2:1")
@@ -776,12 +787,11 @@ def check_access(folder: Path):
     assert odd.status_code == 400 and auth.check_password("me", current)
 
     removed = local.request("DELETE", "/api/access/password", json={"current": current})
-    assert removed.json()["restarting"] and not auth.enabled
-    assert auth.network() == {"lan": False, "names": []}
+    assert removed.status_code == 200 and not auth.enabled
+    assert auth.names() == []
     assert lan.get("/api/access").status_code == 403
 
-    os.environ.pop("VOICE_HOST", None)
-    print("PASS  network access is set on this computer only; the sign-in also over https, password first")
+    print("PASS  without a sign-in only this computer gets in; the sign-in changes also over https")
 
 
 async def converse(provider, store, turns: list[str], chat=None):
@@ -992,6 +1002,7 @@ if __name__ == "__main__":
         check_auth(folder)
         check_remote_servers(Path(folder))
         check_password_upgrade(folder)
+        check_listening(folder)
         check_access(folder)
         check_sign_in_address(folder)
         check_api(folder, port)
