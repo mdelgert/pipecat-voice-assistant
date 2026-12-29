@@ -1,0 +1,26 @@
+name: Licenses
+# The license policy, the SBOM and the notices, from the lockfiles. The images are
+# checked where they are built: .github/actions/image. See compliance/README.md.
+on:
+  push:
+    branches: [master]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  policy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - run: scripts/licenses.sh check
+      - name: Write the files this change needs
+        if: failure()
+        run: scripts/licenses.sh update && git diff >licenses.patch
+      - name: Keep them, to apply with "git apply licenses.patch"
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: licenses-patch
+          path: licenses.patch
+          if-no-files-found: ignore

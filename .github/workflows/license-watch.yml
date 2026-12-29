@@ -1,0 +1,49 @@
+name: License watch
+# Every week: did a license change upstream while nothing changed here? It repeats the
+# lockfile check, as PyPI's data can change, and asks the models' and projects' pages.
+on:
+  schedule:
+    - cron: "43 6 * * 1"
+  workflow_dispatch:
+  pull_request: # only to try a change to the watch itself
+    paths: [.github/workflows/license-watch.yml, scripts/licenses.sh, compliance/components.json]
+permissions:
+  contents: read
+jobs:
+  watch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      report: ${{ steps.watch.outputs.report }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: watch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          failed=0
+          { scripts/licenses.sh upstream || failed=1
+            scripts/licenses.sh check || failed=1; } >report.txt 2>&1
+          cat report.txt
+          { echo 'report<<END_OF_REPORT'; head -c 20000 report.txt; echo; echo END_OF_REPORT; } >>"$GITHUB_OUTPUT"
+          { echo '```'; head -c 20000 report.txt; echo; echo '```'; } >>"$GITHUB_STEP_SUMMARY"
+          exit "$failed"
+  report: # one open issue, updated each week until it is dealt with
+    needs: watch
+    if: failure() && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    permissions:
+      issues: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          REPORT: ${{ needs.watch.outputs.report }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="License watch: something changed upstream"
+          { echo "What to do: compliance/README.md, \"When a check fails\"."
+            echo; echo "$RUN"; echo; echo '```'; echo "$REPORT"; echo '```'; } >body.md
+          number=$(gh issue list --state open --search "in:title \"$title\"" --json number --jq '.[0].number // empty')
+          if [[ $number ]]; then gh issue comment "$number" --body-file body.md
+          else gh issue create --title "$title" --body-file body.md; fi

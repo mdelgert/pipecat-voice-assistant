@@ -72,6 +72,8 @@ before merging; they do not replace it.
 - `tests/run.sh [chat|ui|tools|mic|settings|access|remote]` needs the GPU, the
   local model and Chrome. Run the suites your change touches. Its default port is
   C2's, so use `TEST_PORT=7880 tests/run.sh <suite>`.
+- After changing a lockfile, run `scripts/licenses.sh update` and commit the result. See
+  `compliance/README.md`.
 - While iterating, run the relevant part. Run `tests/ci.sh` once before pushing.
   Do not skip or weaken a check to get a pass.
 - If a browser suite fails, run it on unchanged `master` before blaming or

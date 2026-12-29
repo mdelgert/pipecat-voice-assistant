@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Licenses:** a full [audit](compliance/AUDIT.md), complete third-party notices and an
+  SBOM. The Docker images and the web page now carry the license texts they lacked. CI
+  checks licenses on each pull request, in each image and weekly.
 - **A voice connection that is never made** no longer leaves its session and network
   sockets open: it is given 60 seconds, then both are closed. A session that ends also
   always closes its connection.
