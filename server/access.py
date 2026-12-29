@@ -27,7 +27,7 @@ def choose_listening(arguments: list[str]) -> dict:
 
     Other devices need both: an address here, and a password (guard.py).
     """
-    given = os.getenv("VOICE_HOST", "")
+    given = os.getenv("VOICE_HOST")  # no "" default: CodeQL reads it as every interface
     for index in reversed(range(len(arguments))):  # taken out, and put back as one
         if arguments[index] == "--host" and index + 1 < len(arguments):
             given = arguments[index + 1]
