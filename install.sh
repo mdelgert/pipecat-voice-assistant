@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Install on Omarchy (Arch) with an NVIDIA GPU. Safe to re-run.
 # It asks before using sudo and before downloading, and never changes the
-# firewall or Ollama's configuration.
+# firewall or Ollama's configuration. It offers to start Ollama with the computer.
 set -euo pipefail
 
 usage() {
@@ -108,6 +108,7 @@ setup_ollama() {
     for _ in $(seq 30); do curl -sf -m 3 "$url/api/version" >/dev/null && break; sleep 1; done
     curl -sf -m 3 "$url/api/version" >/dev/null || { echo "Ollama did not start."; exit 1; }
   fi
+  boot_ollama
   if ! ollama show "$model" >/dev/null 2>&1; then
     confirm "Download the $model language model?" || exit 1
     ollama pull "$model"
@@ -115,6 +116,18 @@ setup_ollama() {
   if [[ $model == qwen3.5:4b ]] && ! ollama list | grep -q '^qwen3.5:4b .*e0b8c85c75aa'; then
     echo "Note: qwen3.5:4b differs from the verified build (e0b8c85c75aa)."
   fi
+}
+
+# Without this the default model is gone after a reboot. A user service cannot
+# depend on a system one, so it has to be enabled itself. Never stops an install.
+boot_ollama() {
+  [[ $(systemctl is-enabled ollama 2>/dev/null) == disabled ]] || return 0
+  # Only where sudo can be answered: a terminal, or no password needed.
+  if [[ -t 0 ]] || sudo -n true 2>/dev/null; then
+    confirm "Start Ollama at boot with 'sudo systemctl enable ollama'?" &&
+      sudo systemctl enable ollama && return 0
+  fi
+  echo "Ollama does not start at boot. Enable it with: sudo systemctl enable ollama"
 }
 
 # Keep what the user already set; replace only this key.

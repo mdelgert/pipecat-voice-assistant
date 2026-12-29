@@ -60,6 +60,21 @@ check "it saves the port and keeps other settings" \
   'grep -qx PORT=7998 "$config" && grep -qx KOKORO_VOICE=am_michael "$config"'
 "$copy/install.sh" </dev/null >"$work/install.log" 2>&1; code=$?
 check "the default installs for Ollama" '((code == 0)) && grep -q "^ollama " "$LOG"'
+# Ollama installed but not enabled: offered with --yes, only reported without.
+stub systemctl 'echo "systemctl $*" >>"$LOG"; [[ $* == "is-enabled ollama" ]] && echo disabled; [[ $* == *is-active* ]] && exit 1; exit 0'
+: >"$LOG"
+"$copy/install.sh" --yes </dev/null >"$work/install.log" 2>&1; code=$?
+check "--yes starts Ollama at boot too" '((code == 0)) && grep -qx "sudo systemctl enable ollama" "$LOG"'
+: >"$LOG"
+"$copy/install.sh" </dev/null >"$work/install.log" 2>&1; code=$?
+check "without consent it only says how" \
+  '((code == 0)) && ! grep -q "sudo systemctl enable" "$LOG" && grep -q "does not start at boot" "$work/install.log"'
+stub sudo 'echo "sudo $*" >>"$LOG"; exit 1'
+"$copy/install.sh" --yes </dev/null >"$work/install.log" 2>&1; code=$?
+check "a sudo that needs a password does not stop an install" \
+  '((code == 0)) && grep -q "does not start at boot" "$work/install.log"'
+stub sudo 'echo "sudo $*" >>"$LOG"'
+stub systemctl 'echo "systemctl $*" >>"$LOG"; [[ $* == *is-active* ]] && exit 1; exit 0'
 rm -rf -- "${copy:?}/models"
 "$copy/install.sh" </dev/null >"$work/install.log" 2>&1; code=$?
 check "without consent nothing is downloaded" '((code != 0)) && grep -q "re-run with --yes" "$work/install.log"'

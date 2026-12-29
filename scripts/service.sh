@@ -17,7 +17,10 @@ case ${1:-} in
         # Without lingering, a user's services only run while they are logged in.
         [[ $(loginctl show-user "$(id -un)" -p Linger --value) == yes ]] ||
           { echo "First allow services to run without a login: sudo loginctl enable-linger $(id -un)"; exit 1; }
-        after='' wanted=default.target ;;
+        after='' wanted=default.target
+        # Ollama is a system service: a user service cannot start it or wait for it.
+        [[ -n ${LLM_BASE_URL:-} || $(systemctl is-enabled ollama 2>/dev/null) != disabled ]] ||
+          echo "Ollama does not start at boot. Enable it with: sudo systemctl enable ollama" ;;
       *) echo "Usage: $0 enable [--boot]"; exit 2 ;;
     esac
     mkdir -p "$dir"
