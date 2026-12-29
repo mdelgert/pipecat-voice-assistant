@@ -73,7 +73,7 @@ with sync_playwright() as p:
     stranger.close()
     open_access()
     check("Access holds only the sign-in",
-          page.locator("#tab-access input").count() == 4
+          page.locator("#tab-access input").count() == 3
           and "network" not in page.inner_text("#tab-access").lower())
     page.fill("#a-user", "tester")
     page.fill("#a-password", PASSWORD)
@@ -83,13 +83,19 @@ with sync_playwright() as p:
     page.fill("#a-again", PASSWORD)
     page.click("#a-save")
     says("Saved.")
-    check("a sign-in is set from the page, which stays signed in", page.is_visible("#a-current"))
+    check("a sign-in is set from the page, which stays signed in", page.is_visible("#a-remove"))
     page.fill("#a-password", PASSWORD)
     page.fill("#a-again", PASSWORD)
-    page.fill("#a-current", "not the password")
     page.click("#a-save")
-    says("wrong")
-    check("a change needs the current password", True)
+    says("Saved.")
+    check("signed in, a change asks for no current password",
+          page.locator("#settings input[autocomplete=current-password]").count() == 0)
+    link = page.locator("#version a")
+    check("the version links to the repository, in a new tab",
+          link.get_attribute("href") == "https://github.com/mdelgert/pipecat-voice-assistant"
+          and link.get_attribute("target") == "_blank"
+          and link.get_attribute("rel") == "noopener noreferrer"
+          and link.inner_text().startswith("Version "), link.inner_text())
     page.screenshot(path=SHOTS / "access.png")
     page.click("#settings-done")
     ready()
@@ -120,7 +126,6 @@ with sync_playwright() as p:
     page.reload()
     ready()
     open_access()
-    page.fill("#a-current", PASSWORD)
     page.click("#a-remove")
     says("Saved.")
     stranger = browser.new_context().new_page()

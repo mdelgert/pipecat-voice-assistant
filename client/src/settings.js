@@ -114,24 +114,6 @@ export function createSettings({ changed }) {
     return { inputs, connection, model, body, offer };
   }
 
-  // From another device, the server asks for the password before it changes a model,
-  // the instructions or a server.
-  const asksPassword = () => !!access?.enabled && !access.local;
-  const withPassword = (body = {}) => {
-    if (!asksPassword()) return body;
-    if (!access.editable) {
-      throw new Error("Change this over https, or on the computer running the assistant.");
-    }
-    if (!$("t-current").value) {
-      $("t-current").focus();
-      throw new Error("Enter your current password above.");
-    }
-    return { ...body, current: $("t-current").value };
-  };
-  const change = (where, body) => api("PUT", where, withPassword(body));
-  // A removal has nothing else to say, so it has a body only when the password goes along.
-  const remove = (where) => api("DELETE", where, asksPassword() ? withPassword() : undefined);
-
   const test = (id) => api("POST", path("providers", id, "/test"), {});
 
   function modelCard(p, open) {
@@ -147,7 +129,7 @@ export function createSettings({ changed }) {
     const badge = el("span", { className: "badge", textContent: words });
     badge.dataset.kind = kind;
     const save = async (extra = {}) => {
-      providers = await change(path("providers", p.id),
+      providers = await api("PUT", path("providers", p.id),
         { ...fields.body(), model: fields.inputs.model.value, enabled: enabled.checked, ...extra });
       dirty.delete(key);
       changed();
@@ -194,7 +176,7 @@ export function createSettings({ changed }) {
         button("Add another model", async () => openAdder(p)),
         button(stays ? "Reset" : "Remove", async () => {
           if (!confirm(`${stays ? "Reset" : "Remove"} ${p.name} and forget its saved key?`)) return;
-          providers = await remove(path("providers", p.id));
+          providers = await api("DELETE", path("providers", p.id));
           dirty.delete(key);
           changed();
           listModels();
@@ -226,7 +208,7 @@ export function createSettings({ changed }) {
 
   $("p-default").onchange = guard("p-result", async () => {
     try {
-      providers = await change(path("providers", $("p-default").value), { default: true });
+      providers = await api("PUT", path("providers", $("p-default").value), { default: true });
     } catch (error) {
       $("p-default").value = providers.default;
       throw error;
@@ -258,7 +240,7 @@ export function createSettings({ changed }) {
     $("p-form").hidden = true;
     $("p-add").hidden = false;
     if (!pending) return;
-    providers = await remove(path("providers", pending));
+    providers = await api("DELETE", path("providers", pending));
     changed();
     listModels();
   }
@@ -313,10 +295,10 @@ export function createSettings({ changed }) {
       // Only a preset's own id brings its protocol with it.
       const protocol = id === type || custom ? {} : { kind: start.kind };
       // Saved switched off, so it can be tested before chats may use it.
-      providers = await change(path("providers", id), { ...body(), ...protocol, enabled: false });
+      providers = await api("PUT", path("providers", id), { ...body(), ...protocol, enabled: false });
       if (adder !== mine) {
         // Cancelled or closed while it was being saved.
-        providers = await remove(path("providers", id));
+        providers = await api("DELETE", path("providers", id));
         return listModels();
       }
       mine.id = id;
@@ -341,7 +323,7 @@ export function createSettings({ changed }) {
       const id = mine.id;
       mine.id = null; // being kept: Cancel no longer deletes it
       try {
-        providers = await change(path("providers", id), { ...body(), model: name, enabled: true });
+        providers = await api("PUT", path("providers", id), { ...body(), model: name, enabled: true });
       } catch (error) {
         mine.id = id;
         throw error;
@@ -397,7 +379,7 @@ export function createSettings({ changed }) {
       const body = { enabled: enabled.checked };
       if (url) body.url = url.value;
       if (token?.value) body.token = token.value;
-      await api("PUT", path("tools", server.name), withPassword(body));
+      await api("PUT", path("tools", server.name), body);
       if (token) token.value = "";
       dirty.delete(key);
       count();
@@ -420,9 +402,8 @@ export function createSettings({ changed }) {
       const others = [...dirty].some((k) => k !== key) || $("t-name").value || $("t-url").value;
       if (others && !confirm("Discard your other unsaved changes and go to the sign-in page?")) return;
       if (dirty.has(key)) await save();
-      const body = withPassword();
       show("Opening the sign-in page…");
-      const { url: address } = await api("POST", path("tools", server.name, "/signin"), body);
+      const { url: address } = await api("POST", path("tools", server.name, "/signin"), {});
       location.assign(address);
     };
     const listTools = async () => {
@@ -473,7 +454,7 @@ export function createSettings({ changed }) {
     }
     const signOut = (server.has_token || server.oauth) && !server.command
       ? button(`Sign out of ${server.name}`, async () => {
-          await api("PUT", path("tools", server.name), withPassword({ forget_token: true }));
+          await api("PUT", path("tools", server.name), { forget_token: true });
           dirty.delete(key);
           changed();
           await loadServers();
@@ -498,13 +479,13 @@ export function createSettings({ changed }) {
           await check();
         }, { className: "primary" }),
         button("Test", async () => {
-          if (dirty.has(key)) await save(); // nothing changed, no password needed
+          if (dirty.has(key)) await save();
           await listTools();
         }),
         signOut,
         button("Remove", async () => {
           if (!confirm(`Remove ${server.name}?`)) return;
-          await remove(path("tools", server.name));
+          await api("DELETE", path("tools", server.name));
           dirty.delete(key);
           node.remove();
           changed();
@@ -564,7 +545,7 @@ export function createSettings({ changed }) {
     if ([...$("t-list").children].some((n) => n.dataset.name === name)) {
       throw new Error("That name is taken.");
     }
-    await api("PUT", path("tools", name), withPassword({ url: $("t-url").value }));
+    await api("PUT", path("tools", name), { url: $("t-url").value });
     adding(false);
     changed();
     await loadServers();
@@ -586,14 +567,14 @@ export function createSettings({ changed }) {
 
   $("i-text").addEventListener("input", () => dirty.add("instructions"));
   $("i-save").onclick = guard("i-result", async () => {
-    instructions = await change("instructions", { text: $("i-text").value });
+    instructions = await api("PUT", "instructions", { text: $("i-text").value });
     changed();
     showInstructions();
     say("i-result", "Saved.");
   });
   $("i-reset").onclick = guard("i-result", async () => {
     if (!confirm("Replace your instructions with the default ones?")) return;
-    instructions = await remove("instructions");
+    instructions = await api("DELETE", "instructions");
     changed();
     showInstructions();
     say("i-result", "Default restored.");
@@ -614,8 +595,7 @@ export function createSettings({ changed }) {
     $("a-state").textContent = `${where}${note}.`;
     $("a-fields").disabled = !a.editable;
     $("a-user").value = a.username;
-    $("a-password").value = $("a-again").value = $("a-current").value = "";
-    $("a-current-row").hidden = !a.enabled;
+    $("a-password").value = $("a-again").value = "";
     $("a-remove").hidden = !a.enabled;
     $("a-remove").disabled = !a.local;
     $("sign-out").hidden = !a.enabled;
@@ -623,7 +603,7 @@ export function createSettings({ changed }) {
   }
 
   async function saveAccess(method, body) {
-    access = await api(method, "access/password", { ...body, current: $("a-current").value });
+    access = await api(method, "access/password", body);
     changed();
     fillAccess();
     say("a-result", "Saved.");
@@ -651,7 +631,7 @@ export function createSettings({ changed }) {
       // Nothing from last time may be edited while this loads.
       $("p-list").replaceChildren();
       $("t-list").replaceChildren();
-      $("i-text").value = $("t-current").value = "";
+      $("i-text").value = "";
       await cancelAdder();
       say("p-result", "");
       adding(false);
@@ -663,18 +643,12 @@ export function createSettings({ changed }) {
       say("a-result", "");
       access = await api("GET", "access");
       fillAccess();
-      $("t-current-row").hidden = !(asksPassword() && access.editable);
-      $("t-remote").hidden = !(asksPassword() && !access.editable);
+      // From another device over plain http, only looking is possible.
+      $("t-remote").hidden = !(access.enabled && !access.local && !access.editable);
       await loadServers();
     },
     // Closing for good: nothing half added is left behind.
-    async closing() {
-      try {
-        await cancelAdder(); // may need the password
-      } finally {
-        $("t-current").value = "";
-      }
-    },
+    closing: cancelAdder,
     unsaved: () => dirty.size > 0 || !!adder?.id || !!$("t-name").value || !!$("t-url").value,
   };
 }

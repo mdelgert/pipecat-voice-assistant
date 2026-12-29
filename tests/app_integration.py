@@ -103,15 +103,8 @@ def check_sign_in_address(folder: Path):
                 assert signed.status_code == 303, signed.text
                 client.headers["cookie"] = signed.headers["set-cookie"].split(";")[0]
 
-            away = caller != "127.0.0.1"
-            password = {"current": "a long test password"} if away else {}
-            if away:  # elsewhere the session alone does not start a sign-in
-                bare = mine.post("/api/tools/cloud/signin", json={},
-                                 headers={**extra, "origin": page})
-                assert bare.status_code == 400 and "password" in bare.json()["detail"], bare.text
-
-            def start(page=page, mine=mine, extra=extra, password=password):
-                reply = mine.post("/api/tools/cloud/signin", json=password,
+            def start(page=page, mine=mine, extra=extra):
+                reply = mine.post("/api/tools/cloud/signin", json={},
                                   headers={**extra, "origin": page})
                 assert reply.status_code == 200, reply.text
                 return urlsplit(reply.json()["url"])
@@ -147,7 +140,7 @@ def check_sign_in_address(folder: Path):
 
 
 def check_remote_servers(folder: Path):
-    """From elsewhere, changing an MCP server takes https and the password again."""
+    """From elsewhere, a change takes a session and https; the password is not asked again."""
     password = "a long test password"
     auth = Auth(folder / "servers")
     auth.set_password("me", password)
@@ -170,56 +163,52 @@ def check_remote_servers(folder: Path):
     local = signed_in("127.0.0.1", "http://localhost:1")
     lan = signed_in("192.168.1.9", "http://192.168.1.2:1")
     away = signed_in("192.168.1.5", "https://voice.example.com")
+    stranger = TestClient(app, base_url="https://voice.example.com", client=("192.168.1.5", 5000))
     entry = {"url": "https://a.example/mcp"}
+    evil = {"origin": "https://evil.example"}
 
-    refused = lan.put("/api/tools/a", json={**entry, "current": password})
+    refused = lan.put("/api/tools/a", json=entry)
     assert refused.status_code == 403 and "https" in refused.json()["detail"]
-    for body in (entry, {**entry, "current": "wrong wrong wrong"}):
-        assert away.put("/api/tools/a", json=body).status_code == 400
+    assert stranger.put("/api/tools/a", json=entry).status_code == 401, "no session"
+    assert away.put("/api/tools/a", json=entry, headers=evil).status_code == 403
+    assert away.put("/api/tools/a", content=json.dumps(entry)).status_code == 415
     assert "a.example" not in path.read_text()
-    saved = away.put("/api/tools/a", json={**entry, "token": "s3cret", "current": password})
+    saved = away.put("/api/tools/a", json={**entry, "token": "s3cret"})
     assert saved.status_code == 200 and "s3cret" not in saved.text + path.read_text()
-    assert password not in saved.text + path.read_text(), "the password is not kept"
-    assert away.put("/api/tools/a", json={"url": "http://10.0.0.1/mcp", "current": password}
+    assert away.put("/api/tools/a", json={"url": "http://10.0.0.1/mcp"}
                     ).status_code == 400, "plain http to another computer is still refused"
-    assert away.put("/api/tools/new", json={"command": "sh", "current": password}
+    assert away.put("/api/tools/new", json={"command": "sh"}
                     ).status_code == 400, "the page cannot define a command"
-    command = away.put("/api/tools/clock", json={"enabled": False, "current": password})
+    command = away.put("/api/tools/clock", json={"enabled": False})
     assert command.status_code == 403 and "command" in command.json()["detail"]
-    assert away.request("DELETE", "/api/tools/clock", json={"current": password}
-                        ).status_code == 403
-    assert away.delete("/api/tools/a").status_code == 415
-    assert away.request("DELETE", "/api/tools/a", json={"current": "wrong wrong wrong"}
-                        ).status_code == 400
-    assert away.request("DELETE", "/api/tools/a", json={"current": password}).status_code == 200
+    assert away.delete("/api/tools/clock").status_code == 403
+    assert away.delete("/api/tools/a", headers=evil).status_code == 403
+    assert away.delete("/api/tools/a").status_code == 200
 
     # On this computer the session is enough, as before.
     assert local.put("/api/tools/a", json=entry).status_code == 200
     assert local.put("/api/tools/clock", json={"enabled": False}).status_code == 200
     assert local.delete("/api/tools/a").status_code == 200
-    print("PASS  MCP servers change from elsewhere only over https with the password")
+    print("PASS  MCP servers change from elsewhere with a session, only over https")
 
     # Models and instructions follow the same rule.
     model = {"base_url": "https://m.example/v1", "model": "m", "key": "k3y"}
-    changes = [("PUT", "/api/providers/mine", model), ("DELETE", "/api/providers/mine", {}),
+    changes = [("PUT", "/api/providers/mine", model), ("DELETE", "/api/providers/mine", None),
                ("PUT", "/api/instructions", {"text": "Only haiku."}),
-               ("DELETE", "/api/instructions", {})]
+               ("DELETE", "/api/instructions", None)]
     stored = Providers(folder / "servers")
     for method, where, body in changes:
-        refused = lan.request(method, where, json={**body, "current": password})
+        refused = lan.request(method, where, json=body)
         assert refused.status_code == 403 and "https" in refused.json()["detail"], where
-        for wrong in (body, {**body, "current": "wrong wrong wrong"}):
-            assert away.request(method, where, json=wrong).status_code == 400, where
-        auth.succeeded("192.168.1.5")  # keep the wrong guesses from locking the test out
+        assert stranger.request(method, where, json=body).status_code == 401, where
+        assert away.request(method, where, json=body, headers=evil).status_code == 403, where
     assert "mine" not in stored.all()
     for method, where, body in changes:
-        done = away.request(method, where, json={**body, "current": password})
+        done = away.request(method, where, json=body)
         assert done.status_code == 200 and "k3y" not in done.text, (where, done.text)
-    assert all(password not in f.read_text() for f in (folder / "servers").glob("*.json"))
-    assert away.delete("/api/instructions").status_code == 415
-    for method, where, body in changes:  # on this computer the session is enough
+    for method, where, body in changes:
         assert local.request(method, where, json=body).status_code == 200, where
-    print("PASS  models and instructions change from elsewhere only over https with the password")
+    print("PASS  models and instructions change from elsewhere with a session, only over https")
 
 
 def check_docs(folder: Path):
@@ -236,6 +225,7 @@ def check_docs(folder: Path):
                 follow_redirects=False)
     page = client.get("/docs")
     assert page.status_code == 200 and "swagger-ui-bundle.js" in page.text
+    assert 'class="dark-mode"' in page.text
     assert "://" not in page.text and "<script>" not in page.text, page.text
     assert "script-src" not in page.headers["content-security-policy"]
     assert "unsafe" not in page.headers["content-security-policy"]
@@ -690,7 +680,10 @@ def check_server():
 
     with TestClient(create_app(run_session, "stun:127.0.0.1:9")) as client:
         assert client.get("/", follow_redirects=False).headers["location"] == "/client/"
-        assert "/start" in client.get("/openapi.json").json()["paths"]
+        schema = client.get("/openapi.json").json()
+        assert "/start" in schema["paths"]
+        release = (HERE.parent / "VERSION").read_text().strip()
+        assert schema["info"] == {"title": "Voice assistant", "version": release}
         for path in ("/ws", "/files/x", "/status", "/api/offer", "/docs"):
             assert client.post(path, json={}).status_code == 404, path
         started = client.post("/start", json={"transport": "webrtc", "body": {"voice": "v"}}).json()
@@ -769,11 +762,14 @@ def check_access(folder: Path):
     assert local.get("/api/access").status_code == 200, "stays signed in"
     assert browser().get("/api/access").status_code == 401, "others have to sign in"
 
-    # Every further change needs the current password.
+    # Every further change needs a session, and nothing more on this computer.
     current = "x" * 12
-    for body in ({}, {"current": "wrong wrong wrong"}):
-        assert local.request("DELETE", "/api/access/password", json=body).status_code == 400
-    assert auth.enabled
+    signed_out = browser()
+    assert signed_out.request("DELETE", "/api/access/password", json={}).status_code == 401
+    assert signed_out.put("/api/access/password", json={
+        "username": "them", "password": "z" * 12}).status_code == 401
+    assert local.delete("/api/access/password").status_code == 415
+    assert auth.enabled and auth.check_password("me", current)
     # A proxy name saved by an earlier release is still accepted.
     (auth.folder / "network.json").write_text('{"lan": false, "names": ["voice.example.com"]}')
     away = browser("127.0.0.1", "https://voice.example.com")
@@ -782,22 +778,20 @@ def check_access(folder: Path):
     assert signed.status_code == 303 and "secure" in signed.headers["set-cookie"].lower()
     read = away.get("/api/access").json()
     assert read["editable"] and not read["local"]
-    assert away.request("DELETE", "/api/access/password", json={"current": current},
-                        headers=visitor).status_code == 403
+    assert away.request("DELETE", "/api/access/password", json={},
+                        headers=visitor).status_code == 403, "only on this computer"
     lan = browser("192.168.1.9", "http://192.168.1.2:1")
     assert "Not encrypted" in lan.get("/login").text
     lan.post("/login", data={"username": "me", "password": current})
     assert not lan.get("/api/access").json()["editable"]
-    change = {"username": "me", "password": "y" * 12, "current": current}
+    change = {"username": "me", "password": "y" * 12}
     assert lan.put("/api/access/password", json=change).status_code == 403, "plain http"
     # An https Origin over an http connection is a proxy that is not trusted.
     claimed = lan.put("/api/access/password", json=change,
                       headers={"origin": "https://192.168.1.2:1"})
     assert claimed.status_code == 403 and auth.check_password("me", current)
 
-    # Over https the sign-in can be changed from elsewhere, with the current password.
-    for body in ({**change, "current": ""}, {**change, "current": "wrong wrong wrong"}):
-        assert away.put("/api/access/password", json=body, headers=visitor).status_code == 400
+    # Over https the sign-in can be changed from elsewhere, by a signed-in browser.
     evil = {**visitor, "origin": "https://evil.example"}
     assert away.put("/api/access/password", json=change, headers=evil).status_code == 403
     assert auth.check_password("me", current)
@@ -812,11 +806,11 @@ def check_access(folder: Path):
     local.post("/login", data={"username": "me", "password": current})
 
     odd = local.put("/api/access/password", content=(
-        '{"username": "\\ud800", "password": "xxxxxxxxxxxx", "current": "xxxxxxxxxxxx"}'),
+        '{"username": "\\ud800", "password": "xxxxxxxxxxxx"}'),
         headers={"content-type": "application/json"})
     assert odd.status_code == 400 and auth.check_password("me", current)
 
-    removed = local.request("DELETE", "/api/access/password", json={"current": current})
+    removed = local.request("DELETE", "/api/access/password", json={})
     assert removed.status_code == 200 and not auth.enabled
     assert auth.names() == []
     assert lan.get("/api/access").status_code == 403

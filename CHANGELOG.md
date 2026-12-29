@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Settings no longer asks for the current password**, on any tab: being signed in
+  is enough to change models, MCP servers, instructions and the sign-in, in the page
+  and in the API (a `current` field is now ignored). From another device these
+  changes still need HTTPS.
+- `/docs` is dark, like the app, and `/openapi.json` carries the app's title and
+  release.
+- The version at the foot of Settings links to the repository.
 - One-line installers: `scripts/get-native.sh` (Omarchy only) and
   `scripts/get-docker.sh`.
 - Prebuilt images at `ghcr.io/mdelgert/pipecat-voice-assistant`, published for

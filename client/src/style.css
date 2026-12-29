@@ -272,7 +272,7 @@ pre#confirm-arguments {
 .tabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--ring); }
 [role="tabpanel"] { min-height: 16rem; }
 /* One label style for every form: above its control, with the same space. */
-.field, #tab-voice > label:not(.switch), #t-form > label, #t-current-row > label, #a-fields label:not(.switch) {
+.field, #tab-voice > label:not(.switch), #t-form > label, #a-fields label:not(.switch) {
   display: block;
   margin: 12px 0 4px;
   font-size: 0.85rem;
@@ -280,7 +280,7 @@ pre#confirm-arguments {
 }
 .field > span { display: block; margin-bottom: 4px; }
 .field > :is(input, select, textarea) { display: block; width: 100%; color: var(--text); font-size: 0.95rem; }
-.server > input, #t-form > input, #t-current-row > input, #a-fields input:not([type="checkbox"]) { display: block; width: 100%; }
+.server > input, #t-form > input, #a-fields input:not([type="checkbox"]) { display: block; width: 100%; }
 .server > input { margin-top: 8px; }
 label.switch { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 12px; font-size: 0.9rem; cursor: pointer; }
 label.switch.card { padding: 12px 16px; background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius); }
