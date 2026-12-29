@@ -10,7 +10,7 @@ services:
       dockerfile: Dockerfile.amd
       args:
         VOICE_COMMIT: ${VOICE_COMMIT:-} # shown in Settings
-    image: pipecat-voice-assistant-rocm
+    image: ${VOICE_IMAGE:-pipecat-voice-assistant-rocm} # get-docker.sh names a published one
     restart: unless-stopped
     stop_grace_period: 40s # an approved change may take 30 seconds to finish
     network_mode: host

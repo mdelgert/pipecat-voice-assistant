@@ -1,0 +1,57 @@
+name: Publish image
+# A release tag publishes its version. A manual run publishes master.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      latest:
+        description: Also move the latest tag to this commit
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency: publish-image
+jobs:
+  publish:
+    if: github.ref_type == 'tag' || github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - dockerfile: Dockerfile
+            suffix: ""
+          - dockerfile: Dockerfile.amd
+            suffix: -rocm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/image
+        with:
+          dockerfile: ${{ matrix.dockerfile }}
+      - name: Push
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SUFFIX: ${{ matrix.suffix }}
+          LATEST: ${{ inputs.latest }}
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          tags=("sha-${GITHUB_SHA:0:7}")
+          if [[ $GITHUB_REF_TYPE == tag ]]; then
+            version=${GITHUB_REF_NAME#v}
+            tags+=("$version")
+            # A pre-release such as 3.0.0-rc.1 moves neither of these.
+            [[ $version == *-* ]] || tags+=("${version%.*}" latest)
+          elif [[ $LATEST == true ]]; then
+            tags+=(latest)
+          fi
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for tag in "${tags[@]}"; do
+            docker tag voice:ci "$image:$tag$SUFFIX"
+            docker push "$image:$tag$SUFFIX"
+            echo "Published $image:$tag$SUFFIX" >>"$GITHUB_STEP_SUMMARY"
+          done

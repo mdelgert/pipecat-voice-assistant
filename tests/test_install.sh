@@ -127,4 +127,63 @@ check "chat history is kept without purge" '[[ -f $work/data/pipecat-voice-assis
 check "purge removes settings" '[[ ! -e $config && ! -e $state ]]'
 check "and the chat history" '[[ ! -e $work/data/pipecat-voice-assistant/chats.db ]]'
 
+# ---------- one-shot native installer ----------
+os_release="$work/os-release"
+echo 'ID=arch' >"$os_release"
+out="$(VOICE_OS_RELEASE=$os_release VOICE_DIR=$work/native bash "$src/scripts/get-native.sh" 2>&1)"; code=$?
+check "native one-shot refuses other systems and names Docker" \
+  '((code == 1)) && grep -q get-docker.sh <<<"$out" && [[ ! -e $work/native ]]'
+echo 'ID=omarchy' >"$os_release"
+origin="$work/origin"
+mkdir -p "$origin"
+printf '#!/bin/sh\necho "install $*" >>"$LOG"\n' >"$origin/install.sh"
+printf '#!/bin/sh\necho "update $*" >>"$LOG"\n' >"$origin/update.sh"
+chmod +x "$origin"/*.sh
+PATH=$real_path git -C "$origin" init -q
+PATH=$real_path git -C "$origin" add . 
+PATH=$real_path git -C "$origin" -c user.name=t -c user.email=t@t commit -qm one
+native() { PATH="$bin:$real_path" VOICE_OS_RELEASE=$os_release VOICE_DIR=$work/native VOICE_REPO=$origin \
+  bash "$src/scripts/get-native.sh" "$@" >"$work/native.log" 2>&1; }
+rm -f -- "${bin:?}/git"
+: >"$LOG"; native; code=$?
+check "native one-shot clones and installs" '((code == 0)) && grep -qx "install " "$LOG"'
+: >"$LOG"; native --yes; code=$?
+check "a re-run updates the same checkout" '((code == 0)) && [[ $(cat "$LOG") == "update --yes" ]]'
+mkdir -p "$work/other" && touch "$work/other/file"
+PATH="$bin:$real_path" VOICE_OS_RELEASE=$os_release VOICE_DIR=$work/other bash "$src/scripts/get-native.sh" >/dev/null 2>&1; code=$?
+check "an unrelated folder is left alone" '((code == 1)) && [[ -f $work/other/file ]]'
+
+# ---------- one-shot Docker installer ----------
+stub docker 'echo "docker $*" >>"$LOG"
+case $1 in
+  info) echo "cdi: nvidia.com/gpu=all" ;;
+  ps) ;;
+esac
+exit 0'
+stub curl 'out=""; url=""
+while (($#)); do case $1 in -o) out=$2; shift ;; -m) shift ;; -*) ;; *) url=$1 ;; esac; shift; done
+if [[ $url == file://* ]]; then cp "${url#file://}" "$out"; fi'
+stub ss 'exit 0'
+mkdir -p "$work/raw/master" && cp "$src/compose.yaml" "$src/compose.amd.yaml" "$work/raw/master/"
+dockerdir="$work/docker"
+get_docker() { PATH="$bin:$real_path" VOICE_RAW="file://$work/raw" VOICE_DOCKER_DIR=$dockerdir \
+  bash "$src/scripts/get-docker.sh" "$@" >"$work/docker.log" 2>&1; }
+: >"$LOG"; get_docker; code=$?
+check "Docker one-shot pulls and starts without building" \
+  '((code == 0)) && grep -q " pull" "$LOG" && grep -q "up -d --no-build" "$LOG" && ! grep -qE "docker .*(build |--build$)" "$LOG"'
+check "with the published image, private settings and no network exposure" \
+  'grep -qx "VOICE_IMAGE=ghcr.io/mdelgert/pipecat-voice-assistant:latest" "$dockerdir/.env" &&
+   [[ $(stat -c %a "$dockerdir/.env") == 600 ]] && ! grep -q VOICE_HOST "$dockerdir/.env"'
+echo 'VOICE_HOSTS=voice.example.com' >>"$dockerdir/.env"
+get_docker --port 7890 --tag 9.9.9; get_docker; code=$?
+check "a re-run keeps settings, port and version" \
+  '((code == 0)) && grep -qx VOICE_HOSTS=voice.example.com "$dockerdir/.env" && grep -qx PORT=7890 "$dockerdir/.env" &&
+   grep -q ":9.9.9$" "$dockerdir/.env" && (( $(grep -c ^PORT= "$dockerdir/.env") == 1 ))'
+check "and never removes volumes" '! grep -qE "down|volume" "$LOG"'
+get_docker --llm-url http://example.com/v1; code=$?
+check "a plain-http remote model server is refused" '((code != 0))'
+stub docker 'case $1 in info) echo nothing ;; esac; exit 0'
+get_docker; code=$?
+check "without the NVIDIA runtime it stops" '((code != 0)) && grep -q "Container Toolkit" "$work/docker.log"'
+
 exit $failed

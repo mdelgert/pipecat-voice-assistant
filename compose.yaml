@@ -8,7 +8,7 @@ services:
       context: .
       args:
         VOICE_COMMIT: ${VOICE_COMMIT:-} # shown in Settings; scripts/deploy.sh sets it
-    image: pipecat-voice-assistant
+    image: ${VOICE_IMAGE:-pipecat-voice-assistant} # get-docker.sh names a published one
     restart: unless-stopped
     stop_grace_period: 40s # an approved change may take 30 seconds to finish
     network_mode: host
