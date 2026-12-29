@@ -61,6 +61,13 @@ class Server:
         return headers
 
 
+def unencrypted(url: str) -> bool:
+    """Whether what is sent there crosses a network unencrypted. Allowed: the owner chose
+    the address. Only an OAuth sign-in refuses it, as the MCP library does."""
+    parts = urlsplit(url)
+    return parts.scheme == "http" and parts.hostname not in LOOPBACK
+
+
 def _expand(value: str, where: str) -> str:
     def replace(match):
         found = os.environ.get(match[1])
@@ -94,8 +101,6 @@ def parse_server(name: str, entry: dict) -> Server:
         parts = urlsplit(_expand(url, name))
         if parts.scheme not in ("http", "https") or not parts.hostname:
             raise ConfigError(f"{name}: url must be http(s)")
-        if parts.scheme == "http" and parts.hostname not in LOOPBACK:
-            raise ConfigError(f"{name}: plain http is only for this computer")
         server.url = parts.geturl()
         server.oauth = entry.get("auth") == "oauth"
         server.headers = {k: _expand(v, name) for k, v in entry.get("headers", {}).items()}

@@ -16,8 +16,7 @@ if ss -ltn | grep -q ":$PORT "; then echo "Port $PORT is in use; try PORT=7861 $
 llm="${LLM_BASE_URL:-http://127.0.0.1:11434/v1}"
 # Only a warning: another provider can be chosen in the page. The key goes through
 # stdin so that it never shows in the process list.
-key=none # sent only over https, or to this computer
-[[ $llm =~ ^(https://|http://(127\.0\.0\.1|localhost|\[::1\])[:/]) ]] && key=${LLM_API_KEY:-none}
+key=${LLM_API_KEY:-none}
 curl -sf -m 5 -o /dev/null -K - <<<"header = \"Authorization: Bearer $key\"" "${llm%/}/models" ||
   echo "Warning: the language model server is not answering at $llm (Ollama not running?)"
 [[ -x $ROOT/server/.venv/bin/python && -f $ROOT/client/dist/app.js ]] || { echo "Not installed; run $ROOT/install.sh"; exit 1; }

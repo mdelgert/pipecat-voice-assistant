@@ -216,10 +216,10 @@ try:
         settings("tool-servers")
         check("no server is assumed", page.locator("#t-list details").count() == 0)
 
-        def add(name, port):
+        def add(name, port, host="127.0.0.1"):
             page.click("#t-add")
             page.fill("#t-name", name)
-            page.fill("#t-url", f"http://127.0.0.1:{port}/mcp")
+            page.fill("#t-url", f"http://{host}:{port}/mcp")
             page.click("#t-connect")
             page.wait_for_selector(f"details[data-name={name}] .badge[data-kind]", timeout=20000)
             page.wait_for_function(
@@ -235,6 +235,14 @@ try:
 
         def press(card, name):
             card.get_by_role("button", name=name, exact=True).click()
+
+        named = add("named", 3001, "everything.invalid")
+        check("an http address on another computer is accepted, and tried",
+              "Could not reach" in named.locator("summary .badge").inner_text()
+              and json.loads((CONFIG / "mcp.json").read_text())["mcpServers"]["named"]["url"]
+              == "http://everything.invalid:3001/mcp")
+        press(named, "Remove")
+        named.wait_for(state="detached")
 
         open_one = add("open", plain)
         check("a local server needing no sign-in says so",
