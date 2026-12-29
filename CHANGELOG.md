@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- One-line installers: `scripts/get-native.sh` (Omarchy only) and
+  `scripts/get-docker.sh`.
+- Prebuilt images at `ghcr.io/mdelgert/pipecat-voice-assistant`, published for
+  release tags.
+
 ## 2.0.0 (2026-12-28)
 
 A generic voice assistant with MCP tools.

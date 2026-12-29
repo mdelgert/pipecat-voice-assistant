@@ -26,10 +26,47 @@ page. It keeps Python, Node and the speech models out of the host.
 - A language model: Ollama on the host, the optional Ollama container, or a
   provider set up in the page.
 
-## Install
+## Install from the published image
 
 ```bash
-git clone git@github.com:mdelgert/pipecat-voice-assistant.git
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/mdelgert/pipecat-voice-assistant/master/scripts/get-docker.sh)"
+```
+
+[`scripts/get-docker.sh`](../scripts/get-docker.sh) writes `compose.yaml` and
+`.env` to `~/pipecat-voice-assistant-docker` (or `VOICE_DOCKER_DIR`), pulls the
+image, starts it and waits for the page. Run it again to update: `.env` and the
+volumes stay, and a replaced `compose.yaml` is kept as `compose.yaml.bak`. Run
+`docker compose` commands in that folder. Options go after `--`:
+
+| Option | Effect |
+|---|---|
+| `--port N` | The port (default 7860) |
+| `--tag 2.1.0` | A version instead of `latest`; it stays on later runs |
+| `--ollama` | Also run Ollama in a container and download the default model |
+| `--amd` | The AMD image; needs `--llm-url` and `--llm-model` the first time |
+
+An install made from a clone under the same Compose project name
+(`pipecat-voice-assistant`) keeps its volumes, and its `.env` is copied over. For
+another name, set `VOICE_PROJECT`.
+
+The images are `ghcr.io/mdelgert/pipecat-voice-assistant`:
+
+| Tag | Is |
+|---|---|
+| `latest`, `latest-rocm` | The newest release (NVIDIA, AMD) |
+| `X.Y.Z`, `X.Y` (and `-rocm`) | A release |
+| `sha-<7 characters>` (and `-rocm`) | The commit it was built from |
+
+[`publish.yml`](../.github/workflows/publish.yml) publishes them when a `v*` tag is
+pushed. It can also be run by hand on `master`, optionally moving `latest`, so
+`latest` may be ahead of the last release.
+
+## Install from a clone
+
+Builds the image here, for development or local changes.
+
+```bash
+git clone https://github.com/mdelgert/pipecat-voice-assistant.git
 cd pipecat-voice-assistant
 docker compose up -d --build
 docker compose logs -f voice      # first start downloads 1.9 GB of speech models

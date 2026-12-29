@@ -26,26 +26,41 @@ exists but has not been tried on an AMD GPU.
 
 ## Install
 
-The native install needs a working NVIDIA driver. You also need access to this
-private repository.
+Two one-line installers. Both serve **this computer only** until you set up
+[remote use](docs/REMOTE_ACCESS.md), and both are safe to run again: that updates
+the install and keeps settings, keys, the sign-in and chats.
+
+### Omarchy (native)
 
 ```bash
-git clone git@github.com:mdelgert/pipecat-voice-assistant.git && ./pipecat-voice-assistant/install.sh
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/mdelgert/pipecat-voice-assistant/master/scripts/get-native.sh)"
 ```
 
-`install.sh` checks the machine (`scripts/preflight.sh`, which changes nothing),
-asks before using `sudo` and before downloading (about 3 GB of Python packages
-and 1.9 GB of speech models, all inside the folder), and is safe to re-run. Then
-run `./start.sh` and open <http://localhost:7860/client/> in Chrome. A headset
-avoids the assistant hearing itself.
+It puts the code in `~/pipecat-voice-assistant` (or `VOICE_DIR`) and runs
+`install.sh`, which checks the machine (`scripts/preflight.sh`, which changes
+nothing), asks before using `sudo` and before downloading (about 3 GB of Python
+packages and 1.9 GB of speech models, all inside that folder). It needs a working
+NVIDIA driver. Then run `./start.sh` in that folder and open
+<http://localhost:7860/client/> in Chrome. A headset avoids the assistant hearing
+itself. On any other system, use Docker.
 
-Options: `--ref <tag>`, `--port N`, `--launcher`, `--service` (start the backend
-at login) and `--yes`.
+`install.sh`'s options go after `--`, for example
+`bash -c "$(curl -fsSL …)" -- --port 7870 --launcher`: `--ref <tag>`, `--port N`,
+`--launcher`, `--service` (start the backend at login) and `--yes`.
 
-## Or with Docker
+### Docker (any Linux)
 
-On Linux with the NVIDIA Container Toolkit: `docker compose up -d --build`. See
-[docs/DOCKER.md](docs/DOCKER.md).
+```bash
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/mdelgert/pipecat-voice-assistant/master/scripts/get-docker.sh)"
+```
+
+It pulls a prebuilt image from
+[GitHub Container Registry](https://github.com/mdelgert/pipecat-voice-assistant/pkgs/container/pipecat-voice-assistant)
+and starts it from `~/pipecat-voice-assistant-docker`; nothing is built here. It
+needs Docker with Compose v2 and, for NVIDIA, the NVIDIA Container Toolkit. The
+language model is Ollama on this computer; without one, add `-- --ollama` to run it
+in a container too. `--port N`, `--tag 2.1.0` and `--amd` (not yet tried on an AMD
+GPU) are also options: see [docs/DOCKER.md](docs/DOCKER.md).
 
 ## Run
 
