@@ -4,6 +4,8 @@
 
 A generic voice assistant with MCP tools.
 
+- **Fixed:** the conversation follows new messages and a reply as it grows.
+  Scrolling up to read back holds your place.
 - **Listening:** it now listens on every interface; without a sign-in only this
   computer is let in. The "Let other devices on my network connect" switch and the
   proxy name field are gone: use the firewall, `VOICE_HOSTS`, and `VOICE_HOST` to

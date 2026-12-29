@@ -3,7 +3,8 @@
     python tests/fake_llm.py [port]
 
 It echoes the last user message and says how many user turns it was given.
-"use tool NAME {json}" calls that tool, "slow" streams slowly, "break" fails.
+"use tool NAME {json}" calls that tool, "slow" streams slowly, "recite" streams a
+long reply, "break" fails.
 Needs the key "test-key". GET /_seen returns what it was sent.
 """
 
@@ -101,6 +102,9 @@ class Handler(BaseHTTPRequestHandler):
         delay = 0.4 if "slow" in newest else 0
         if "slow" in newest:
             pieces = pieces + ["and more. "] * 10
+        if "recite" in newest:  # long enough to scroll, and still growing while we look
+            delay = 0.1
+            pieces = [f"Sentence {n} of a long reply that goes on. " for n in range(400)]
         try:
             (self.anthropic if anthropic else self.openai)(request["model"], answer, pieces, delay)
         except (BrokenPipeError, ConnectionResetError):
