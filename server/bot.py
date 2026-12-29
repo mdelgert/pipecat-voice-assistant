@@ -77,6 +77,7 @@ CLIENT_DIR = ROOT / "client" / "dist"
 IDLE_SECONDS = idle_seconds(os.getenv("VOICE_IDLE_SECONDS"))
 METRICS_FILE = ROOT / "logs" / "metrics.jsonl"
 MAX_TYPED = 8000
+TOOLS_SECONDS = 2  # how long typing waits for the tool servers
 PROVIDERS = Providers()
 SERVERS = ToolServers()
 try:
@@ -292,9 +293,27 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
         for problem in problems:
             logger.error(f"MCP settings: {problem}")
         tools = McpTools(servers, confirmations, emit, OAUTH)
-        context.set_tools(ToolsSchema(standard_tools=await tools.connect()))
         problems = [{"name": "settings", "tools": 0, "problem": p} for p in problems]
-        await notify({"type": "servers", "servers": tools.status + problems})
+
+        async def tell():
+            await notify({"type": "servers", "servers": tools.status + problems})
+
+        async def arrived():
+            context.set_tools(ToolsSchema(standard_tools=tools.tools))
+            if tools_settled.is_set():
+                await tell()
+
+        every = asyncio.create_task(tools.connect(arrived))
+        try:
+            # So the first message has its tools; but a server that does not answer, as
+            # without a network, must not hold up typing. Its tools are added if it does.
+            await asyncio.wait({every}, timeout=TOOLS_SECONDS)
+            tools_settled.set()
+            await tell()
+            await every
+        finally:
+            tools_settled.set()
+            every.cancel()
 
     @llm.event_handler("on_function_calls_started")
     async def on_tools_started(llm, calls):
@@ -307,6 +326,7 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
         await notify({"type": "reply-failed"})
 
     connecting = None
+    tools_settled = asyncio.Event()  # typing need not wait for the tool servers any more
     typed: set[asyncio.Task] = set()
     mic_requests = 0
 
@@ -314,7 +334,7 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
 
     async def say(text: str):
         if connecting:
-            await asyncio.wait({connecting})  # so the first message has its tools
+            await tools_settled.wait()
         await turns.say(text)
 
     @worker.rtvi.event_handler("on_client_ready")

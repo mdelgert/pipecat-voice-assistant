@@ -8,9 +8,26 @@
 #   tests/run.sh mic    microphone off unless clicked, idle, lock
 #   tests/run.sh settings closing safely, offered models, MCP sign-in, instructions
 #   tests/run.sh access sign-in set from the page; strangers kept out without one
+#   tests/run.sh offline voice and typing with no network, and a cable that comes and goes
 #   tests/run.sh remote sign-in and voice from a phone-sized page over an HTTPS proxy
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+if [[ ${1:-} == offline && -z ${2:-} ]]; then
+  # Each part has a network namespace with only 127.0.0.1. Two run at once: every one
+  # loads Whisper, 1.1 GB of GPU memory.
+  cd "$ROOT" && mkdir -p logs
+  [[ -f logs/mic.wav ]] || server/.venv/bin/python tests/make_audio.py logs/mic.wav >/dev/null
+  uvx --with playwright==1.66.1 python -c '' # so that both are in uv's cache
+  uvx "$(grep -o 'mcp-server-time==[0-9.]*' mcp.example.json)" --help >/dev/null
+  part() { unshare -Urnm --fork --kill-child tests/run.sh offline "$1" >"logs/offline-$1.log" 2>&1; }
+  failed=0
+  part talk & talking=$!
+  part alone || failed=1
+  part cut || failed=1
+  wait $talking || failed=1
+  cat logs/offline-{alone,talk,cut}.log
+  exit $failed
+fi
 work="$(mktemp -d)"
 export PORT="${TEST_PORT:-7862}" VOICE_CONFIG=/dev/null
 export VOICE_CONFIG_DIR="$work/config" VOICE_DATA_DIR="$work/data"
@@ -30,7 +47,9 @@ if [[ -f logs/bot.pid ]] && kill -0 "$(cat logs/bot.pid)" 2>/dev/null; then
 fi
 vram=
 proxy=
+model=
 finish() {
+  [[ -z $model ]] || kill "$model" 2>/dev/null || true
   [[ -z $vram ]] || kill "$vram" 2>/dev/null || true
   [[ -z $proxy ]] || kill "$proxy" 2>/dev/null || true
   [[ -z ${PROXY:-} ]] || docker rm -f voice-test-proxy >/dev/null 2>&1 || true
@@ -66,6 +85,24 @@ case ${1:-} in
     export VOICE_HOST=0.0.0.0 # it tries the computer's own network address
     ./start.sh >/dev/null
     timeout 500 uvx --with playwright==1.66.1 python tests/access_ui.py "$url" "$PORT" ;;
+  offline)
+    ip link set lo up
+    # Its own process numbers and logs; the speech was made before.
+    mkdir "$work/logs" && cp logs/mic.wav "$work/logs/" && cp -r logs/fake-bin "$work/logs/"
+    mount --bind "$work/logs" logs
+    # Names are looked up at 127.0.0.53, where the test listens.
+    resolv=$(readlink -f /etc/resolv.conf)
+    echo 'nameserver 127.0.0.53' >"$work/resolv.conf"
+    [[ ! -d /run/systemd/resolve ]] || mount -t tmpfs none /run/systemd/resolve
+    [[ -e $resolv ]] || touch "$resolv"
+    mount --bind "$work/resolv.conf" "$resolv"
+    wav mic.wav
+    server/.venv/bin/python tests/fake_llm.py 8999 &
+    model=$!
+    export LLM_BASE_URL=http://127.0.0.1:8999/v1 LLM_MODEL=fake-small LLM_API_KEY=test-key
+    ./start.sh >/dev/null || { tail -20 logs/bot.log; exit 1; }
+    timeout 400 uvx --offline --with playwright==1.66.1 python tests/offline_ui.py \
+      "$2" logs/mic.wav "$url" "$VOICE_CONFIG_DIR/mcp.json" ;;
   remote)
     wav ui-mic.wav ui
     export VOICE_HOSTS=voice.test

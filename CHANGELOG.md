@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **Voice works with no network connected**, on the computer that runs the assistant. In
+  Docker, a small `offline` container keeps a local address up, which WebRTC needs. The
+  native installer offers a system service that does the same (`scripts/offline.sh`).
+- **A voice connection that fails or drops** is shown: after 15 seconds instead of an
+  endless "Connecting…", and after a few seconds instead of "Listening". The page connects
+  again by itself when the network is back, with the microphone off.
+- **Tool servers that do not answer** no longer hold up typing, or other servers' tools, for
+  up to 15 seconds. The clock, and any `uvx` server with a pinned version, starts from the
+  local cache first, so it works offline.
 - **Model services and MCP servers can use `http` addresses** on other computers, such as
   `http://192.168.1.20:11434/v1`, not only `https`. Over `http`, keys, tokens and chats
   cross the network unencrypted. An OAuth sign-in to an MCP server there still needs

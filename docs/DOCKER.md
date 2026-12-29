@@ -148,6 +148,12 @@ tokens and chats [unencrypted](../SECURITY.md#what-it-connects-to).
 networking: publish its port and use `127.0.0.1`. Docker names work if you change the
 assistant to run on the same Docker network as that container instead.
 
+**With no network connected**, voice in a browser on this computer still needs a local
+address other than `127.0.0.1`. The `offline` service keeps one up: a container that only
+sleeps (under 1 MB of memory), on an internal Docker network with no way out. It uses the
+app's own image. Without it, voice works only while a network, or another container on a
+Docker network, is up.
+
 The page is served to this computer only. `VOICE_HOST=0.0.0.0` in `.env` serves
 other devices too; without a sign-in only this computer is let in.
 

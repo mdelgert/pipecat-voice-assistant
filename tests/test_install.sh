@@ -14,6 +14,8 @@ git -C "$src" ls-files -z --cached --others --exclude-standard | (cd "$src" && x
 export XDG_CONFIG_HOME="$work/config" XDG_DATA_HOME="$work/data" XDG_STATE_HOME="$work/state"
 export LOG="$work/calls"
 unset DISPLAY WAYLAND_DISPLAY TZ VOICE_IMAGE # no real browser
+export VOICE_UNIT_ROOT="$work/system-root" # not this machine's /etc
+mkdir -p "$VOICE_UNIT_ROOT/etc/systemd/system"
 unset VOICE_CONFIG PORT VOICE_IDLE_SECONDS LLM_BASE_URL LLM_MODEL LLM_API_KEY LLM_REASONING_EFFORT MCP_CONFIG
 
 stub() { printf '#!/usr/bin/env bash\n%s\n' "$2" >"$bin/$1"; chmod +x "$bin/$1"; }
@@ -76,6 +78,22 @@ check "a sudo that needs a password does not stop an install" \
   '((code == 0)) && grep -q "does not start at boot" "$work/install.log"'
 stub sudo 'echo "sudo $*" >>"$LOG"'
 stub systemctl 'echo "systemctl $*" >>"$LOG"; [[ $* == *is-active* ]] && exit 1; exit 0'
+offline="$VOICE_UNIT_ROOT/etc/systemd/system/pipecat-voice-offline.service"
+stub sudo '[[ $1 != -n ]] || exit 1; echo "sudo $*" >>"$LOG"'
+"$copy/install.sh" --yes </dev/null >"$work/install.log" 2>&1; code=$?
+check "voice without a network is only explained when sudo needs a password" \
+  '((code == 0)) && ! grep -q "sudo.*voice-offline" "$LOG" && grep -q "offline.sh enable" "$work/install.log"'
+stub sudo 'echo "sudo $*" >>"$LOG"; case $1 in install | rm) "$@" ;; esac'
+"$copy/install.sh" --yes </dev/null >"$work/install.log" 2>&1; code=$?
+check "and set up with --yes otherwise" \
+  '((code == 0)) && [[ -f $offline ]] && grep -q "sudo systemctl enable --now pipecat-voice-offline.service" "$LOG"'
+: >"$LOG"; "$copy/install.sh" --yes </dev/null >"$work/install.log" 2>&1
+check "once" '! grep -q voice-offline "$LOG"'
+if PATH=$real_path command -v systemd-analyze >/dev/null; then
+  problems="$(PATH=$real_path systemd-analyze verify "$offline" 2>&1 | grep -F "pipecat-voice" || true)"
+  check "systemd accepts its unit $problems" '[[ -z $problems ]]'
+fi
+stub sudo 'echo "sudo $*" >>"$LOG"'
 rm -rf -- "${copy:?}/models"
 "$copy/install.sh" </dev/null >"$work/install.log" 2>&1; code=$?
 check "without consent nothing is downloaded" '((code != 0)) && grep -q "re-run with --yes" "$work/install.log"'
@@ -116,9 +134,12 @@ rm -f -- "${copy:?}/logs/bot.pid"
 mkdir -p "$copy/models" "$copy/logs"
 echo '{}' >"$work/config/pipecat-voice-assistant/mcp.json"
 state="$work/state/pipecat-voice-assistant"
+stub sudo 'echo "sudo $*" >>"$LOG"; [[ $1 != rm ]] || "$@"'
 "$copy/uninstall.sh" --yes >/dev/null 2>&1
+stub sudo 'echo "sudo $*" >>"$LOG"'
 check "uninstall removes service, launcher and downloads" \
   '[[ ! -e $unit && ! -e $entry && ! -e $copy/models && ! -e $copy/server/.venv ]]'
+check "and the offline address" '[[ ! -e $offline ]] && grep -q "sudo systemctl disable --now pipecat-voice-offline" "$LOG"'
 check "and keeps settings and the checkout" \
   '[[ -f $config && -f $work/config/pipecat-voice-assistant/mcp.json && -f $copy/install.sh ]]'
 mkdir -p "$work/data/pipecat-voice-assistant" && touch "$work/data/pipecat-voice-assistant/chats.db"
@@ -191,7 +212,7 @@ for url in file:///etc/passwd http:// 'http://a b/v1'; do
 done
 stub docker 'case $1 in info) echo nothing ;; esac; exit 0'
 get_docker; code=$?
-check "without the NVIDIA runtime it stops" '((code != 0)) && grep -q "Container Toolkit" "$work/docker.log"'
+check "without the NVIDIA runtime it stops" '((code != 0)) && grep -qE "Container Toolkit|does not offer the NVIDIA GPU" "$work/docker.log"'
 
 # ---------- a computer with nothing on it yet ----------
 # Only these real commands, so that this machine's own Docker or driver is not found.

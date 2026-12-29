@@ -63,6 +63,7 @@ main() {
     echo "The clock (mcp-server-time) did not download; it is tried again on first use."
   "$ROOT/scripts/fetch_models.sh"
   "$ROOT/scripts/build_client.sh"
+  offline_voice
 
   [[ -z $port ]] || save_config PORT "$port"
   ((!launcher)) || "$ROOT/scripts/launcher.sh" install
@@ -131,6 +132,17 @@ boot_ollama() {
       sudo systemctl enable ollama && return 0
   fi
   echo "Ollama does not start at boot. Enable it with: sudo systemctl enable ollama"
+}
+
+# Never stops an install: voice needs this only while no network is connected.
+offline_voice() {
+  ! "$ROOT/scripts/offline.sh" status >/dev/null || return 0
+  # Only where sudo can be answered: a terminal, or agreed to and no password needed.
+  if [[ -t 0 ]] || { ((yes)) && sudo -n true 2>/dev/null; }; then
+    confirm "Let voice work with no network connected? It adds a local network address, with sudo." &&
+      "$ROOT/scripts/offline.sh" enable && return 0
+  fi
+  echo "Voice needs a network connection, even on this computer. To use it without one: $ROOT/scripts/offline.sh enable"
 }
 
 # Keep what the user already set; replace only this key.

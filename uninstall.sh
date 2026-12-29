@@ -25,6 +25,10 @@ confirm() {
 "$ROOT/scripts/service.sh" disable
 "$ROOT/scripts/launcher.sh" remove
 "$ROOT/stop.sh"
+if "$ROOT/scripts/offline.sh" status >/dev/null; then
+  { confirm "Remove the address that lets voice work without a network, with sudo?" &&
+    "$ROOT/scripts/offline.sh" disable; } || echo "To remove it: $ROOT/scripts/offline.sh disable"
+fi
 if confirm "Delete downloaded packages, models, the built page and logs in $ROOT?"; then
   rm -rf -- "${ROOT:?}/server/.venv" "${ROOT:?}/client/node_modules" "${ROOT:?}/client/dist" \
     "${ROOT:?}/models" "${ROOT:?}/logs"
