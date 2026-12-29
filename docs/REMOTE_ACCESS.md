@@ -18,13 +18,14 @@ No particular VPN or network provider is needed.
 
 ## The sign-in
 
-One user. Set it in Settings → Access; after that, changing anything there needs the
-current password. Everyone, on this
-computer too, then signs in, and a sign-in lasts 30 days. **Sign out** is at the
+One user. Set it in Settings → Access. Everyone, on this computer too, then signs
+in, and a sign-in lasts 30 days. Being signed in is enough to change anything in
+Settings, the sign-in included: the password is not asked for again. **Sign out** is at the
 foot of the chat list (☰). A new password signs everyone else out and ends their voice
 sessions. **Remove sign-in** leaves only the computer itself able to use it.
 
-**Anyone signed in has everything**: chats, settings and every tool of every enabled server.
+**Anyone signed in has everything**: chats, settings, the sign-in itself and every tool of every
+enabled server. Sign out on a device others can use.
 Use a long password used nowhere else.
 
 Five wrong attempts from one address, or fifty in all, pause sign-in for up to 15
@@ -43,6 +44,9 @@ Forgot it? On the computer: `scripts/password.sh remove` (Docker:
 
 ## Changing settings from another device
 
+With a sign-in set, every row below also needs a signed-in browser, and a request
+from another site's page is refused.
+
 "Over HTTPS" means TLS ends at the assistant, or at a proxy listed in
 `FORWARDED_ALLOW_IPS` that sends `X-Forwarded-Proto` (a proxy on the same computer
 is listed already).
@@ -50,12 +54,12 @@ is listed already).
 | Change | On the computer | Signed in over HTTPS | Signed in over plain HTTP |
 |---|---|---|---|
 | First username and password | yes | no | no |
-| New username or password | current password | current password | no |
-| Remove sign-in | current password | no | no |
-| Add, edit, switch off or remove an MCP server with an address; its token; its sign-in | yes | current password | no |
+| New username or password | yes | yes | no |
+| Remove sign-in | yes | no | no |
+| Add, edit, switch off or remove an MCP server with an address; its token; its sign-in | yes | yes | no |
 | Switch off or remove a server that runs a command | yes | no | no |
 | Define a command | in `mcp.json` only | no | no |
-| Add, change or remove a model or its key; pick the default; the instructions | yes | current password | no |
+| Add, change or remove a model or its key; pick the default; the instructions | yes | yes | no |
 
 Testing a model or a server, and seeing its tools, needs only the sign-in.
 

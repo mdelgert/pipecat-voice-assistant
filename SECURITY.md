@@ -10,5 +10,6 @@ Fixes go to the latest `master`.
 By default the server listens on this computer only. `VOICE_HOST` opens it to other
 devices, which get nothing until a password is set and then must sign in. It speaks
 plain HTTP: put an HTTPS reverse proxy in front for anything beyond this computer.
-Changing models, instructions, MCP servers or the password from another device
-needs HTTPS and the current password.
+Signing in is what protects Settings: a signed-in browser can change models,
+instructions, MCP servers and the password without typing it again. From another
+device those changes also need HTTPS. Requests from another site's page are refused.

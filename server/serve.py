@@ -10,6 +10,7 @@ import json
 import uuid
 from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 import uvicorn
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
@@ -54,6 +55,9 @@ def run(app, on_stop: Callable[[], Awaitable[None]], **options) -> None:
     Server(uvicorn.Config(app, **options)).run()
 
 
+VERSION = (Path(__file__).resolve().parent.parent / "VERSION").read_text().strip()
+
+
 def create_app(run_session: Callable[..., Awaitable[None]], ice: str = "") -> FastAPI:
     """run_session is given the runner arguments of each new WebRTC connection."""
     servers = ice_servers(ice)
@@ -66,7 +70,8 @@ def create_app(run_session: Callable[..., Awaitable[None]], ice: str = "") -> Fa
         yield
         await handler.close()
 
-    app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None)  # both need a CDN
+    app = FastAPI(title="Voice assistant", version=VERSION, lifespan=lifespan,
+                  docs_url=None, redoc_url=None)  # both need a CDN
 
     async def run(args: SmallWebRTCRunnerArguments):
         try:

@@ -1,8 +1,8 @@
 """Settings → Access: the sign-in.
 
-Once there is a password, every change needs it typed again. A new username or
-password can be saved over HTTPS; the first one and removing it only on the
-computer running the assistant.
+Once there is a password, being signed in is enough to change it; it is not typed
+again. From another device a new username or password needs HTTPS; the first one
+and removing it are only for the computer running the assistant.
 
 The server listens on this computer only unless VOICE_HOST (or --host) names an
 address. Who gets in from there is the Guard's job: nobody but this computer until
@@ -65,20 +65,6 @@ def can_listen(host: str, port: int) -> bool:
     return True
 
 
-async def reauthenticate(request: Request, auth: Auth, current) -> None:
-    """The password again, counted against the same limit as signing in."""
-    client = request.client.host if request.client else "unknown"
-    if wait := auth.wait_seconds(client):
-        raise HTTPException(429, f"Too many attempts. Try again in {wait // 60 + 1} minutes")
-    current = str(current or "")[:1000]
-    if not current:
-        raise HTTPException(400, "Enter your current password")
-    auth.failed(client)  # before hashing, so a burst can't slip through
-    if not await asyncio.to_thread(auth.check_password, auth.username, current):
-        raise HTTPException(400, "The current password is wrong")
-    auth.succeeded(client)
-
-
 def add_access(app, auth: Auth, port: int) -> None:
     def state(request: Request) -> dict:
         local = is_local(request.scope)
@@ -104,8 +90,6 @@ def add_access(app, auth: Auth, port: int) -> None:
             assert isinstance(body, dict)
         except (ValueError, AssertionError):
             raise HTTPException(400) from None
-        if auth.enabled:
-            await reauthenticate(request, auth, body.get("current"))
         return body
 
     @app.get("/api/access")

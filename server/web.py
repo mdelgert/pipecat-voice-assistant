@@ -14,7 +14,6 @@ from fastapi import HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
-from access import reauthenticate
 from guard import cookie_name, is_https, is_local
 from instructions import Instructions
 from llm import test_provider
@@ -48,11 +47,10 @@ async def _body(request: Request) -> dict:
     return body
 
 
-async def _protect(request: Request, body: dict | None = None, command: bool = False,
-                   what: str = "MCP servers") -> None:
-    """Before an MCP server, its sign-in, a model or the instructions change. On this
-    computer the session is enough; from anywhere else it takes HTTPS and the password
-    again, and a server that runs a command here is left alone."""
+def _protect(request: Request, command: bool = False, what: str = "MCP servers") -> None:
+    """Before an MCP server, its sign-in, a model or the instructions change. guard.py
+    has already asked for the session; from another device it also takes HTTPS, and a
+    server that runs a command here is left alone."""
     auth = request.scope.get("voice.auth")  # set by guard.py
     if not auth or not auth.enabled or is_local(request.scope):
         return  # without a password, guard.py lets only this computer in
@@ -62,8 +60,6 @@ async def _protect(request: Request, body: dict | None = None, command: bool = F
     if command:
         raise HTTPException(403, "This server runs a command; change it on the computer "
                                  "running the assistant")
-    body = await _body(request) if body is None else body
-    await reauthenticate(request, auth, body.get("current"))
 
 
 def _session_id(request: Request) -> str:
@@ -120,13 +116,13 @@ def add_api(app, store, providers, servers, instructions=None, oauth=None) -> No
     @app.put("/api/providers/{key}")
     async def save_provider(key: str, request: Request):
         fields = await _body(request)
-        await _protect(request, fields, what="models")
+        _protect(request, what="models")
         providers.save(key, fields)
         return listing()
 
     @app.delete("/api/providers/{key}")
     async def remove_provider(key: str, request: Request):
-        await _protect(request, what="models")
+        _protect(request, what="models")
         providers.remove(key)
         return listing()
 
@@ -165,7 +161,7 @@ def add_api(app, store, providers, servers, instructions=None, oauth=None) -> No
     @app.put("/api/tools/{name}")
     async def save_server(name: str, request: Request):
         fields = await _body(request)
-        await _protect(request, fields, runs_command(name))
+        _protect(request, runs_command(name))
         old = address(name) if uses_oauth(name) else None
         servers.save(name, fields)
         if old and (not uses_oauth(name) or address(name) != old):
@@ -174,7 +170,7 @@ def add_api(app, store, providers, servers, instructions=None, oauth=None) -> No
 
     @app.delete("/api/tools/{name}")
     async def remove_server(name: str, request: Request):
-        await _protect(request, command=runs_command(name))
+        _protect(request, command=runs_command(name))
         old = address(name) if uses_oauth(name) else None
         servers.remove(name)
         await forget_oauth(name, old)
@@ -200,7 +196,8 @@ def add_api(app, store, providers, servers, instructions=None, oauth=None) -> No
 
     @app.post("/api/tools/{name}/signin")
     async def sign_in(name: str, request: Request):
-        await _protect(request, await _body(request))
+        await _body(request)
+        _protect(request)
         server = servers.server(name)
         origin = request.headers.get("origin")  # guard.py checked it names this page
         if not oauth or not server.url or not origin:
@@ -237,20 +234,20 @@ def add_api(app, store, providers, servers, instructions=None, oauth=None) -> No
     @app.put("/api/instructions")
     async def save_instructions(request: Request):
         fields = await _body(request)
-        await _protect(request, fields, what="instructions")
+        _protect(request, what="instructions")
         instructions.save(fields)
         return instructions.listing()
 
     @app.delete("/api/instructions")
     async def reset_instructions(request: Request):
-        await _protect(request, what="instructions")
+        _protect(request, what="instructions")
         instructions.reset()
         return instructions.listing()
 
 
-DOCS_PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
+DOCS_PAGE = """<!doctype html><html lang="en" class="dark-mode"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>API documentation</title><link rel="icon" href="client/icon.png">
+<meta name="color-scheme" content="dark"><title>API documentation</title><link rel="icon" href="client/icon.png">
 <link rel="stylesheet" href="client/swagger-ui.css"></head><body><div id="swagger-ui"></div>
 <script src="client/swagger-ui-bundle.js"></script><script src="client/docs.js"></script>
 </body></html>"""
@@ -258,6 +255,8 @@ DOCS_PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
 
 def add_docs(app) -> None:
     """Replace FastAPI's /docs, which needs a CDN and an inline script, with our own.
+
+    Dark, like the app: the dark-mode class turns on Swagger UI's own dark style.
 
     The runner creates the app, so its route exists already. Guard covers this one too.
     """

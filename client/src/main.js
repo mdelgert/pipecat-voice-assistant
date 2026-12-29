@@ -1,6 +1,6 @@
 import { PipecatClient } from "@pipecat-ai/client-js";
 import { SmallWebRTCTransport } from "@pipecat-ai/small-webrtc-transport";
-import { api } from "./api.js";
+import { api, el } from "./api.js";
 import { createHistory } from "./history.js";
 import { MicManager } from "./media.js";
 import { createSettings } from "./settings.js";
@@ -14,6 +14,7 @@ const SIDEBAR_KEY = "voice-assistant.sidebar";
 const START_VOICE_KEY = "voice-assistant.start-voice"; // "off", else voice mode
 const START_MUTED_KEY = "voice-assistant.start-muted"; // "on" or "off"
 const OLD_MIC_KEY = "voice-assistant.mic-start"; // before there were two modes
+const REPOSITORY = "https://github.com/mdelgert/pipecat-voice-assistant";
 // Opened on the computer that runs the assistant, rather than from another device.
 const LOCAL_PAGE = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
 const MIC_HELP = {
@@ -590,7 +591,8 @@ async function loadVoices() {
     idleSeconds = info.idleSeconds ?? idleSeconds;
     $("sign-out").hidden = !info.signedIn;
     $("who").textContent = info.username ?? "";
-    $("version").textContent = info.version ? `Version ${info.version}` : "";
+    $("version").replaceChildren(info.version ? el("a", { href: REPOSITORY, target: "_blank",
+      rel: "noopener noreferrer", textContent: `Version ${info.version}` }) : "");
     select.replaceChildren(...voices.map((id) => new Option(voiceName(id), id)));
     const saved = stored.get(VOICE_KEY);
     voice = voices.includes(saved) ? saved : fallback;
@@ -638,7 +640,7 @@ for (const tab of document.querySelectorAll("[role=tab]")) {
       other.setAttribute("aria-selected", String(other === tab));
       $(`tab-${other.dataset.tab}`).hidden = other !== tab;
     }
-    // The password that models, instructions and servers ask for from another device.
+    // These change only over https from another device; the note says so.
     $("guarded").hidden = !["models", "tool-servers", "instructions"].includes(tab.dataset.tab);
   };
 }

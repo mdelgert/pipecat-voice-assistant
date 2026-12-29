@@ -93,8 +93,9 @@ GPU) are also options: see [docs/DOCKER.md](docs/DOCKER.md).
 - **Under a reply**, "tool calls" opens to show which tools ran, how long they
   took and the names of what was sent, never the values or results.
 - **Settings** (in the sidebar): voice and microphone, models, MCP servers, instructions and access,
-  with a link to the **API documentation** (`/docs`, behind the same sign-in). ✕, Esc
-  or a click outside returns to your chat; unsaved edits are asked about first.
+  with a link to the **API documentation** (`/docs`, behind the same sign-in) and the
+  running version, which links to this repository. ✕, Esc or a click outside returns
+  to your chat; unsaved edits are asked about first.
 
 ## Models
 
@@ -246,7 +247,8 @@ example, is replaced by the default.
 
 The sign-in is **off by default**: only this computer is served, with no account or
 password; anyone else gets `403`. Turn it on in **Settings → Access** by setting a
-username and password; every page, API and voice connection then asks for it. See
+username and password; every page, API and voice connection then asks for it. Once
+signed in, Settings does not ask for the password again. See
 [docs/REMOTE_ACCESS.md](docs/REMOTE_ACCESS.md).
 
 ## Phone and remote use
