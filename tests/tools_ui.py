@@ -16,6 +16,9 @@ from playwright.sync_api import sync_playwright
 wav, url = Path(sys.argv[1]).resolve(), sys.argv[2]
 HERE = Path(__file__).resolve().parent
 failures = []
+# Voice mode with the microphone muted at the start; the factory default is tested apart.
+MUTED = """try { if (!localStorage.getItem('voice-assistant.start-muted'))
+  localStorage.setItem('voice-assistant.start-muted', 'on'); } catch {}"""
 
 
 def check(name, ok, detail=""):
@@ -53,6 +56,7 @@ with tempfile.TemporaryDirectory() as temporary, sync_playwright() as p:
                 f"--use-file-for-fake-audio-capture={wav}%noloop",
                 "--autoplay-policy=no-user-gesture-required"])  # fmt: skip
             page = browser.new_context(permissions=["microphone"]).new_page()
+            page.add_init_script(MUTED)
             errors = []
             page.on("pageerror", lambda e: errors.append(str(e)))
             page.goto(url)

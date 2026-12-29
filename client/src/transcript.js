@@ -101,6 +101,8 @@ export function createTranscript(list) {
 
   return {
     upsert,
+    /** Whether a tool is still at work for the newest reply. */
+    working: () => /^(running|waiting)/.test([...shown.values()].at(-1)?.message.activity?.at(-1)?.status ?? ""),
     delta(id, text) {
       const entry = shown.get(id);
       if (!entry) return;

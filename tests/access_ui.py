@@ -15,6 +15,9 @@ from playwright.sync_api import sync_playwright
 url, port = sys.argv[1], int(sys.argv[2])
 SHOTS = Path(__file__).resolve().parent.parent / "logs/e2e"
 failures = []
+# Voice mode with the microphone muted at the start; the factory default is tested apart.
+MUTED = """try { if (!localStorage.getItem('voice-assistant.start-muted'))
+  localStorage.setItem('voice-assistant.start-muted', 'on'); } catch {}"""
 PASSWORD = "a long test password"
 
 
@@ -40,6 +43,7 @@ with sync_playwright() as p:
         "--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream",
         "--no-proxy-server", "--autoplay-policy=no-user-gesture-required"])  # fmt: skip
     context = browser.new_context(permissions=["microphone"])
+    context.add_init_script(MUTED)
     page = context.new_page()
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
@@ -89,6 +93,7 @@ with sync_playwright() as p:
     check("the local page reconnects", True)
 
     other = browser.new_context().new_page()
+    other.add_init_script(MUTED)
     other.on("pageerror", lambda e: errors.append(str(e)))
     address = f"http://{LAN}:{port}"
     other.goto(f"{address}/client/")

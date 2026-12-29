@@ -4,6 +4,11 @@
 
 A generic voice assistant with MCP tools.
 
+- **Text and voice modes**, switched at the far right of the composer. Text mode
+  captures and speaks nothing. **New defaults:** the page starts in voice mode
+  with the microphone on (both are switches in Settings → Voice); browsers used
+  before stay muted at the start unless they had asked otherwise. Every on/off
+  setting is now a switch.
 - **New look:** navy and purple throughout, including the sign-in page. One
   composer holds the model picker, message, microphone and Send; the header has
   only the title and delete. Settings is in the sidebar. The microphone button

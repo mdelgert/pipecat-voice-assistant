@@ -38,6 +38,10 @@ deployed to C1, deployed to C2**.
 A change to documentation only needs no tests beyond CI. It still goes to both
 copies, so they stay on one commit.
 
+## Design
+
+Follow `docs/DESIGN.md`: in particular, every on/off setting is a switch.
+
 ## Tests
 
 - `tests/ci.sh` is what CI runs. It needs no GPU or browser.

@@ -82,7 +82,25 @@ select {
   background: var(--surface-1) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='m1 1 5 5 5-5' fill='none' stroke='%23a8a8b8' stroke-width='1.6'/%3E%3C/svg%3E") no-repeat right 12px center / 11px;
 }
 select option { background: var(--surface-2); }
-input[type="checkbox"] { flex: none; width: 17px; height: 17px; accent-color: var(--accent); }
+/* The switch: every on/off setting (docs/DESIGN.md). A real checkbox underneath. */
+input[role="switch"] {
+  appearance: none;
+  position: relative;
+  flex: none;
+  width: 44px;
+  height: 24px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: #555a6b; /* off: neutral grey */
+  cursor: pointer;
+}
+input[role="switch"]::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: translate 0.15s; }
+input[role="switch"]:checked { background: var(--accent); }
+input[role="switch"]:checked::after { translate: 20px 0; }
+@media (prefers-reduced-motion: reduce) { input[role="switch"]::after { transition: none; } }
+@media (forced-colors: active) { input[role="switch"] { appearance: auto; } input[role="switch"]::after { display: none; } }
 button { padding: 6px 14px; background: var(--surface-2); cursor: pointer; }
 button:hover:not(:disabled) { background: var(--surface-3); }
 :is(button, select, input, textarea):disabled, fieldset:disabled label { opacity: 0.45; cursor: not-allowed; }
@@ -164,8 +182,8 @@ footer { flex: none; display: flex; flex-direction: column; align-items: center;
 .error { color: var(--danger); }
 #composer {
   display: grid;
-  grid-template-columns: clamp(10rem, 22vw, 14rem) minmax(0, 1fr) auto auto;
-  grid-template-areas: "model text mic send";
+  grid-template-columns: clamp(9rem, 22vw, 13.5rem) minmax(0, 1fr) auto auto auto;
+  grid-template-areas: "model text leave mic action";
   align-items: end;
   gap: 8px;
   width: 100%;
@@ -188,21 +206,28 @@ footer { flex: none; display: flex; flex-direction: column; align-items: center;
 #composer[data-wave="speaking"] #wave { display: block; color: var(--speaking); }
 #composer:is([data-wave="listening"], [data-wave="speaking"]) #input:not(:focus)::placeholder { color: transparent; }
 #composer #input:focus ~ #wave { display: none; }
-#send { grid-area: send; background: var(--surface-3); border-color: transparent; }
+/* The far right: voice mode, or Send once something is typed. */
+#send, #voice-mode { grid-area: action; }
+#send { background: var(--surface-3); border-color: transparent; }
 #send:not(:disabled) { background: var(--accent); color: #fff; }
+#voice-mode { border: 2px solid var(--line-strong); }
+#voice-mode[aria-pressed="true"] { border-color: var(--ring); background: var(--accent-soft); color: var(--accent-text); }
+#voice-mode[data-speaking="true"] { border-color: var(--speaking); color: var(--speaking); animation: speaking 1.1s ease-in-out infinite alternate; }
+#voice-exit { grid-area: leave; }
 
 /* The microphone keeps its place and size in every state. */
 #mute { grid-area: mic; background: var(--accent); border: 2px solid var(--ring); color: #fff; }
 #mute:hover:not(:disabled) { background: var(--accent-hover); }
-#mute .off, #mute .speaker { display: none; }
+#mute .off { display: none; }
 #mute[data-mic-state="listening"], #mute[data-mic-state="listening"]:hover:not(:disabled) { background: rgb(74 222 128 / 0.14); border-color: var(--listening); color: var(--listening); box-shadow: 0 0 10px rgb(74 222 128 / 0.55); }
 [data-state="user"] #mute { box-shadow: 0 0 0 4px rgb(74 222 128 / 0.3), 0 0 14px var(--listening); }
 #mute[data-mic-state="speaking"], #mute[data-mic-state="speaking"]:hover:not(:disabled) { background: rgb(85 189 255 / 0.16); border-color: var(--speaking); color: var(--speaking); animation: speaking 1.1s ease-in-out infinite alternate; }
 #mute[data-mic-state="muted"], #mute[data-mic-state="muted"]:hover:not(:disabled) { background: rgb(255 116 125 / 0.14); border-color: var(--muted); color: var(--muted); }
-#mute[data-mic-state="muted"] .on, #mute[data-mic-state="speaking"] .on { display: none; }
-#mute[data-mic-state="muted"] .off, #mute[data-mic-state="speaking"] .speaker { display: block; }
+/* Muted stays slashed while the assistant speaks, too. */
+#mute[data-mic-state="muted"] .on, [data-mic="off"] #mute[data-mic-state="speaking"] .on { display: none; }
+#mute[data-mic-state="muted"] .off, [data-mic="off"] #mute[data-mic-state="speaking"] .off { display: block; }
 @keyframes speaking { from { box-shadow: 0 0 6px rgb(85 189 255 / 0.4); } to { box-shadow: 0 0 16px rgb(85 189 255 / 0.85); } }
-@media (prefers-reduced-motion: reduce) { #mute { animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { #mute, #voice-mode { animation: none !important; } }
 
 /* ---------- dialogs ---------- */
 
@@ -247,7 +272,7 @@ pre#confirm-arguments {
 .tabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--ring); }
 [role="tabpanel"] { min-height: 16rem; }
 /* One label style for every form: above its control, with the same space. */
-.field, #tab-voice > label:not(.check), #t-form > label, #t-current-row > label, #a-fields label:not(.check) {
+.field, #tab-voice > label:not(.switch), #t-form > label, #t-current-row > label, #a-fields label:not(.switch) {
   display: block;
   margin: 12px 0 4px;
   font-size: 0.85rem;
@@ -257,8 +282,10 @@ pre#confirm-arguments {
 .field > :is(input, select, textarea) { display: block; width: 100%; color: var(--text); font-size: 0.95rem; }
 .server > input, #t-form > input, #t-current-row > input, #a-fields input:not([type="checkbox"]) { display: block; width: 100%; }
 .server > input { margin-top: 8px; }
-label.check { display: flex; gap: 8px; align-items: flex-start; margin-top: 12px; font-size: 0.9rem; }
-label.check input { margin-top: 2px; }
+label.switch { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 12px; font-size: 0.9rem; cursor: pointer; }
+label.switch.card { padding: 12px 16px; background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius); }
+label.switch small { display: block; color: var(--dim); font-size: 0.85rem; }
+[role="tabpanel"] h3 { margin: 0; font-size: 1rem; }
 #a-fields { border: 0; margin: 0; padding: 0; min-width: 0; }
 #a-state { margin: 0 0 8px; overflow-wrap: anywhere; }
 #i-text { display: block; width: 100%; min-height: 8rem; resize: vertical; padding: 8px 12px; }
@@ -301,9 +328,10 @@ label.check input { margin-top: 2px; }
   .message { gap: 8px; }
   .message .body { max-width: calc(100% - 42px); }
   #composer {
-    grid-template-columns: minmax(0, 14rem) 1fr auto auto;
-    grid-template-areas: "text text text text" "model . mic send";
+    grid-template-columns: minmax(0, 1fr) auto auto auto;
+    grid-template-areas: "model model model model" "text leave mic action";
   }
+  .picker { justify-self: start; width: min(14rem, 100%); }
   .entry { border-left: 0; }
   #input, select, input { font-size: 16px; } /* smaller makes a phone zoom in */
 }

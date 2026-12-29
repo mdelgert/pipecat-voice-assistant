@@ -11,11 +11,14 @@ from loguru import logger
 from pipecat.frames.frames import (
     Frame,
     InterruptionFrame,
+    LLMConfigureOutputFrame,
     LLMContextFrame,
     LLMFullResponseEndFrame,
     LLMFullResponseStartFrame,
     LLMMessagesAppendFrame,
     LLMTextFrame,
+    TTSAudioRawFrame,
+    UninterruptibleFrame,
 )
 from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
 
@@ -106,6 +109,7 @@ class Recorder:
         self._streaming = False
         if self._reply:
             await self._save(self._reply)
+        await self._send({"type": "reply-done"})  # nothing may be spoken to say so
 
     async def interrupted(self):
         if self._streaming and self._reply:
@@ -206,4 +210,27 @@ class Reply(FrameProcessor):
             await self._recorder.text(frame.text)
         elif isinstance(frame, LLMFullResponseEndFrame):
             await self._recorder.end()
+        await self.push_frame(frame, direction)
+
+
+class SpeakFrame(LLMConfigureOutputFrame, UninterruptibleFrame):
+    """Whether later replies are spoken; it must survive an interruption."""
+
+
+class SpeechGate(FrameProcessor):
+    """Text mode sends no speech, even for a reply that was already being spoken.
+
+    It sits after the speech service. Replies started in text mode are not
+    synthesized at all (SpeakFrame); this stops the rest of an earlier one. The
+    words still reach the context.
+    """
+
+    def __init__(self, speak: bool = True):
+        super().__init__()
+        self.speak = speak
+
+    async def process_frame(self, frame: Frame, direction: FrameDirection):
+        await super().process_frame(frame, direction)
+        if isinstance(frame, TTSAudioRawFrame) and not self.speak:
+            return
         await self.push_frame(frame, direction)

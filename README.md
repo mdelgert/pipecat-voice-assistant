@@ -5,8 +5,8 @@ A chat and voice assistant for your own computer that can use tools through
 Speech recognition and speech synthesis run locally, audio is real time in the
 browser, and you can talk or type over a reply to stop it. The model is Qwen in
 [Ollama](https://ollama.com) by default; OpenAI, Claude, LiteLLM and any
-OpenAI-compatible server can be chosen per chat. The microphone is off until you
-press the microphone button.
+OpenAI-compatible server can be chosen per chat. It starts in voice mode with the
+microphone on; both are settings.
 
 Built with [Pipecat](https://github.com/pipecat-ai/pipecat) for Omarchy (Arch
 Linux) with an NVIDIA GPU. Tested on an RTX 5080 (16 GB). An AMD Docker image
@@ -63,14 +63,16 @@ On Linux with the NVIDIA Container Toolkit: `docker compose up -d --build`. See
 - **Sidebar**: your chats, newest first. New Chat, rename (✎), delete (✕), and
   click one to carry on with it. **Settings** and **Sign Out** are at its foot. ☰
   hides it.
-- **Composer**: one picker for the provider and model that answer this chat (from
-  the models you have set up and left switched on), the message (Enter sends,
-  Shift+Enter for a new line), the microphone and Send. Changing the model keeps
-  the conversation and your tools.
-- **Microphone button**: purple when ready, green while listening, blue with a
-  speaker while the assistant speaks, red when muted. A waveform shows in the
-  message box while it listens or speaks. Press the blue speaker, or Esc, to cut
-  a reply off; typing a new message does too.
+- **Composer**: one picker for the provider and model that answer this chat, the
+  message (Enter sends, Shift+Enter for a new line) and, at the far right, the
+  waveform button. Typing turns it into Send.
+- **Two modes.** The waveform button (or Ctrl+Shift+V) enters and leaves **voice
+  mode**: replies are spoken and a microphone button mutes and unmutes. In **text
+  mode** nothing is captured or spoken. Leaving voice mode keeps the chat and
+  anything typed (an ✕ appears for it while there is a draft).
+- **Microphone button**: green while listening, red when muted, with a blue ring
+  while the assistant speaks. To cut a reply off, talk over it, press **Stop
+  speaking** or Esc, or send a new message.
 - The bin at the top deletes the open chat. **Reconnect** appears if the session
   ends.
 - **Under a reply**, "tool calls" opens to show which tools ran, how long they
@@ -241,13 +243,14 @@ command is in **[docs/QUICKSTART.md](docs/QUICKSTART.md)**.
 
 ## The microphone
 
-- It starts muted. Loading, reloading, reconnecting and restarting the backend do
-  not request the microphone unless you tick **Settings → Voice → Turn the
-  microphone on when I open a chat** (per browser, off by default). Then opening
-  the page or a chat, or clicking Reconnect, turns it on.
-- It turns off, and releases the device, when you mute it, on leaving the chat or
-  the page, a voice preview, a lost device, a locked screen, and after 3 minutes with
-  nothing said. Nothing turns it back on by itself.
+- **Settings → Voice** has two switches, kept per browser: **Start in voice mode**
+  (on by default) and **Start with microphone muted** (off by default). So a new
+  browser asks for the microphone when the page opens. They apply when the page is
+  opened and to a new chat. A browser used before this release stays muted at the
+  start unless it had asked for the microphone.
+- Muting releases the device. So do leaving voice mode, a voice preview, a lost
+  device, a locked screen and 3 minutes with nothing said; after any of these, and
+  after a dropped connection, it stays muted until you unmute it.
 - Only one page can be connected. A newer one ends the older one's session.
 - Screen locking is detected from Hyprland. Elsewhere only the idle timeout applies.
 - Anything heard as speech counts as activity. Mute when you step away.

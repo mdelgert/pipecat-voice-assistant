@@ -45,6 +45,7 @@
         <p id="error" class="notice error" role="alert" hidden></p>
         <div class="status-line">
           <p id="status" role="status">Connecting…</p>
+          <button id="stop" type="button" class="link" title="Stop speaking (Esc)" hidden>Stop speaking</button>
           <button id="reconnect" type="button" class="link" hidden>Reconnect</button>
         </div>
         <form id="composer">
@@ -53,10 +54,12 @@
             <textarea id="input" rows="1" maxlength="8000" placeholder="Type a message…" aria-label="Message"></textarea>
             <canvas id="wave" width="420" height="56" aria-hidden="true"></canvas>
           </span>
-          <button id="mute" type="button" class="round" data-mic-state="idle" aria-label="Turn the microphone on" title="Turn the microphone on" aria-describedby="status" disabled>
-            <svg class="icon on" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/></svg><svg class="icon off" viewBox="0 0 24 24" aria-hidden="true"><path d="m2 2 20 20"/><path d="M18.89 13.23A7 7 0 0 0 19 12v-2"/><path d="M5 10v2a7 7 0 0 0 12 5"/><path d="M15 9.34V5a3 3 0 0 0-5.68-1.33"/><path d="M9 9v3a3 3 0 0 0 5.12 2.12"/><path d="M12 19v3"/></svg><svg class="icon speaker" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a10 10 0 0 1 0 14"/></svg>
+          <button id="voice-exit" type="button" class="round quiet" aria-label="Exit voice mode" title="Exit voice mode (Ctrl+Shift+V)" hidden><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+          <button id="mute" type="button" class="round" data-mic-state="idle" aria-label="Unmute microphone" title="Unmute microphone" aria-describedby="status" hidden disabled>
+            <svg class="icon on" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/></svg><svg class="icon off" viewBox="0 0 24 24" aria-hidden="true"><path d="m2 2 20 20"/><path d="M18.89 13.23A7 7 0 0 0 19 12v-2"/><path d="M5 10v2a7 7 0 0 0 12 5"/><path d="M15 9.34V5a3 3 0 0 0-5.68-1.33"/><path d="M9 9v3a3 3 0 0 0 5.12 2.12"/><path d="M12 19v3"/></svg>
           </button>
-          <button id="send" type="submit" class="round" aria-label="Send" title="Send" disabled><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/></svg></button>
+          <button id="voice-mode" type="button" class="round" aria-label="Start voice mode" title="Start voice mode (Ctrl+Shift+V)" aria-pressed="false" disabled><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4"/><path d="M8 6v12"/><path d="M12 3v18"/><path d="M16 7v10"/><path d="M20 10v4"/></svg></button>
+          <button id="send" type="submit" class="round" aria-label="Send" title="Send" hidden disabled><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/></svg></button>
         </form>
       </footer>
     </div>
@@ -76,14 +79,17 @@
       </div>
 
       <section id="tab-voice" role="tabpanel">
+        <h3>Voice Settings</h3>
         <label for="voice">Voice</label>
         <div class="row">
           <select id="voice"></select>
           <button id="preview" type="button">Preview</button>
         </div>
-        <p class="hint">Applies from the next reply.</p>
-        <label class="check"><input id="mic-start" type="checkbox" /> Turn the microphone on when I open a chat</label>
-        <p class="hint">For this browser only.</p>
+        <label class="switch card"><span><b>Start in voice mode</b><small id="start-voice-hint">Open new chats in voice mode, with spoken replies.</small></span>
+          <input id="start-voice" type="checkbox" role="switch" aria-describedby="start-voice-hint" /></label>
+        <label class="switch card"><span><b>Start with microphone muted</b><small id="start-muted-hint">When starting voice mode, keep the microphone muted.</small></span>
+          <input id="start-muted" type="checkbox" role="switch" aria-describedby="start-muted-hint" /></label>
+        <p class="hint">Saved in this browser.</p>
       </section>
 
       <section id="tab-models" role="tabpanel" hidden>
@@ -125,7 +131,7 @@
           <label for="a-again">New password again</label><input id="a-again" type="password" autocomplete="new-password" />
           <div id="a-current-row"><label for="a-current">Current password (needed for any change here)</label><input id="a-current" type="password" autocomplete="current-password" /></div>
           <div class="actions"><button id="a-save" type="button" class="primary">Save sign-in</button><button id="a-remove" type="button" class="remove">Remove sign-in</button></div>
-          <label class="check"><input id="a-lan" type="checkbox" /> Let other devices on my network connect</label>
+          <label class="switch"><span>Let other devices on my network connect</span><input id="a-lan" type="checkbox" role="switch" /></label>
           <label for="a-names">Names used by an HTTPS reverse proxy (optional, comma separated)</label><input id="a-names" autocapitalize="none" placeholder="voice.example.com" />
           <div class="row"><button id="a-network" type="button">Save network access</button></div>
         </fieldset>

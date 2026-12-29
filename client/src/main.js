@@ -11,11 +11,13 @@ const $ = (id) => document.getElementById(id);
 const VOICE_KEY = "voice-assistant.voice";
 const CHAT_KEY = "voice-assistant.chat";
 const SIDEBAR_KEY = "voice-assistant.sidebar";
-const MIC_START_KEY = "voice-assistant.mic-start"; // "on", or muted
+const START_VOICE_KEY = "voice-assistant.start-voice"; // "off", else voice mode
+const START_MUTED_KEY = "voice-assistant.start-muted"; // "on" or "off"
+const OLD_MIC_KEY = "voice-assistant.mic-start"; // before there were two modes
 // Opened on the computer that runs the assistant, rather than from another device.
 const LOCAL_PAGE = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
 const MIC_HELP = {
-  permissions: "Microphone is blocked. Allow it from the icon in the address bar, then try again.",
+  permissions: "Microphone is blocked. You can keep typing. To talk, allow it from the icon in the address bar, then press the microphone.",
   "not-found": "No microphone found. Plug one in, then try again.",
   "in-use": "The microphone is busy in another application.",
   lost: "The microphone was disconnected.",
@@ -38,8 +40,11 @@ let micTrack = null; // for the waveform only
 let client = null;
 let phase = "ended"; // ended | connecting | ready
 let activity = "listening"; // listening | user | thinking | bot
-let muted = true; // only the microphone button changes this to false
-let used = false; // the microphone has been on in this session
+let muted = true; // whether nothing is being captured
+// The page's mode and the user's last word on the microphone; both outlast a
+// reconnection. They start from the settings, in this browser.
+let voiceMode = false;
+let micWanted = false;
 let live = false; // the browser has handed over a microphone
 let offReason = null; // why it was turned off other than by Mute
 let lastHeard = 0;
@@ -66,6 +71,21 @@ const stored = {
   },
 };
 
+/** Once per browser: keep what someone had chosen before the two settings existed. */
+function migrate() {
+  if (stored.get(START_MUTED_KEY) !== null) return;
+  const used = [VOICE_KEY, CHAT_KEY, SIDEBAR_KEY].some((key) => stored.get(key) !== null);
+  // The microphone used to start off unless asked; only a new browser gets the new default.
+  stored.set(START_MUTED_KEY, stored.get(OLD_MIC_KEY) !== "on" && used ? "on" : "off");
+  stored.set(OLD_MIC_KEY, null);
+}
+
+/** What a new chat starts as. */
+function startMode() {
+  voiceMode = stored.get(START_VOICE_KEY) !== "off";
+  micWanted = voiceMode && stored.get(START_MUTED_KEY) !== "on";
+}
+
 let chat = null; // the open chat's id; null until a new one has a message
 let shared = []; // origins this chat may be sent to
 let providers = { default: "", providers: [] };
@@ -74,7 +94,6 @@ let blocked = ""; // why this session can't talk to a model
 let toolsReady = false; // a message typed before then would wait, or be lost
 let settingsDirty = false;
 let sessionSeen = false; // the server has said whether this session may talk
-let autoMic = false; // the setting asks for the microphone once this connection is up
 const transcript = createTranscript($("messages"));
 const provider = () => providers.providers.find((p) => p.id === providerId);
 
@@ -91,40 +110,51 @@ function offText() {
 function micState() {
   if (phase !== "ready") return "idle";
   if (activity === "bot") return "speaking";
-  if (!muted) return "listening";
-  return used ? "muted" : "idle";
+  return muted ? "muted" : "listening";
 }
 
 function render() {
   let state = activity;
   if (phase !== "ready") state = phase;
-  else if (state === "listening" && muted) state = "muted";
-  else if (state === "listening" && !live) state = "permission";
+  else if (state === "listening" && voiceMode && muted) state = "muted";
+  else if (state === "listening" && voiceMode && !live) state = "permission";
   document.body.dataset.state = state;
   document.body.dataset.phase = phase;
+  document.body.dataset.mode = voiceMode ? "voice" : "text";
   document.body.dataset.mic = muted ? "off" : "on";
   // Nothing to say about a microphone that is simply off; why it went off is worth saying.
-  $("status").textContent = state === "muted" ? (offReason ? offText() : "") : LABELS[state];
+  $("status").textContent = state === "muted" ? (offReason ? offText() : "")
+    : state === "listening" && !voiceMode ? "" : LABELS[state];
   const ready = phase === "ready";
+  const typed = !!$("input").value.trim();
   const mic = $("mute");
+  mic.hidden = !voiceMode;
   // Browsers give a page the microphone only over HTTPS or on localhost.
-  const shows = micState();
-  // While the assistant speaks the button stops it, which needs no microphone.
-  mic.disabled = !ready || (shows !== "speaking" && (!!blocked || !window.isSecureContext));
-  mic.dataset.micState = shows;
-  mic.title = shows === "speaking" ? "Stop speaking" : muted ? "Turn the microphone on" : "Mute microphone";
+  mic.disabled = !ready || !!blocked || !window.isSecureContext;
+  mic.dataset.micState = micState();
+  mic.title = muted ? "Unmute microphone" : "Mute microphone";
   mic.setAttribute("aria-label", mic.title);
-  const source = shows === "speaking" ? audio.srcObject?.getAudioTracks()[0] : shows === "listening" ? micTrack : null;
+  // One place at the far right: voice mode while there is nothing typed, else Send.
+  const mode = $("voice-mode");
+  mode.hidden = typed;
+  mode.disabled = !ready;
+  mode.setAttribute("aria-pressed", String(voiceMode));
+  mode.setAttribute("aria-label", voiceMode ? "Exit voice mode" : "Start voice mode");
+  mode.title = `${voiceMode ? "Exit" : "Start"} voice mode (Ctrl+Shift+V)`;
+  mode.dataset.speaking = String(activity === "bot" && voiceMode);
+  $("send").hidden = !typed;
+  $("voice-exit").hidden = !(voiceMode && typed); // leaving must not cost the draft
+  $("stop").hidden = !(ready && voiceMode && activity === "bot");
+  const source = !voiceMode ? null : activity === "bot" ? audio.srcObject?.getAudioTracks()[0] : !muted ? micTrack : null;
   wave.show(source ?? null);
-  $("composer").dataset.wave = source && !$("input").value ? shows : "";
-  // The waveform and the button already show these; keep the words for screen readers.
+  $("composer").dataset.wave = source && !$("input").value ? (activity === "bot" ? "speaking" : "listening") : "";
+  // The waveform and the buttons already show these; keep the words for screen readers.
   $("status").classList.toggle("sr-only", state === "listening" || state === "user" || state === "bot");
   $("delete-chat").hidden = !chat;
   $("reconnect").hidden = phase !== "ended";
-  const typed = !!$("input").value.trim();
   $("send").disabled = !ready || !!blocked || !toolsReady || !typed;
-  const help = !window.isSecureContext
-    ? "The microphone needs HTTPS. You can still type."
+  const help = !voiceMode ? ""
+    : !window.isSecureContext ? "The microphone needs HTTPS. You can still type."
     : micError ? MIC_HELP[micError] : audioBlocked ? "Your browser paused audio." : "";
   $("notice").hidden = !help;
   $("notice-text").textContent = help;
@@ -194,6 +224,10 @@ function serverMessage(message) {
     fail(blocked);
     render();
     maybeStartMic();
+  } else if (message?.type === "reply-done") {
+    // In text mode no speech follows to end "Thinking…". A running tool means more is coming.
+    if (!voiceMode && activity === "thinking" && !transcript.working()) activity = "listening";
+    render();
   } else if (message?.type === "reply-failed") {
     // Nothing will be spoken, so stop saying "Thinking…".
     if (activity === "thinking") activity = "listening";
@@ -237,7 +271,8 @@ function fail(message) {
 /* ---------- audio out ---------- */
 
 async function play() {
-  if (!audio.srcObject) return;
+  audio.muted = !voiceMode;
+  if (!voiceMode || !audio.srcObject) return;
   try {
     await audio.play();
     audioBlocked = false;
@@ -276,21 +311,17 @@ async function consent() {
 let attempt = 0; // only the newest request to connect goes through
 let starting = null; // the connection being made
 
-async function connect({ auto = false } = {}) {
+async function connect() {
   const mineAttempt = ++attempt;
   fail("");
   phase = "connecting";
   activity = "listening";
   muted = true;
-  used = false;
   live = false;
   offReason = null;
   micError = null;
   blocked = "";
   sessionSeen = false;
-  // Only opening a chat or clicking Connect may use the setting: never a reconnect of our
-  // own, which could undo a microphone that was turned off.
-  autoMic = auto && stored.get(MIC_START_KEY) === "on";
   toolsReady = false;
   $("tools").hidden = true;
   render();
@@ -327,13 +358,14 @@ async function connect({ auto = false } = {}) {
       onServerMessage: on(serverMessage),
       onBotReady: on(() => {
         phase = "ready";
-        micOff(null); // every connection starts with the microphone off
+        releaseMic(); // every connection starts with nothing captured
         // The preference may have changed while connecting.
         if (voice) mine.sendClientMessage("set-voice", { voice });
         render();
         maybeStartMic();
       }),
       onDisconnected: on(() => {
+        micWanted = false; // a dropped connection never comes back listening
         muted = true;
         live = false;
         manager.disconnect();
@@ -384,7 +416,7 @@ async function connect({ auto = false } = {}) {
       endpoint: `${location.origin}/start`,
       requestData: {
         transport: "webrtc",
-        body: { voice, chat, remote: !LOCAL_PAGE && matchMedia("(pointer: coarse)").matches, provider: providerId, consent: shared.includes(provider()?.origin) ? provider().origin : null },
+        body: { voice, chat, speak: voiceMode, remote: !LOCAL_PAGE && matchMedia("(pointer: coarse)").matches, provider: providerId, consent: shared.includes(provider()?.origin) ? provider().origin : null },
       },
     });
     await starting;
@@ -401,7 +433,7 @@ async function end() {
   const ending = client;
   const pending = starting;
   starting = null;
-  micOff(null); // release the device before anything else can fail
+  releaseMic(); // the device first, before anything else can fail
   client = null;
   phase = "ended";
   audio.srcObject = null;
@@ -414,11 +446,10 @@ async function end() {
   await ending?.disconnect().catch(() => {});
 }
 
-// Called from the microphone button and from nowhere else.
+// Only for micWanted: the settings or the microphone button.
 function startTalking() {
   if (phase !== "ready") return;
   muted = false;
-  used = true;
   live = false;
   offReason = null;
   micError = null;
@@ -428,15 +459,42 @@ function startTalking() {
   render();
 }
 
-// Releases the microphone; the call and its history stay.
-function micOff(reason) {
+// Releases the device; the mode, the session and the history stay.
+function releaseMic() {
   muted = true;
   live = false;
   micTrack = null;
-  if (reason) offReason = reason;
   client?.enableMic(false);
   if (phase === "ready") client?.sendClientMessage("mic", { muted: true });
   if (activity === "user") activity = "listening";
+  render();
+}
+
+/** Muted until someone asks again: by the user, or for one of the reasons in `reason`. */
+function micOff(reason) {
+  micWanted = false;
+  if (reason) offReason = reason;
+  releaseMic();
+}
+
+function setVoiceMode(on) {
+  if (phase !== "ready" || on === voiceMode) return;
+  if (!on && activity === "bot") stopSpeaking();
+  voiceMode = on;
+  offReason = null;
+  micError = null;
+  micWanted = on && stored.get(START_MUTED_KEY) !== "on";
+  client.sendClientMessage("speak", { on });
+  if (on) {
+    wave.resume();
+    play();
+    maybeStartMic();
+  } else {
+    stopPreview();
+    audio.muted = true;
+    audioBlocked = false;
+    releaseMic();
+  }
   render();
 }
 
@@ -453,10 +511,9 @@ function stopSpeaking() {
   render();
 }
 
-// Only for someone who ticked the setting, once per connection, on a visible page.
+// Once the session can take it, and only on a page someone is looking at.
 function maybeStartMic() {
-  if (!autoMic || phase !== "ready" || !sessionSeen || blocked || document.hidden || !window.isSecureContext) return;
-  autoMic = false;
+  if (!voiceMode || !micWanted || !muted || phase !== "ready" || !sessionSeen || blocked || document.hidden || !window.isSecureContext) return;
   startTalking();
 }
 
@@ -479,12 +536,13 @@ function showProviders() {
 /** Show a chat (null: a new one) and start a session for it. */
 let opening = 0;
 
-async function openChat(id) {
+async function openChat(id, fresh = false) {
   const mine = ++opening;
   await end();
   let found = null;
   if (id) found = await api("GET", `chats/${id}`).catch(() => null);
   if (mine !== opening) return; // another chat was picked meanwhile
+  if (fresh) startMode();
   chat = found?.id ?? null;
   shared = found?.shared ?? [];
   const known = offered().some((p) => p.id === found?.provider);
@@ -495,7 +553,7 @@ async function openChat(id) {
   history.select(chat);
   showProviders();
   if (narrow.matches) sidebar(false);
-  await connect({ auto: true });
+  await connect();
 }
 
 const narrow = matchMedia("(max-width: 760px)");
@@ -567,8 +625,12 @@ $("voice").onchange = () => {
   if (phase === "ready") client?.sendClientMessage("set-voice", { voice });
 };
 $("preview").onclick = playPreview;
-$("mic-start").checked = stored.get(MIC_START_KEY) === "on";
-$("mic-start").onchange = () => stored.set(MIC_START_KEY, $("mic-start").checked ? "on" : null);
+migrate();
+startMode();
+$("start-voice").checked = stored.get(START_VOICE_KEY) !== "off";
+$("start-voice").onchange = () => stored.set(START_VOICE_KEY, $("start-voice").checked ? "on" : "off");
+$("start-muted").checked = stored.get(START_MUTED_KEY) === "on";
+$("start-muted").onchange = () => stored.set(START_MUTED_KEY, $("start-muted").checked ? "on" : "off");
 for (const tab of document.querySelectorAll("[role=tab]")) {
   tab.onclick = () => {
     for (const other of document.querySelectorAll("[role=tab]")) {
@@ -631,10 +693,14 @@ $("provider").onchange = async () => {
   providerId = $("provider").value;
   await connect();
 };
-$("new-chat").onclick = () => openChat(null);
+$("new-chat").onclick = () => openChat(null, true);
 $("sidebar-toggle").onclick = () => sidebar(!document.body.classList.contains("sidebar-open"), true);
 $("sidebar-close").onclick = $("scrim").onclick = () => sidebar(false, true);
 addEventListener("keydown", (event) => {
+  if (event.ctrlKey && event.shiftKey && event.code === "KeyV" && !document.querySelector("dialog[open]")) {
+    event.preventDefault();
+    return setVoiceMode(!voiceMode);
+  }
   if (event.key !== "Escape" || document.querySelector("dialog[open]") || $("chats").contains(event.target)) return;
   if (narrow.matches && document.body.classList.contains("sidebar-open")) sidebar(false);
   else if (activity === "bot" || activity === "thinking") stopSpeaking();
@@ -662,10 +728,16 @@ $("composer").onsubmit = (event) => {
   render();
 };
 $("mute").onclick = () => {
-  if ($("mute").dataset.micState === "speaking") stopSpeaking();
-  else if (muted) startTalking();
-  else micOff(null);
+  if (!muted) return micOff(null);
+  micWanted = true;
+  startTalking();
 };
+$("voice-mode").onclick = () => setVoiceMode(!voiceMode);
+$("voice-exit").onclick = () => {
+  setVoiceMode(false);
+  $("input").focus();
+};
+$("stop").onclick = stopSpeaking;
 $("delete-chat").onclick = async () => {
   const id = chat;
   if (!id || !confirm(`Delete “${$("title").textContent}”? This can't be undone.`)) return;
@@ -677,9 +749,12 @@ $("delete-chat").onclick = async () => {
   await history.load();
   await openChat(null);
 };
-$("reconnect").onclick = () => connect({ auto: true });
+$("reconnect").onclick = () => connect();
 $("notice-action").onclick = play;
-addEventListener("pagehide", () => end());
+addEventListener("pagehide", () => {
+  micWanted = false; // coming back with Back does not listen again
+  end();
+});
 document.addEventListener("freeze", () => micOff(null));
 // A phone that locks or switches app must not keep listening.
 document.addEventListener("visibilitychange", () => {
