@@ -20,6 +20,7 @@ echo "--- MCP, against a test server"
 pipecat=$(awk '/^name = "pipecat-ai"$/{getline; gsub(/version = |"/, ""); print}' server/uv.lock)
 mcp=$(awk '/^name = "mcp"$/{getline; gsub(/version = |"/, ""); print}' server/uv.lock)
 uv run --no-project --with "pipecat-ai==$pipecat" --with "mcp==$mcp" python tests/mcp_integration.py
+uv run --no-project --with "pipecat-ai==$pipecat" --with "mcp==$mcp" python tests/mcp_elicitation.py
 echo "--- http and https addresses, by name"
 anthropic=$(awk '/^name = "anthropic"$/{getline; gsub(/version = |"/, ""); print}' server/uv.lock)
 uv run --no-project --with "pipecat-ai[anthropic]==$pipecat" --with "mcp==$mcp" python tests/addresses.py

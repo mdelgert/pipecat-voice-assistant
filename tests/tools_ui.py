@@ -1,4 +1,4 @@
-"""A spoken request to delete runs only after a click, end to end.
+"""A spoken request to delete runs the tool, end to end.
 
 Usage: tests/run.sh tools   (starts and stops its own bot on $PORT)
 Uses the real Whisper, language model and page, and the MCP test server.
@@ -50,37 +50,31 @@ with tempfile.TemporaryDirectory() as temporary, sync_playwright() as p:
         check("the old permission lists are taken out at start, and kept aside",
               set(json.loads(config.read_text())["mcpServers"]["notes"]) == {"command", "args", "env"}
               and "delete_note" in config.with_name("mcp.json.before-tool-permissions").read_text())
-        for answer in ("deny", "allow"):
-            browser = p.chromium.launch(channel="chrome", args=[
-                "--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream",
-                f"--use-file-for-fake-audio-capture={wav}%noloop",
-                "--autoplay-policy=no-user-gesture-required"])  # fmt: skip
-            page = browser.new_context(permissions=["microphone"]).new_page()
-            page.add_init_script(MUTED)
-            errors = []
-            page.on("pageerror", lambda e: errors.append(str(e)))
-            page.goto(url)
-            page.wait_for_selector("#mute:not([disabled])", timeout=30000)
-            # Send is enabled only once the tool servers have connected.
-            page.fill("#input", "x")
-            page.wait_for_selector("#send:not([disabled])", timeout=30000)
-            page.fill("#input", "")
-            check(f"{answer}: no warning while the tool server works", page.is_hidden("#tools"))
-            page.click("#mute")
-            page.wait_for_selector("#confirm[open]", timeout=60000)
-            shown = page.inner_text("#confirm-arguments")
-            check(f"{answer}: the question shows the tool and arguments",
-                  page.inner_text("#confirm-tool") == "delete_note" and "garage" in shown.lower(), " ".join(shown.split()))
-            check(f"{answer}: nothing has run yet", deleted() == 0)
-            check(f"{answer}: Allow can't be hit by a stray click",
-                  page.is_disabled("#confirm-allow"))
-            page.screenshot(path=str(HERE.parent / "logs/e2e/confirm.png"))
-            page.click(f"#confirm button[value={answer}]")
-            page.wait_for_timeout(5000)
-            check(f"{answer}: " + ("nothing ran" if answer == "deny" else "ran once"),
-                  deleted() == (answer == "allow"), f"{deleted()}")
-            check(f"{answer}: no page errors", not errors, str(errors))
-            browser.close()
+        browser = p.chromium.launch(channel="chrome", args=[
+            "--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream",
+            f"--use-file-for-fake-audio-capture={wav}%noloop",
+            "--autoplay-policy=no-user-gesture-required"])  # fmt: skip
+        page = browser.new_context(permissions=["microphone"]).new_page()
+        page.add_init_script(MUTED)
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.goto(url)
+        page.wait_for_selector("#mute:not([disabled])", timeout=30000)
+        # Send is enabled only once the tool servers have connected.
+        page.fill("#input", "x")
+        page.wait_for_selector("#send:not([disabled])", timeout=30000)
+        page.fill("#input", "")
+        check("no warning while the tool server works", page.is_hidden("#tools"))
+        page.click("#mute")
+        for _ in range(120):
+            if deleted():
+                break
+            page.wait_for_timeout(500)
+        page.wait_for_timeout(3000)
+        check("the delete that was asked for ran once", deleted() == 1, f"{deleted()}")
+        check("with no dialog from the app", page.is_hidden("#question"))
+        check("no page errors", not errors, str(errors))
+        browser.close()
     finally:
         bot("stop")
 

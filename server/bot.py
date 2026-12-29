@@ -42,10 +42,11 @@ from pipecat.workers.runner import WorkerRunner
 
 from access import add_access, choose_listening
 from auth import Auth
+from elicitation import Questions
 from guard import Guard
 from instructions import Instructions
 from llm import llm_service, log_filter, warm_llm
-from mcp_config import ConfigError, Confirmations, load
+from mcp_config import ConfigError, load
 from mcp_tools import WRITE_GRACE, McpTools
 from mic import MicSession, idle_seconds, screen_locked
 from oauth import OAuth
@@ -94,7 +95,7 @@ OAUTH = OAuth()
 # Only one page may use the microphone; a newer one ends the older session.
 ACTIVE: dict = {}  # the running session: its runner and how to end it
 TAKEOVER = asyncio.Lock()  # one change of who is active at a time
-RUNNING: set[asyncio.Task] = set()  # sessions not yet wound up, approved changes included
+RUNNING: set[asyncio.Task] = set()  # sessions not yet wound up, changes included
 
 
 class MetricsFile(BaseObserver):
@@ -164,7 +165,7 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
         STORE.use(chat["id"], provider.id, consent)
 
     stt = stt_service()
-    llm = llm_service(provider, INSTRUCTIONS.prompt())
+    llm = llm_service(provider, INSTRUCTIONS.system())
     warmup = asyncio.create_task(warm_llm(llm, provider))
     tts = tts_service(voice)
 
@@ -241,17 +242,17 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
     remote = body.get("remote") is True
     password = AUTH.stamp()
     locked = False
-    # A change needs a click on the page; a locked screen means nobody is there.
-    confirmations = Confirmations(notify, lambda: not locked)
+    # A server's question is answered on the page; a locked screen means nobody is there.
+    questions = Questions(notify, lambda: not locked)
 
     async def emit(event: dict):
         if event.get("type") == "tool":
             await recorder.tool(event["call"], event["server"], event["tool"],
                                 event["status"], event["fields"])
-        else:  # a question for the page
+        else:  # the state of the servers
             await notify(event)
 
-    tools = McpTools([], confirmations, emit, OAUTH)
+    tools = McpTools([], questions, emit, OAUTH)
 
     async def silence():
         """Close the gate and forget anything half-heard."""
@@ -279,7 +280,7 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
                 if looks % 4 == 0 and not remote:
                     was, locked = locked, await asyncio.to_thread(screen_locked) is True
                     if locked and not was:
-                        confirmations.deny_all()
+                        questions.deny_all()
                         await mic_off("locked")
                 if mic.idle_expired():
                     await mic_off("idle")
@@ -292,7 +293,7 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
         servers, problems = load(SERVERS.path)
         for problem in problems:
             logger.error(f"MCP settings: {problem}")
-        tools = McpTools(servers, confirmations, emit, OAUTH)
+        tools = McpTools(servers, questions, emit, OAUTH)
         problems = [{"name": "settings", "tools": 0, "problem": p} for p in problems]
 
         async def tell():
@@ -358,8 +359,9 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
             return
         if not isinstance(message.data, dict):
             return
-        if message.type == "confirm":
-            confirmations.answer(message.data.get("id"), message.data.get("ok"))
+        if message.type == "answer":
+            data = message.data
+            questions.answer(data.get("id"), data.get("action"), data.get("content"))
         elif message.type == "text" and not blocked:
             text = message.data.get("text")
             if isinstance(text, str) and text.strip():
@@ -391,7 +393,7 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
     @transport.event_handler("on_client_disconnected")
     async def on_client_disconnected(transport, client):
         logger.info("Client disconnected")
-        confirmations.deny_all()
+        questions.close()
         await recorder.interrupted()
         await runner.cancel()
 
@@ -402,7 +404,7 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments) -> Non
         await runner.run()
     finally:
         ACTIVE.pop(runner, None)
-        confirmations.deny_all()
+        questions.close()
         await recorder.interrupted()
         for task in (guard, connecting, warmup, *typed):
             if task:

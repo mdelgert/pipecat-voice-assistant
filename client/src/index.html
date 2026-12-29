@@ -123,7 +123,7 @@
         <label class="field"><span>What the assistant is told</span><textarea id="i-text" rows="12"></textarea></label>
         <div class="actions"><button id="i-save" type="button" class="primary">Save</button><button id="i-reset" type="button" class="remove">Restore default</button></div>
         <p id="i-result" class="hint" role="status"></p>
-        <p class="hint">Used for every chat. Your approval clicks are enforced by the app, whatever this says.</p>
+        <p class="hint">Used for every chat. The assistant is also always told to change something only when you ask.</p>
       </section>
 
       <section id="tab-access" role="tabpanel" hidden>
@@ -140,15 +140,23 @@
       <p id="version" class="hint"></p>
     </dialog>
 
-    <dialog id="confirm" aria-labelledby="confirm-title">
-      <form method="dialog">
-        <h2 id="confirm-title">Allow this action?</h2>
-        <p><strong id="confirm-tool"></strong> on <strong id="confirm-server"></strong></p>
-        <pre id="confirm-arguments" tabindex="0"></pre>
-        <p class="hint">Saying yes doesn't count. It is refused <span id="confirm-left">if you wait too long</span>, or if the screen locks.</p>
-        <div class="row end">
-          <button value="deny" autofocus>Deny</button>
-          <button value="allow" id="confirm-allow" class="danger">Allow once</button>
+    <dialog id="question" aria-labelledby="question-title">
+      <form method="dialog" id="question-form">
+        <h2 id="question-title">A tool server is asking</h2>
+        <p><strong id="question-server"></strong> says:</p>
+        <p id="question-message" tabindex="0"></p>
+        <div id="question-fields"></div>
+        <div id="question-link">
+          <p>It asks you to open a page at <strong id="question-host"></strong>:</p>
+          <p id="question-url"></p>
+          <p id="question-plain" class="hint error">This link is not encrypted (http).</p>
+        </div>
+        <p id="question-secret" class="hint">Do not type passwords or keys here.</p>
+        <p class="hint">Saying yes doesn't count. It is cancelled if the screen locks, or after <span id="question-minutes">2</span> minutes without an answer.</p>
+        <div class="row end wrap">
+          <button type="button" id="question-cancel" autofocus>Cancel</button>
+          <button type="button" id="question-decline">Decline</button>
+          <button value="accept" id="question-accept" class="primary">Accept</button>
         </div>
       </form>
     </dialog>

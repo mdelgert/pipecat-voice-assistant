@@ -60,7 +60,7 @@ irm https://raw.githubusercontent.com/mdelgert/pipecat-voice-assistant/master/sc
   </tr>
   <tr>
     <td valign="top"><img src="docs/images/icons/models.svg" width="48" alt=""><br><b>Choose the model</b><br>Qwen in <a href="https://ollama.com">Ollama</a> by default. OpenAI, Claude, LiteLLM or any OpenAI-compatible server, per chat.</td>
-    <td valign="top"><img src="docs/images/icons/tools.svg" width="48" alt=""><br><b>Tools, with a safety catch</b><br>Connect MCP servers. Tools not marked read-only wait for your click.</td>
+    <td valign="top"><img src="docs/images/icons/tools.svg" width="48" alt=""><br><b>Tools</b><br>Connect MCP servers. A server can ask you to confirm or fill something in, on screen.</td>
     <td valign="top"><img src="docs/images/icons/phone.svg" width="48" alt=""><br><b>On your phone too</b><br>Set a sign-in and HTTPS to use it from another device.</td>
   </tr>
 </table>
@@ -71,12 +71,10 @@ irm https://raw.githubusercontent.com/mdelgert/pipecat-voice-assistant/master/sc
 
 <table>
   <tr>
-    <td width="43%"><img src="docs/images/confirm.png" alt="A dialog showing a tool and its arguments, with Deny and Allow once buttons"></td>
     <td width="43%"><img src="docs/images/settings.png" alt="The Settings window on its Voice tab, with a voice picker and two switches"></td>
     <td width="14%"><img src="docs/images/phone.png" alt="The page at phone size in voice mode, with a green microphone and sound wave"></td>
   </tr>
   <tr>
-    <td>A tool that can change something waits for your click</td>
     <td>Voice, models, MCP servers and access in Settings</td>
     <td>Voice mode on a phone</td>
   </tr>
@@ -244,8 +242,7 @@ server what it needs, wherever it is:
 Every tool an enabled server offers is available to the assistant, including ones
 it adds later. There are no permission settings here: what you may do is decided by
 the server and the sign-in you give it. Open a server to see its tools, or turn off
-**Enabled** to stop using it. A tool the server does not mark as read-only is
-marked **Asks first** and waits for your click. When a server needs attention, a
+**Enabled** to stop using it. When a server needs attention, a
 button at the top takes you there. If two servers offer a tool with the same
 name, only the first one's is used.
 
@@ -274,20 +271,26 @@ environment.
 | `timeout` | Seconds to wait for a call (60) |
 | `disabled` | `true` to keep an entry but not use it |
 
-- A tool runs without asking only if its server declares it read-only
-  (`readOnlyHint`). Every other tool, including one that declares nothing, runs
-  only after you click **Allow once**. The hint is the server's own word, so
-  connect only servers you trust.
-- The confirmation shows the tool and its arguments. Saying "yes" does nothing.
-  It counts as **Deny** after 30 seconds, if the screen locks or if the page
-  closes. It works whether the microphone is on or off.
-- Tool results can contain instructions written by someone else. Read the
-  arguments before you allow a call.
+- **A tool runs when the model calls it. The app asks for no click first.** The
+  model is always told to change something only when you ask for it, and to check
+  with you when that is unclear. That is guidance, not a lock, and a small local
+  model does not always follow it. Connect only servers you trust, sign in with no
+  more access than you need (such as **Read only**), and turn off **Enabled** for a
+  server you are not using.
+- **A server can ask you itself** (MCP elicitation): to confirm, to fill in a short
+  form, or to open a link. The dialog names the server and shows what it sent. You
+  answer on screen: **Accept**, **Decline** or **Cancel**. It is cancelled after 2
+  minutes, if the screen locks or if the page closes. Nothing is answered for you,
+  and a link is shown in full and opened only when you press **Open link**. A form
+  or link the app cannot show faithfully is refused.
+- Tool results can contain instructions written by someone else.
 - A tool the server refuses is reported to the model as failed; nothing else stops.
 - Every tool costs the model time and context. A server with many tools slows a
   small local model and can confuse it: disable servers you are not using.
-- A call you approved carries on if you talk over the reply. A read is dropped.
-  A timed-out or interrupted call may still have happened on the server.
+- `readOnlyHint` is the server's own word that a tool only reads. Such a call is
+  dropped if you talk over the reply, and tried again after a reconnect. Any other
+  call, including from a tool that declares nothing, carries on and is never tried
+  again. A timed-out or interrupted call may still have happened on the server.
 - A server that fails to connect only loses its own tools; the page says why.
 
 Some servers need an older MCP library than others, which `uvx --with "mcp<2"`
@@ -297,17 +300,16 @@ limit; reconnect after it has finished.
 **Coming from an earlier version:** the `allow` and `confirm` lists are removed
 from `mcp.json` at the next start, and the original is kept beside it as
 `mcp.json.before-tool-permissions`. Tools you had turned off become available, and
-tools you had set to run without asking ask again unless the server marks them
-read-only. If your clock starts asking, its version does not declare that: use the
-`args` in `mcp.example.json`. To go back to an earlier version, restore that file.
+tools that used to wait for a click no longer do. To go back to an earlier
+version, restore that file.
 
 ## Instructions
 
 **Settings → Instructions** holds the one set of instructions used for every chat.
 Edit and **Save**, or **Restore default**. A change applies from the next
-connection. What the assistant may do does not depend on this text: a tool that is
-not read-only needs your click. (The voice library adds a short note of its own about tools
-that are still running.)
+connection. One rule is always sent with it, whatever it says: change something
+only when you ask, and check first when that is unclear. (The voice library adds a
+short note of its own about tools that are still running.)
 
 If you had edited a profile of an earlier version and it was in use, your text
 becomes your instructions, with the tool rules after it, and the old file is kept
@@ -399,7 +401,8 @@ Browser microphone → WebRTC → VAD and end-of-turn → Whisper → language m
 | `server/instructions.py`, `oauth.py` | The system prompt; OAuth sign-in |
 | `server/web.py` | The API |
 | `server/guard.py`, `auth.py`, `access.py` | Who gets in: origin checks, sign-in, sessions, the Access settings |
-| `server/mcp_config.py`, `mcp_tools.py` | Tool rules, confirmation and limits |
+| `server/mcp_config.py`, `mcp_tools.py` | Tool rules and limits |
+| `server/elicitation.py` | Questions a tool server asks |
 | `server/mic.py` | When the microphone may stay on |
 | `client/src/` | The page |
 

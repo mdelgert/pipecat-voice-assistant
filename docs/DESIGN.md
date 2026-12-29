@@ -15,7 +15,9 @@ It is a native checkbox, so the label, Space and `disabled` work as usual. Purpl
 is on, neutral grey is off. Add `card` to the label for a setting with a
 description. In `settings.js`, use `toggle(input, label)`.
 
-A checkbox is only for picking several items out of a list. There is none today.
+A checkbox is only for picking several items out of a list: today, only in a
+question from a tool server. A server's yes/no question is not a setting: it is a
+list with nothing chosen, so the answer is always the person's own.
 
 ## Chat modes
 

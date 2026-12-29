@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **No more Allow once click.** A tool of an enabled server runs when the model calls it,
+  including one that changes, sends or deletes. The model is told to change something only
+  when you ask, and to check when that is unclear; a small model does not always do so.
+  Sign in with no more access than you need. `readOnlyHint` now only decides whether a
+  call may be cancelled by speech and tried again.
+- **Tool servers can ask you** (MCP elicitation, protocol 2025-11-25): a confirmation, a
+  short form or a link to open, shown with the server's name. A call refused until you
+  finish a step at a link offers that link.
 - **Voice works with no network connected**, on the computer that runs the assistant. In
   Docker, a small `offline` container keeps a local address up, which WebRTC needs. The
   native installer offers a system service that does the same (`scripts/offline.sh`).

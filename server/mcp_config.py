@@ -6,7 +6,6 @@ either `command`/`args`/`env` (stdio) or `url` with `headers` or
 available: the server, and the sign-in given to it, decide what may be done.
 """
 
-import asyncio
 import json
 import os
 import re
@@ -17,7 +16,6 @@ from urllib.parse import urlsplit
 LOOPBACK = ("127.0.0.1", "localhost", "::1")
 VARIABLE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
 MAX_RESULT = 6000  # characters of a tool result the model gets to read
-MAX_REVIEW = 4000  # arguments longer than this can't be reviewed, so are refused
 
 
 class ConfigError(Exception):
@@ -152,57 +150,6 @@ def clip(value) -> str:
     except ValueError:
         pass  # plain text
     return text if len(text) <= MAX_RESULT else text[:MAX_RESULT] + " …[cut off]"
-
-
-class Confirmations:
-    """Ask on screen before a tool that changes something. One question at a time.
-
-    `notify` sends a message to the page. `armed` says whether anyone can be there
-    to answer: not while the screen is locked. No answer, a lock, Mute or a closed
-    page all mean no.
-    """
-
-    def __init__(self, notify, armed, timeout: float = 30.0):
-        self._notify, self._armed, self.timeout = notify, armed, timeout
-        self._pending: dict[str, asyncio.Future] = {}
-        self._one = asyncio.Lock()
-        self._epoch = 0  # bumped by deny_all, which also refuses queued questions
-        self._count = 0
-
-    async def ask(self, server: str, tool: str, arguments) -> bool:
-        epoch = self._epoch
-        text = json.dumps(dict(arguments or {}), indent=1, ensure_ascii=False, default=str)
-        if len(text) > MAX_REVIEW:
-            return False
-        async with self._one:
-            if epoch != self._epoch or not self._armed():
-                return False
-            self._count += 1
-            key = f"confirm-{self._count}"
-            answer = self._pending[key] = asyncio.get_running_loop().create_future()
-            try:
-                await self._notify(
-                    {"type": "confirm", "id": key, "server": server, "tool": tool,
-                     "arguments": text, "seconds": self.timeout}
-                )
-                ok = await asyncio.wait_for(answer, self.timeout)
-                return ok and epoch == self._epoch and self._armed()
-            except TimeoutError:
-                return False
-            finally:
-                self._pending.pop(key, None)
-                await self._notify({"type": "confirm-closed", "id": key})
-
-    def answer(self, key, ok) -> None:
-        future = self._pending.get(key) if isinstance(key, str) else None
-        if future and not future.done():
-            future.set_result(ok is True)
-
-    def deny_all(self) -> None:
-        self._epoch += 1
-        for future in self._pending.values():
-            if not future.done():
-                future.set_result(False)
 
 
 def trim_history(messages: list, turns: int) -> list:

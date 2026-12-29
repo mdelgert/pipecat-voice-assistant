@@ -4,6 +4,7 @@ import { api, el } from "./api.js";
 import { createHistory } from "./history.js";
 import { CONNECT_SECONDS, watchLink } from "./link.js";
 import { MicManager } from "./media.js";
+import { createQuestion } from "./question.js";
 import { createSettings } from "./settings.js";
 import { createTranscript } from "./transcript.js";
 import { createWave } from "./wave.js";
@@ -176,8 +177,6 @@ function render() {
 
 /* ---------- tools ---------- */
 
-let question = null; // the confirmation on screen
-
 /** Say nothing while every tool server works; otherwise one button that leads to the fix. */
 function showServers(servers) {
   const broken = servers.filter((s) => s.problem);
@@ -190,41 +189,9 @@ function showServers(servers) {
   $("tools").hidden = !broken.length;
 }
 
-let countdown = null;
-
-function ask({ id, server, tool, arguments: args, seconds }) {
-  const dialog = $("confirm");
-  closeQuestion();
-  question = id;
-  $("confirm-server").textContent = server;
-  $("confirm-tool").textContent = tool;
-  $("confirm-arguments").textContent = args;
-  // A click already on its way to another button must not approve anything.
-  $("confirm-allow").disabled = true;
-  setTimeout(() => question === id && ($("confirm-allow").disabled = false), 700);
-  dialog.returnValue = "";
-  let left = seconds;
-  const tick = () => ($("confirm-left").textContent = left > 0 ? `in ${left--} seconds` : "now");
-  if (left) {
-    tick();
-    countdown = setInterval(tick, 1000);
-  }
-  dialog.showModal();
-}
-
-function closeQuestion() {
-  clearInterval(countdown);
-  question = null;
-  if ($("confirm").open) $("confirm").close("");
-}
-
-$("confirm").onclose = () => {
-  clearInterval(countdown);
-  if (question === null) return;
-  const ok = $("confirm").returnValue === "allow";
-  if (phase === "ready") client?.sendClientMessage("confirm", { id: question, ok });
-  question = null;
-};
+const question = createQuestion((answer) => {
+  if (phase === "ready") client?.sendClientMessage("answer", answer);
+});
 
 function serverMessage(message) {
   if (message?.type === "session") {
@@ -260,8 +227,8 @@ function serverMessage(message) {
   } else if (message?.type === "delta") transcript.delta(message.id, message.text);
   else if (message?.type === "mic-off") micOff(message.reason);
   else if (message?.type === "ended") sessionEnded(message.reason);
-  else if (message?.type === "confirm") ask(message);
-  else if (message?.type === "confirm-closed" && message.id === question) closeQuestion();
+  else if (message?.type === "question") question.open(message);
+  else if (message?.type === "question-closed") question.closed(message.id);
 }
 
 // The server is closing this session: signed out, or taken over elsewhere.
@@ -376,7 +343,7 @@ async function connect() {
         phase = "ended";
         audio.srcObject = null;
         audioBlocked = false;
-        closeQuestion();
+        question.close();
         render();
       }),
       onError: on((message) => {
@@ -460,7 +427,7 @@ async function end() {
   audio.srcObject = null;
   audioBlocked = false;
   micError = null;
-  closeQuestion();
+  question.close();
   render();
   // Disconnecting a half-made connection throws inside the library, so let it finish.
   await Promise.race([pending?.catch(() => {}), new Promise((done) => setTimeout(done, 8000))]);

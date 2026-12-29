@@ -294,20 +294,98 @@ with tempfile.TemporaryDirectory() as temporary, sync_playwright() as p:
         check("a read runs without asking", answer(page, "shopping") and ran("list_notes") == 1)
         page.locator(".activity summary").last.click()
         check("tool activity can be opened", "notes / list_notes" in page.locator(".activity").last.inner_text())
-        for choice in ("deny", "allow"):
-            say(page, 'use tool delete_note {"name": "garage"}')
-            page.wait_for_selector("#confirm[open]", timeout=30000)
-            check(f"{choice}: a change asks first, with the mic off", ran("delete_note") == 0
-                  and page.get_attribute("body", "data-mic") == "off")
-            page.click(f"#confirm button[value={choice}]")
-            check(f"{choice}: answered", answer(page, "the tool said"))
-            check(f"{choice}: ran {int(choice == 'allow')} time(s)",
-                  ran("delete_note") == int(choice == "allow"))
+        say(page, 'use tool delete_note {"name": "garage"}')
+        check("a change the user asked for runs, with no dialog from the app",
+              answer(page, "deleted garage") and ran("delete_note") == 1
+              and page.is_hidden("#question"))
         box = page.locator(".activity").last
         box.locator("summary").click()
         check("activity names arguments but not their values",
               "sent: name" in box.inner_text() and "garage" not in box.inner_text(), box.inner_text())
         page.screenshot(path=str(SHOTS / "activity.png"))
+
+        print("--- a server's questions")
+        asked_log = folder / "asked"
+        asked_log.write_text("")
+        servers = json.loads((folder / "config/mcp.json").read_text())
+        link = f"{fake}/_seen"
+        servers["mcpServers"]["asker"] = {
+            "command": PYTHON, "args": [str(HERE / "elicit_server.py"), "--stdio", "--link", link],
+            "env": {"MCP_TEST_LOG": str(asked_log)}}
+        (folder / "config/mcp.json").write_text(json.dumps(servers))
+        page.reload()
+        connected(page)
+
+        def answers() -> list[dict]:
+            lines = [json.loads(line) for line in asked_log.read_text().split("\n") if line]
+            return [line for line in lines if line["tool"] == "answer"]
+
+        def answered(count):
+            for _ in range(100):
+                if len(answers()) == count:
+                    return answers()[-1]
+                page.wait_for_timeout(100)
+            return {}
+
+        def asked(tool):
+            say(page, f"use tool {tool} {{}}")
+            page.wait_for_selector("#question[open]", timeout=30000)
+
+        asked("erase")
+        check("the question names the server and says what it sent",
+              page.inner_text("#question-server") == "asker"
+              and "can't be undone" in page.inner_text("#question-message"))
+        check("Accept can't be hit by a stray click", page.is_disabled("#question-accept"))
+        check("nothing is answered for the person", not answers())
+        page.click("#question-decline")
+        check("Decline is passed on", answered(1).get("action") == "decline")
+        answer(page, "nothing was erased")
+
+        asked("erase")
+        page.press("body", "Escape")
+        check("Escape cancels", answered(2).get("action") == "cancel")
+        answer(page, "nothing was erased")
+
+        asked("book_table")
+        fields = page.locator("#question-fields")
+        check("the form suggests only what the server did",
+              fields.get_by_label("guests").input_value() == "2"
+              and fields.get_by_label("Sit outside?").input_value() == ""
+              and fields.get_by_label("Your name").input_value() == "")
+        page.wait_for_selector("#question-accept:not([disabled])")
+        page.click("#question-accept")
+        check("a form with a required field empty is not sent",
+              page.is_visible("#question") and len(answers()) == 2)
+        fields.get_by_label("Your name").fill("Sam")
+        fields.get_by_label("time").select_option("late")
+        fields.get_by_label("A candle").check()
+        page.screenshot(path=str(SHOTS / "question.png"))
+        page.set_viewport_size({"width": 390, "height": 700})
+        check("the form fits a phone", page.evaluate(
+            "() => { const d = document.querySelector('#question'); return d.scrollWidth <= d.clientWidth; }"))
+        page.screenshot(path=str(SHOTS / "question-phone.png"))
+        page.set_viewport_size({"width": 1280, "height": 820})
+        page.click("#question-accept")
+        sent = answered(3)
+        check("what was filled in is sent, and nothing else", sent.get("content")
+              == {"name": "Sam", "time": "late", "guests": 2, "extras": ["candle"]}, str(sent))
+        answer(page, "the tool said")
+
+        asked("open_page")
+        check("a link is shown in full before it is opened",
+              page.inner_text("#question-url") == link and len(context.pages) == 1
+              and page.inner_text("#question-host") == link.split("/")[2])
+        page.screenshot(path=str(SHOTS / "question-link.png"))
+        page.wait_for_selector("#question-accept:not([disabled])")
+        with context.expect_page() as opening:
+            page.click("#question-accept")
+        opened = opening.value
+        opened.wait_for_load_state()
+        check("Open link opens it in a new tab, cut off from this one",
+              opened.url == link and opened.evaluate("window.opener === null"))
+        opened.close()
+        check("and says the person agreed", answered(4).get("action") == "accept")
+        answer(page, "the tool said")
 
         print("--- Claude protocol")
         page.evaluate("""base => fetch('/api/providers/fakeclaude', {method: 'PUT',

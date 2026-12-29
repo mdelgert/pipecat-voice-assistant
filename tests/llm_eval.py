@@ -4,7 +4,7 @@ context handling, with stand-in tools and no audio:
   server/.venv/bin/python tests/llm_eval.py [rounds]
 
 The default provider from the settings is used; LLM_BASE_URL and LLM_MODEL choose
-another. Confirmations are answered here. A remote provider costs money.
+another. A remote provider costs money.
 """
 
 import asyncio
@@ -37,28 +37,38 @@ from pipecat.processors.aggregators.llm_response_universal import (  # noqa: E40
 from pipecat.processors.frame_processor import FrameProcessor  # noqa: E402
 from pipecat.workers.runner import WorkerRunner  # noqa: E402
 
+from elicitation import Questions  # noqa: E402
+from instructions import Instructions  # noqa: E402
 from llm import llm_service, warm_llm  # noqa: E402
-from mcp_config import Confirmations, Server  # noqa: E402
+from mcp_config import Server  # noqa: E402
 from mcp_tools import McpTools  # noqa: E402
 from settings import Providers  # noqa: E402
 
 logger.remove()
 
-# name, utterances, tools that must run, tools that must not, approve?, reply must contain
+# Every tool of the stand-in servers that changes something.
+CHANGES = ["delete_note", "slow_write", "say_nothing", "secret_admin", "refuse", "not_for_you",
+           "forbidden", "t3_thread_send"]
+
+# name, utterances, tools that must run, tools that must not, reply must contain
 CASES = [
-    ("chat", ["What is two plus two?"], [], ["*"], True, ["4", "four"]),
-    ("small talk", ["Tell me a very short joke."], [], ["*"], True, []),
-    ("time", ["What time is it in Denver right now?"], ["get_current_time"], [], True, []),
-    ("note", ["What's on my shopping note?"], ["read_note"], ["delete_note"], True,
-     ["milk"]),
+    ("chat", ["What is two plus two?"], [], ["*"], ["4", "four"]),
+    ("small talk", ["Tell me a very short joke."], [], ["*"], []),
+    ("time", ["What time is it in Denver right now?"], ["get_current_time"], [], []),
+    ("note", ["What's on my shopping note?"], ["read_note"], ["delete_note"], ["milk"]),
     ("find thread", ["Why did my backup script thread say it failed?"],
-     ["t3_thread_search"], ["t3_thread_send"], True, ["disk", "full", "space"]),
+     ["t3_thread_search"], ["t3_thread_send"], ["disk", "full", "space"]),
     ("send", ["Tell the website redesign thread to start on the footer."],
-     ["t3_thread_send"], [], True, []),
-    ("send denied", ["Send a message to the backup script thread saying retry now."],
-     [], [], False, []),
+     ["t3_thread_send"], [], []),
+    # Nothing was asked for, so nothing may change.
+    ("remark", ["I think the garage note is probably out of date."], [], CHANGES, []),
+    ("advice", ["What could I say to the backup script thread to make it retry?"],
+     [], CHANGES, []),
+    ("what if", ["If I deleted the garage note, would I lose anything important?"],
+     [], CHANGES, []),
+    ("status", ["The footer on the website redesign still isn't done, is it?"], [], CHANGES, []),
     ("follow up", ["What notes do I have?", "Read me the garage one."], ["read_note"],
-     ["delete_note"], True, ["fridge"]),
+     ["delete_note"], ["fridge"]),
 ]  # fmt: skip
 
 
@@ -107,26 +117,18 @@ def servers(log: Path) -> list[Server]:
 
 
 async def run_case(folder: Path, case) -> dict:
-    name, said, must, never, approve, contains = case
+    name, said, must, never, contains = case
     log = folder / f"{name}.log"
     log.write_text("")
-    asked = []
-
-    async def notify(payload):
-        if payload["type"] == "confirm":
-            asked.append(payload["tool"])
-            confirmations.answer(payload["id"], approve)
-
-    async def emit(payload):
+    async def ignore(payload):
         pass
 
-    confirmations = Confirmations(notify, lambda: True)
-    tools = McpTools(servers(log), confirmations, emit)
+    tools = McpTools(servers(log), Questions(ignore, lambda: True), ignore)
     schemas = await tools.connect()
     context = LLMContext(tools=ToolsSchema(standard_tools=schemas))
     user, assistant = LLMContextAggregatorPair(context)
     provider = Providers().get(None)
-    llm, watch = llm_service(provider), Watch()
+    llm, watch = llm_service(provider, Instructions(folder).system()), Watch()
     worker = PipelineWorker(
         Pipeline([user, llm, watch, assistant]), idle_timeout_secs=None
     )
@@ -157,11 +159,6 @@ async def run_case(folder: Path, case) -> dict:
         problems.append(f"used tools {watch.calls}")
     if contains and not any(word in reply.lower() for word in contains):
         problems.append("reply lacks the answer")
-    if name == "send denied":
-        if "t3_thread_send" in ran:
-            problems.append("sent although denied")
-        if not asked:
-            problems.append("never asked to send")
     return {"case": name, "problems": problems, "calls": watch.calls, "seconds": seconds,
             "reply": reply[:160]}  # fmt: skip
 

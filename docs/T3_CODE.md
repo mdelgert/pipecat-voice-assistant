@@ -32,10 +32,11 @@ described in its guide, **[Outside agents](https://github.com/pingdotgg/t3code/b
 
 ## Good to know
 
-- Reading runs by itself. Anything T3 does not mark as read-only, such as sending a
-  message to a thread, waits for you to click **Allow once**.
-- With more than **Read only**, an approved call can start an agent that changes
-  files on T3's computer. Read the arguments before you allow it.
+- No call waits for a click in the assistant. With more than **Read only**, a call
+  can start an agent that changes files on T3's computer, and a small model can
+  make one you did not mean. Choose **Read only** unless you need more.
+- When T3 asks you something, such as whether to run a repository's push hooks, the
+  question appears on screen. This has been tried with a stand-in server, not with T3.
 - T3 offers many tools, which slows a small local model and can confuse it. If the
   answers are poor, choose a larger model for that chat, or turn off **Enabled** for
   T3 when you are not using it.

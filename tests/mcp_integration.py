@@ -23,10 +23,10 @@ from pipecat.services.llm_service import FunctionCallParams  # noqa: E402
 from pipecat.services.openai.base_llm import BaseOpenAILLMService as OpenAILLMService  # noqa: E402
 
 import mcp_tools  # noqa: E402
+from elicitation import Questions  # noqa: E402
 from llm import NO_ANSWER, LLMService  # noqa: E402
-from mcp_config import MAX_RESULT, Confirmations, Server, load  # noqa: E402
+from mcp_config import MAX_RESULT, Server, load  # noqa: E402
 from mcp_tools import (  # noqa: E402
-    DECLINED,
     ERRORED,
     NO_CONTENT,
     SIGNED_OUT,
@@ -113,7 +113,7 @@ async def slow_and_cached(folder: Path) -> None:
     async def emit(payload):
         pass
 
-    session = McpTools(load(settings)[0], Confirmations(emit, lambda: True), emit)
+    session = McpTools(load(settings)[0], Questions(emit, lambda: True), emit)
     was, mcp_tools.CONNECT_TIMEOUT = mcp_tools.CONNECT_TIMEOUT, 6
     started = time.monotonic()
     try:
@@ -176,21 +176,18 @@ async def main(folder: Path) -> None:
     servers, problems = load(settings)
     assert len(servers) == 4 and not problems, problems
 
-    asked, armed, answer, events = [], [True], [None], []
+    asked, events = [], []
 
     async def notify(payload):
-        if payload["type"] == "confirm":
-            asked.append(payload)
-            if answer[0] is not None:
-                confirmations.answer(payload["id"], answer[0])
+        asked.append(payload)
 
-    confirmations = Confirmations(notify, lambda: armed[0], timeout=1)
+    questions = Questions(notify, lambda: True)
 
     async def emit(payload):
         assert "arguments" not in payload and "result" not in payload
         events.append((payload["tool"], payload["status"]))
 
-    session = McpTools(servers, confirmations, emit)
+    session = McpTools(servers, questions, emit)
 
     def calls():
         return [json.loads(line)["tool"] for line in log.read_text().split("\n") if line]
@@ -208,17 +205,11 @@ async def main(folder: Path) -> None:
         print("PASS  discovery; bad token and dead server only lose their own tools")
 
         assert "milk" in await call(tools["read_note"], name="shopping")
-        assert not asked
-        print("PASS  every tool is offered, and one declared read-only runs without asking")
-
-        answer[0] = False
         for name in ("secret_admin", "say_nothing"):  # they declare nothing
-            assert await call(tools[name]) == DECLINED
-        assert [a["tool"] for a in asked] == ["secret_admin", "say_nothing"]
-        assert not {"secret_admin", "say_nothing"} & set(calls())
-        print("PASS  a tool that does not say it only reads waits for a click")
+            await call(tools[name])
+        assert {"secret_admin", "say_nothing"} <= set(calls()) and not asked
+        print("PASS  every tool is offered and runs when the model calls it; the app asks nothing")
 
-        answer[0] = True
         result = await call(tools["not_for_you"])
         assert result == ERRORED + "Permission denied.", result
         assert events[-1][1].startswith("failed"), events
@@ -229,30 +220,13 @@ async def main(folder: Path) -> None:
         assert "forbidden" not in calls()
         assert "eggs" in await call(tools["read_note"], name="shopping")
         print("PASS  a call the server does not permit fails cleanly, and the session goes on")
-        asked.clear()
 
-        for reply in (False, None):  # Deny, then no answer
-            answer[0] = reply
-            assert await call(tools["delete_note"], name="garage") == DECLINED
-        armed[0] = False  # microphone off: not even asked
-        answer[0] = True
-        before = len(asked)
-        assert await call(tools["delete_note"], name="garage") == DECLINED
-        assert len(asked) == before and "delete_note" not in calls()
-        armed[0], answer[0] = True, None
-        pending = asyncio.create_task(call(tools["delete_note"], name="garage"))
-        await asyncio.sleep(0.2)
-        confirmations.deny_all()  # mute, lock or disconnect
-        assert await pending == DECLINED and "delete_note" not in calls()
-        print("PASS  no delete without a click: denied, ignored, mic off, muted while asking")
-
-        answer[0] = True
         assert await call(tools["delete_note"], name="garage") == "Deleted garage."
         assert calls().count("delete_note") == 1
-        assert json.loads(asked[-1]["arguments"]) == {"name": "garage"}
-        assert tools["delete_note"].handler._pipecat_cancel_on_interruption is False
+        for name in ("delete_note", "secret_admin", "slow_write"):
+            assert tools[name].handler._pipecat_cancel_on_interruption is False, name
         assert tools["read_note"].handler._pipecat_cancel_on_interruption is True
-        print("PASS  an approved delete runs once and is not cancelled by barge-in")
+        print("PASS  only a tool declared read-only can be cut off by speech")
 
         events.clear()
         assert await call(tools["say_nothing"]) == NO_CONTENT
@@ -281,7 +255,6 @@ async def main(folder: Path) -> None:
                 await asyncio.sleep(0.1)
             return False
 
-        answer[0] = True
         assert await call(tools["slow_write"], seconds=2.5) == TIMED_OUT
         assert await finished(1)
         task = asyncio.create_task(call(tools["slow_write"], seconds=1))
@@ -301,7 +274,7 @@ async def main(folder: Path) -> None:
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
         assert events[-1] == ("slow_report", "cancelled"), events
-        print("PASS  an approved change is not cut off by a timeout or a closed page")
+        print("PASS  a change is not cut off by a timeout or a closed page")
 
         web.terminate()
         web.wait()
@@ -362,7 +335,7 @@ async def sign_in(folder: Path) -> None:
         async def emit(payload):
             events.append(payload)
 
-        session = McpTools([server], Confirmations(emit, lambda: True), emit, oauth)
+        session = McpTools([server], Questions(emit, lambda: True), emit, oauth)
         tool = (await session.connect())[0]
         assert "test user" in await call(tool)
         web.terminate()  # its tokens are gone with it

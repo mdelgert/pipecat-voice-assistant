@@ -4,7 +4,7 @@
 #   tests/run.sh        end-to-end voice test, with timings
 #   tests/run.sh chat   typing, talking, history, models, tools and reconnects
 #   tests/run.sh ui     controls, voice setting and permission fallbacks
-#   tests/run.sh tools  a spoken delete needs a click
+#   tests/run.sh tools  a spoken delete runs the tool
 #   tests/run.sh mic    microphone off unless clicked, idle, lock
 #   tests/run.sh settings closing safely, offered models, MCP sign-in, instructions
 #   tests/run.sh access sign-in set from the page; strangers kept out without one

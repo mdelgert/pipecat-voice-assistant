@@ -1,7 +1,7 @@
 """What the assistant is told to do: one system prompt, editable in the page.
 
-Standard library only. Nothing is appended to it. What the assistant may do is
-enforced by code (approval clicks), whatever it says.
+Standard library only. One rule, on consent, is added to whatever it says. What a
+tool may do is decided by its server and the sign-in given to it.
 """
 
 import json
@@ -23,6 +23,14 @@ TOOL_RULES = (
     "times exactly as a tool gave them."
 )
 DEFAULT = f"{SPOKEN}\n\n{TOOL_RULES}"
+# Always sent, so that editing the instructions cannot drop it. It is guidance and
+# enforces nothing: measured with tests/llm_eval.py, a small local model still
+# changes something unasked now and then, whatever the wording.
+CONSENT = (
+    "A question or a remark is not a request to change anything: look things up, answer, "
+    "and offer to do more. Change something only when the user tells you to. If it can't "
+    "be undone and what they meant is unclear, ask first and wait for a yes."
+)
 # The opening of an earlier default: a profile holding it was never edited.
 EARLIER_SPOKEN = (
     "You are a voice assistant. Your replies are spoken aloud and shown as text: use plain "
@@ -67,6 +75,10 @@ class Instructions:
 
     def prompt(self) -> str:
         return self._saved() or DEFAULT
+
+    def system(self) -> str:
+        """What a model is sent: the instructions, and the rule on consent."""
+        return f"{self.prompt()}\n\n{CONSENT}"
 
     def listing(self) -> dict:
         text = self.prompt()

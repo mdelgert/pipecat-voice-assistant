@@ -25,7 +25,7 @@ LINES = [
 if sys.argv[2:] == ["ui"]:  # one question, late enough to change the voice first
     LINES = [(20, "What is the capital of France? Please answer in two sentences.")]
 
-if sys.argv[2:] == ["tools"]:  # one change that needs a click
+if sys.argv[2:] == ["tools"]:  # one change, asked for plainly
     LINES = [(14, "Please delete my note called garage.")]
 
 out, rate, timeline = np.zeros(0, dtype=np.float32), 24000, []

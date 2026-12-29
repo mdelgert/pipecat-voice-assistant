@@ -1,11 +1,15 @@
-"""Connect the configured MCP servers with Pipecat's MCPClient and gate their tools.
+"""Connect the configured MCP servers with Pipecat's MCPClient and offer their tools.
 
 One connection per server per voice session. A server that fails only loses its
-own tools. Tool arguments and results are never logged or sent to the page,
-apart from the arguments shown in a confirmation question.
+own tools. Tool arguments and results are never logged or sent to the page. A
+server may ask the user something (elicitation); only the user answers.
+
+A tool its server marks read-only may be cancelled by speech and tried again
+after a reconnect. Any other, including one that declares nothing, never is.
 """
 
 import asyncio
+import contextvars
 import dataclasses
 import os
 import re
@@ -17,23 +21,31 @@ from urllib.parse import urlsplit
 import httpx2
 from loguru import logger
 from mcp import StdioServerParameters
+from mcp.client.session import ClientSession
 from mcp.client.session_group import StreamableHttpParameters
-from mcp.shared.exceptions import MCPError
+from mcp.shared.exceptions import MCPError, UrlElicitationRequiredError
 from mcp.types import (
     INVALID_PARAMS,
     INVALID_REQUEST,
     METHOD_NOT_FOUND,
+    URL_ELICITATION_REQUIRED,
     CallToolResult,
+    ElicitationCapability,
+    ElicitRequestFormParams,
+    ElicitResult,
+    ErrorData,
+    FormElicitationCapability,
     TextContent,
+    UrlElicitationCapability,
 )
 from pipecat.adapters.llm.schemas.direct_function import tool_options
 from pipecat.adapters.llm.schemas.function_schema import FunctionSchema
 from pipecat.adapters.llm.schemas.tools_schema import ToolsSchema
-from pipecat.services.mcp_service import MCPClient
+from pipecat.services import mcp_service
 
+from elicitation import Questions, Unsupported
 from mcp_config import (
     ConfigError,
-    Confirmations,
     Server,
     SignInUnreachable,
     clip,
@@ -45,11 +57,10 @@ CONNECT_TIMEOUT = 15
 MAX_DESCRIPTION = 700  # long descriptions cost a small model time and context
 USABLE_NAME = re.compile(r"[A-Za-z0-9_-]{1,64}")  # one other name fails a model's whole request
 
-DECLINED = "The user did not approve this, so nothing was done. Do not try again unless asked."
 TIMED_OUT = "No answer in time. It may still be running or have happened; do not repeat it."
 UNKNOWN = "The connection failed. It may or may not have happened. Do not repeat it; check first."
 FAILED = "The tool could not be called."
-WRITE_GRACE = 30  # how long a closing session waits for an approved change to finish
+WRITE_GRACE = 30  # how long a closing session waits for a change to finish
 
 # The library's error texts that mean the server dropped our session.
 STALE_SESSION = ("Session not found", "Session terminated")
@@ -57,6 +68,13 @@ NO_CONTENT = "Done. The tool returned nothing."
 ERRORED = "The tool reported an error: "
 SIGNED_OUT = ("This server's sign-in is no longer accepted. Ask the user to sign in again "
               "under Settings, MCP servers.")
+# Said for a call the server turned down until the user has done something at a link.
+LINK_OPENED = ("Nothing was done. The server first needs the user to finish a step at a link, "
+               "which they agreed to open. Ask them to say when they have finished.")
+LINK_DECLINED = ("Nothing was done. The server needs the user to finish a step at a link, "
+                 "which they did not open. Do not try again unless asked.")
+LINK_UNUSABLE = ("Nothing was done. The server asked for a step at a link this app "
+                 "cannot open.")
 # A server's answers that mean it turned the call down, so nothing ran.
 REFUSALS = (INVALID_REQUEST, INVALID_PARAMS, METHOD_NOT_FOUND)
 # States in which only the user can get us back in.
@@ -83,19 +101,79 @@ class Outcome:
     text: str
 
 
-class Client(MCPClient):
+# Both kinds of question this app can show: told to the server when connecting.
+ELICITATION = ElicitationCapability(form=FormElicitationCapability(), url=UrlElicitationCapability())
+# Pipecat makes the MCP session itself and has no way to hand it a callback, so the
+# name it makes it by is wrapped. The callback travels with the connecting task.
+# tests/mcp_elicitation.py fails if an upgrade stops this working.
+_ON_QUESTION: contextvars.ContextVar = contextvars.ContextVar("on_question", default=None)
+
+
+def _session(*args, **kwargs) -> ClientSession:
+    if callback := _ON_QUESTION.get():
+        kwargs.update(elicitation_callback=callback, elicitation_capabilities=ELICITATION)
+    return ClientSession(*args, **kwargs)
+
+
+mcp_service.ClientSession = _session
+
+
+class Client(mcp_service.MCPClient):
     """Pipecat's client, answering with an Outcome and noting what only reads.
 
     Left alone it treats an empty result as a failure and a result the server
-    marked as an error as a success, and drops the tools' annotations.
+    marked as an error as a success, and drops the tools' annotations. With
+    `questions`, it also lets the server ask the user.
     """
 
     read_only: frozenset[str] = frozenset()
 
-    def __init__(self, server_params, tools_arguments: dict | None = None):
+    def __init__(self, server_params, tools_arguments: dict | None = None,
+                 name: str = "", questions: Questions | None = None):
         super().__init__(server_params=server_params, tools_arguments=tools_arguments)
         # Our own references: the headers are replaced when a sign-in is renewed.
         self.params, self._fixed = server_params, tools_arguments or {}
+        self._server, self._questions = name, questions
+
+    async def _start_locked(self):
+        token = _ON_QUESTION.set(self._elicit if self._questions else None)
+        try:
+            await super()._start_locked()
+        finally:
+            _ON_QUESTION.reset(token)
+
+    async def _elicit(self, context, params):
+        """A server's elicitation/create. The message and answers are never logged."""
+        try:
+            if isinstance(params, ElicitRequestFormParams):
+                action, content = await self._questions.form(
+                    self._server, params.message, params.requested_schema)
+            else:
+                action, content = await self._questions.link(
+                    self._server, params.message, params.url), None
+        except Unsupported as error:
+            logger.warning(f"MCP {self._server}: a question this app cannot show")
+            return ErrorData(code=INVALID_PARAMS, message=str(error))
+        except Exception as error:
+            logger.error(f"MCP {self._server}: question failed: {type(error).__name__}")
+            action, content = "cancel", None
+        logger.info(f"MCP {self._server}: question answered: {action}")
+        return ElicitResult(action=action, content=content)
+
+    async def _needs_link(self, refusal: MCPError) -> str:
+        """The call was turned down until the user has been to a link: offer each one."""
+        if not self._questions:
+            return LINK_UNUSABLE
+        try:
+            asked = UrlElicitationRequiredError.from_error(refusal.error).elicitations
+            if not asked:
+                return LINK_UNUSABLE
+            for one in asked:
+                if await self._questions.link(self._server, one.message, one.url) != "accept":
+                    return LINK_DECLINED
+        except (AttributeError, TypeError, ValueError):  # an unusable link, or a malformed error
+            return LINK_UNUSABLE
+        return LINK_OPENED
 
     async def _open_session(self, *, as_owner: bool):
         """For a tool call, hand on a refusal as the server's answer, not a lost connection."""
@@ -108,7 +186,10 @@ class Client(MCPClient):
                     return await call_tool(*args, **kwargs)
                 except MCPError as refusal:
                     said = refusal.error.message
-                    if refusal.error.code not in REFUSALS or any(s in said for s in STALE_SESSION):
+                    if refusal.error.code == URL_ELICITATION_REQUIRED:
+                        said = await self._needs_link(refusal)
+                    elif refusal.error.code not in REFUSALS or any(
+                            s in said for s in STALE_SESSION):
                         raise
                     return CallToolResult(
                         content=[TextContent(type="text", text=said)], is_error=True
@@ -152,7 +233,8 @@ async def headers_for(server: Server, oauth) -> dict[str, str]:
     return headers
 
 
-def _client(server: Server, headers: dict, env: dict | None = None) -> Client:
+def _client(server: Server, headers: dict, env: dict | None = None,
+            questions: Questions | None = None) -> Client:
     if server.url:
         params = StreamableHttpParameters(url=server.url, headers=headers)
     else:
@@ -161,7 +243,8 @@ def _client(server: Server, headers: dict, env: dict | None = None) -> Client:
         params = StdioServerParameters(
             command=server.command, args=server.args, env={**zone, **(env or {}), **server.env} or None
         )
-    return Client(server_params=params, tools_arguments=server.arguments)
+    return Client(server_params=params, tools_arguments=server.arguments,
+                  name=server.name, questions=questions)
 
 
 def _pinned(server: Server) -> bool:
@@ -170,21 +253,22 @@ def _pinned(server: Server) -> bool:
             and any("==" in arg for arg in server.args))
 
 
-async def _close(client: MCPClient) -> None:
+async def _close(client: Client) -> None:
     try:
         await client.close()
     except Exception as error:
         logger.warning(f"MCP close: {type(error).__name__}")
 
 
-async def _open(server: Server, headers: dict) -> tuple[Client, ToolsSchema]:
+async def _open(server: Server, headers: dict,
+                questions: Questions | None = None) -> tuple[Client, ToolsSchema]:
     """Connect and ask for the tools.
 
     A pinned uvx program is first started from the cache alone. Left to itself uvx asks
     PyPI first, and with no network it keeps trying for longer than we wait.
     """
     for env in ([{"UV_OFFLINE": "1"}] if _pinned(server) else []) + [{}]:
-        client = _client(server, headers, env)
+        client = _client(server, headers, env, questions)
         try:
             return client, await asyncio.wait_for(client.tools(), CONNECT_TIMEOUT)
         except BaseException as error:
@@ -296,13 +380,12 @@ async def why(server: Server, oauth) -> dict:
 
 
 async def discover(server: Server, oauth=None) -> tuple[list[dict], str]:
-    """Every tool a server offers, and whether it asks first. Runs none of them."""
+    """Every tool a server offers. Runs none of them."""
     client = None
     try:
         client, schema = await _open(server, await headers_for(server, oauth))
         return [
-            {"name": t.name, "description": (t.description or "")[:300],
-             "asks": t.name not in client.read_only}
+            {"name": t.name, "description": (t.description or "")[:300]}
             for t in schema.standard_tools
             if USABLE_NAME.fullmatch(t.name)
         ], ""
@@ -314,19 +397,20 @@ async def discover(server: Server, oauth=None) -> tuple[list[dict], str]:
             await _close(client)
 
 
-def _gate(server: Server, tool: FunctionSchema, needs_click: bool, confirmations, emit,
-          reconnect, writes: set, renewed, signed_out):
-    """The tool's handler. Unless the server says it only reads, it waits for a click.
+def _handler(server: Server, tool: FunctionSchema, read_only: bool, questions: Questions, emit,
+             reconnect, writes: set, renewed, signed_out):
+    """The tool's handler.
 
-    An approved change runs in its own task: nothing that happens here (a closed
-    page, a timeout) cancels it on the server half done. It is never retried.
+    Anything not marked read-only may change something: it runs in its own task,
+    which nothing here (speech, a timeout, a closed page) cancels on the server
+    half done, and it is never tried again.
     """
     call = tool.handler
     exposed = server.parameters.get(tool.name)
 
-    # A change that was approved is not abandoned because someone speaks: it carries
-    # on and its result arrives later.
-    @tool_options(cancel_on_interruption=not needs_click)
+    # A change is not abandoned because someone speaks: it carries on and its
+    # result arrives later.
+    @tool_options(cancel_on_interruption=read_only)
     async def handler(params):
         arguments = dict(params.arguments or {})
         if exposed is not None:
@@ -339,18 +423,6 @@ def _gate(server: Server, tool: FunctionSchema, needs_click: bool, confirmations
             await emit({"type": "tool", "call": params.tool_call_id, "server": server.name,
                         "tool": tool.name, "status": status, "fields": sorted(arguments)})
 
-        if needs_click:
-            await report("waiting for approval")
-            try:
-                approved = await confirmations.ask(server.name, tool.name, arguments)
-            except asyncio.CancelledError:
-                await report("cancelled")
-                raise
-            if not approved:
-                await report("declined")
-                await params.result_callback(DECLINED)
-                return
-
         async def once() -> Outcome:
             results = []
 
@@ -362,21 +434,22 @@ def _gate(server: Server, tool: FunctionSchema, needs_click: bool, confirmations
 
         async def run() -> tuple[str, str]:
             outcome = await once()
-            if outcome.status == "lost" and (
-                    any(s in outcome.text for s in STALE_SESSION) or await renewed()):
-                await reconnect()  # restarted, or its sign-in had expired
-                if not needs_click:
-                    outcome = await once()
+            if outcome.status == "lost":
+                questions.drop(server.name)  # nothing is left to hear the answer
+                if any(s in outcome.text for s in STALE_SESSION) or await renewed():
+                    await reconnect()  # restarted, or its sign-in had expired
+                    if read_only:
+                        outcome = await once()
             if outcome.status == "lost":
                 out = await signed_out()
-                if needs_click:
+                if not read_only:
                     return UNKNOWN, "failed"
                 return SIGNED_OUT if out else FAILED, "failed"
             if outcome.status == "errored":
                 return ERRORED + clip(outcome.text), "failed"
             return clip(outcome.text) if outcome.text else NO_CONTENT, "finished"
 
-        started = time.monotonic()
+        started, asked = time.monotonic(), questions.waited(server.name)
         abandoned = False  # nobody is waiting for the answer any more
 
         def took(status: str) -> str:
@@ -384,19 +457,25 @@ def _gate(server: Server, tool: FunctionSchema, needs_click: bool, confirmations
 
         async def finish() -> tuple[str, str]:
             text, status = await run()
-            if abandoned:  # an approved change outlived its session: record how it ended
+            if abandoned:  # a change outlived its session: record how it ended
                 await report(took(status))
             return text, status
 
         await report("running")
         task = asyncio.create_task(finish())
-        if needs_click:
+        if not read_only:
             writes.add(task)
             task.add_done_callback(writes.discard)
         try:
-            done, _ = await asyncio.wait({task}, timeout=server.timeout)
+            while not task.done():
+                # Time the user spends on the server's question is not the server's.
+                waiting = questions.waited(server.name) - asked
+                left = server.timeout - (time.monotonic() - started - waiting)
+                if left <= 0:
+                    break
+                await asyncio.wait({task}, timeout=left)
         except asyncio.CancelledError:
-            if not needs_click:
+            if read_only:
                 task.cancel()
                 await report("cancelled")
             elif task.done() and not task.exception():
@@ -405,15 +484,15 @@ def _gate(server: Server, tool: FunctionSchema, needs_click: bool, confirmations
                 abandoned = True
             raise
         try:
-            if done:
+            if task.done():
                 result, status = task.result()
             else:
                 result, status = TIMED_OUT, "timed out"
-                if not needs_click:
+                if read_only:
                     task.cancel()
         except Exception as error:  # the model must always get an answer
             logger.error(f"Tool {server.name}/{tool.name}: {type(error).__name__}")
-            result, status = UNKNOWN if needs_click else FAILED, "failed"
+            result, status = FAILED if read_only else UNKNOWN, "failed"
         await report(took(status))
         await params.result_callback(result)
     return handler
@@ -437,27 +516,28 @@ def _expose(server: Server, tool: FunctionSchema, handler) -> FunctionSchema:
 class McpTools:
     """The tools of one voice session."""
 
-    def __init__(self, servers: list[Server], confirmations: Confirmations, emit, oauth=None):
+    def __init__(self, servers: list[Server], questions: Questions, emit, oauth=None):
         self._oauth = oauth
-        self._servers, self._confirmations, self._emit = servers, confirmations, emit
-        self._clients: list[MCPClient] = []
-        self._writes: set[asyncio.Task] = set()  # approved changes still running
+        self._servers, self._questions, self._emit = servers, questions, emit
+        self._clients: list[Client] = []
+        self._writes: set[asyncio.Task] = set()  # changes still running
         self.tools: list[FunctionSchema] = []
         self.status: list[dict] = []
 
     async def _connect(self, server: Server):
         try:
-            client, schema = await _open(server, await headers_for(server, self._oauth))
+            client, schema = await _open(
+                server, await headers_for(server, self._oauth), self._questions)
             self._clients.append(client)
         except Exception as error:  # the text can hold URLs or headers
             logger.error(f"MCP {server.name}: {type(error).__name__}")
             return server, [], await why(server, self._oauth)
         hooks = (self._reconnector(server, client), self._renewal(server, client),
                  self._signed_out(server))
-        tools = [(t, t.name not in client.read_only, hooks) for t in schema.standard_tools]
+        tools = [(t, t.name in client.read_only, hooks) for t in schema.standard_tools]
         return server, tools, None
 
-    def _renewal(self, server: Server, client: MCPClient):
+    def _renewal(self, server: Server, client: Client):
         """Whether the sign-in this connection was opened with has since been replaced.
 
         A failed call is only tried again then: otherwise it may have run already.
@@ -489,7 +569,7 @@ class McpTools:
 
         return signed_out
 
-    def _reconnector(self, server: Server, client: MCPClient):
+    def _reconnector(self, server: Server, client: Client):
         lock, done = asyncio.Lock(), [0]
 
         async def reconnect():
@@ -535,13 +615,13 @@ class McpTools:
     def _offer(self, server: Server, tools: list, failure: dict | None):
         """One server's usable tools, and its line of the status."""
         offered = []
-        for tool, needs_click, (reconnect, renewed, signed_out) in tools:
+        for tool, read_only, (reconnect, renewed, signed_out) in tools:
             if not USABLE_NAME.fullmatch(tool.name):
                 logger.warning(f"MCP {server.name}: a tool with an unusable name was skipped")
                 continue
-            gate = _gate(server, tool, needs_click, self._confirmations, self._emit,
-                         reconnect, self._writes, renewed, signed_out)
-            offered.append(_expose(server, tool, gate))
+            handler = _handler(server, tool, read_only, self._questions, self._emit,
+                               reconnect, self._writes, renewed, signed_out)
+            offered.append(_expose(server, tool, handler))
         return offered, {"name": server.name, "tools": len(offered),
                          "problem": failure["detail"] if failure else "",
                          "state": failure["state"] if failure else "connected"}
@@ -562,7 +642,7 @@ class McpTools:
 
     async def close(self) -> None:
         if self._writes:
-            logger.info(f"Waiting for {len(self._writes)} approved change(s) to finish")
+            logger.info(f"Waiting for {len(self._writes)} change(s) to finish")
             await asyncio.wait(set(self._writes), timeout=WRITE_GRACE)
         clients, self._clients = self._clients, []
         for result in await asyncio.gather(

@@ -27,8 +27,9 @@ import httpcore2  # noqa: E402
 from loguru import logger  # noqa: E402
 from pipecat.processors.aggregators.llm_context import LLMContext  # noqa: E402
 
+from elicitation import Questions  # noqa: E402
 from llm import llm_service, test_provider  # noqa: E402
-from mcp_config import ConfigError, Confirmations, load  # noqa: E402
+from mcp_config import ConfigError, load  # noqa: E402
 from mcp_tools import McpTools, probe  # noqa: E402
 from oauth import OAuth  # noqa: E402
 from settings import Providers, ToolServers  # noqa: E402
@@ -95,7 +96,7 @@ async def use(servers: ToolServers, url: str):
     async def ignore(payload):
         pass
 
-    session = McpTools(found, Confirmations(ignore, lambda: True), ignore)
+    session = McpTools(found, Questions(ignore, lambda: True), ignore)
     try:
         assert "read_note" in [t.name for t in await session.connect()], url
     finally:

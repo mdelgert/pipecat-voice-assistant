@@ -9,7 +9,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "server"))
 
-from mcp_config import Confirmations, clip, load, trim_history, unencrypted  # noqa: E402
+from elicitation import Questions, Unsupported, content, fields, link_host  # noqa: E402
+from mcp_config import clip, load, trim_history, unencrypted  # noqa: E402
 from mic import MicSession, idle_seconds, screen_locked  # noqa: E402
 
 # ---------- the microphone ----------
@@ -99,40 +100,68 @@ turns = [{"role": r} for r in "user assistant tool assistant user assistant user
 assert trim_history(turns, 3) == turns and trim_history(turns, 2) == turns[4:]
 
 
-async def confirmations() -> None:
+def forms() -> None:
+    def refused(work, *args):
+        try:
+            work(*args)
+        except Unsupported:
+            return True
+        return False
+
+    drawn = fields({"type": "object", "required": ["a"], "properties": {
+        "a": {"type": "string", "format": "email", "default": "a@b.example"},
+        "b": {"type": "integer", "minimum": 1, "default": 0},
+        "c": {"type": "string", "oneOf": [{"const": "x", "title": "Ex"}]},
+        "d": {"type": "array", "items": {"type": "string", "enum": ["y", "z"]}, "minItems": 1}}})
+    assert [f["type"] for f in drawn] == ["text", "integer", "choice", "choices"]
+    assert drawn[0]["default"] == "a@b.example" and "default" not in drawn[1]  # out of range
+    assert content(drawn, {"a": "q", "b": 2.0, "d": ["z"]}) == {"a": "q", "b": 2, "d": ["z"]}
+    for wrong in ({}, {"a": 1}, {"a": "q", "b": 1.5}, {"a": "q", "c": "Ex"},
+                  {"a": "q", "d": []}, {"a": "q", "d": ["y", "w"]}, {"a": "q", "e": 1}, []):
+        assert content(drawn, wrong) is None, wrong
+    for schema in ([], {"type": "string"}, {"properties": {"a": {"type": "object"}}},
+                   {"properties": {"a": {"type": "array", "items": {"type": "string"}}}},
+                   {"properties": {"a": {"enum": [1]}, }}, {"required": ["a"]},
+                   {"properties": {str(n): {"type": "string"} for n in range(21)}}):
+        assert refused(fields, schema), schema
+    assert link_host("https://a.example:8443/x?y=1") == "a.example:8443"
+    assert link_host("http://192.168.1.5/x") == "192.168.1.5"
+    for url in ("javascript:alert(1)", "data:text/html,x", "file:///x", "https://", "//a.example",
+                "https://a.example@b.example/", "https://a.example/ x", "https://a.example\\@b",
+                "https://a.example/" + "x" * 3000):
+        assert refused(link_host, url), url
+    print("PASS  only the protocol's flat forms and plain web links are shown")
+
+
+async def questions() -> None:
     sent, armed = [], [True]
 
     async def notify(payload):
         sent.append(payload)
 
-    ask = Confirmations(notify, lambda: armed[0], timeout=0.2)
-
-    async def question():
-        task = asyncio.create_task(ask.ask("s", "t", {"a": 1}))
-        await asyncio.sleep(0.01)
-        return task, sent[-1]["id"]
-
-    for value, expected in ((True, True), (False, False), ("true", False), (1, False)):
-        task, key = await question()
-        ask.answer(key, value)
-        assert await task is expected, value
-    task, key = await question()
-    ask.answer("confirm-999", True)  # an old or invented id approves nothing
-    ask.answer(None, True)
-    assert await task is False  # timed out
-    first, key = await question()
-    second = asyncio.create_task(ask.ask("s", "u", {}))  # queued behind the first
-    ask.deny_all()
-    assert await first is False and await second is False
-    task, key = await question()
-    armed[0] = False  # the microphone went off before the click arrived
-    ask.answer(key, True)
-    assert await task is False
-    before = len(sent)
-    assert await ask.ask("s", "t", {}) is False and len(sent) == before
+    ask = Questions(notify, lambda: armed[0], timeout=0.2)
+    empty = {"type": "object", "properties": {}}
+    assert await ask.form("s", "Sure?", empty) == ("cancel", None)
+    assert [p["type"] for p in sent] == ["question", "question-closed"]
+    armed[0] = False
+    assert await ask.link("s", "Go?", "https://a.example") == "cancel" and len(sent) == 2
     armed[0] = True
-    assert await ask.ask("s", "t", {"a": "x" * 9000}) is False and len(sent) == before
+    first, second = (asyncio.create_task(ask.form("s", "Sure?", empty)) for _ in range(2))
+    await asyncio.sleep(0.05)
+    assert len(sent) == 3 and ask.waited("s") > 0  # one at a time
+    ask.answer("question-999", "accept")  # an old or invented id answers nothing
+    ask.answer(sent[-1]["id"], True)  # nor does anything but the three actions
+    ask.deny_all()
+    assert await first == await second == ("cancel", None) and len(sent) == 4
+    pending = asyncio.create_task(ask.form("s", "Sure?", empty))
+    await asyncio.sleep(0.05)
+    ask.answer(sent[-1]["id"], "accept", {})
+    assert await pending == ("accept", {})
+    ask.close()
+    assert await ask.form("s", "Sure?", empty) == ("cancel", None) and len(sent) == 6
+    print("PASS  one question at a time; silence, lock, close and unknown answers cancel")
 
 
-asyncio.run(confirmations())
+forms()
+asyncio.run(questions())
 print("unit checks passed")

@@ -254,9 +254,8 @@ try:
 
         check("there are no permissions to set", open_one.locator(".tools select").count() == 0
               and open_one.get_by_label("Apply to all tools").count() == 0)
-        check("a tool that only reads says nothing", "Asks first" not in row("list_notes").inner_text())
-        check("any other says it asks first", "Asks first" in row("delete_note").inner_text()
-              and "Asks first" in row("secret_admin").inner_text())
+        check("no tool is labelled with a permission",
+              "Asks first" not in open_one.locator(".tools").inner_text())
         open_one.get_by_label("Enabled").uncheck()
         asked.clear()
         answers[0] = False

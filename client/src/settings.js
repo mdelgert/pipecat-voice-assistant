@@ -401,9 +401,8 @@ export function createSettings({ changed }) {
     const useToken = server.command ? null : el("button", { type: "button", className: "link", textContent: "Use a token instead" });
     const blocked = el("p", { className: "callout", hidden: true });
     const tools = el("ul", { className: "tools" });
-    const row = ({ name, description, asks }) => el("li", {},
-      el("div", {}, el("code", {}, name), el("small", {}, description)),
-      asks ? el("span", { className: "badge" }, "Asks first") : null);
+    const row = ({ name, description }) => el("li", {},
+      el("div", {}, el("code", {}, name), el("small", {}, description)));
     const summary = el("span");
     const badge = el("span", { className: "badge" });
     const count = () => {
@@ -507,7 +506,7 @@ export function createSettings({ changed }) {
       tools,
       el("p", { className: "hint" },
         "Every tool is available while the server is enabled; the server decides what you may do. "
-        + "A tool it does not mark as read-only asks for your click first."),
+        + "If it asks you something, the question appears on screen."),
       el("div", { className: "actions" },
         button("Save", async () => {
           await save();
