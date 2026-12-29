@@ -1,5 +1,5 @@
 # The same application as the native install, in a container. See docs/DOCKER.md.
-FROM node:24-bookworm-slim AS client
+FROM node:26-bookworm-slim AS client
 WORKDIR /client
 COPY client/package.json client/package-lock.json ./
 RUN npm ci --no-audit --no-fund

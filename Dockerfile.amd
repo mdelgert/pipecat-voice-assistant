@@ -1,7 +1,7 @@
 # The AMD (ROCm) version of Dockerfile. See docs/DOCKER.md.
 # Only speech recognition uses the GPU; Kokoro, voice detection and turn detection
 # run on the CPU, as they do in the NVIDIA image.
-FROM node:24-bookworm-slim AS client
+FROM node:26-bookworm-slim AS client
 WORKDIR /client
 COPY client/package.json client/package-lock.json ./
 RUN npm ci --no-audit --no-fund
