@@ -49,11 +49,9 @@ models.
 Nothing is required to use it on this computer: no account, no password.
 
 To let other devices in, open the page **on this computer**, then
-**Settings → Access**:
-
-1. Set a username and password. **Save sign-in.**
-2. Tick **Let other devices on my network connect.** Enter the password. **Save
-   network access.** It restarts itself and shows the network address.
+**Settings → Access**: set a username and password, and **Save sign-in**. The
+assistant already listens on every interface; without a sign-in it turns everyone
+else away.
 
 A firewall may also have to allow the port, and a remote **microphone** needs
 HTTPS. See [remote access](REMOTE_ACCESS.md).
@@ -67,12 +65,11 @@ proxy is `192.168.1.5`, the assistant's computer is `192.168.1.40`, the port is
 **1. Set a sign-in** in **Settings → Access**, at `http://localhost:7862/client/` on
 the assistant's computer.
 
-**2. Let the server listen for the proxy.** Docker: in `.env` beside
+**2. Tell the server about the proxy.** Docker: in `.env` beside
 `compose.yaml`. Native: in `~/.config/pipecat-voice-assistant/config.env`.
 
 ```
 PORT=7862
-VOICE_HOST=0.0.0.0
 VOICE_HOSTS=voice.example.com
 FORWARDED_ALLOW_IPS=192.168.1.5
 ```
@@ -108,9 +105,8 @@ proxy; [other symptoms](REMOTE_ACCESS.md#example-a-proxy-on-another-machine).
 sudo ufw delete allow from 192.168.1.5 to any port 7862 proto tcp
 ```
 
-To stop listening on the network too, remove the `VOICE_HOST`, `VOICE_HOSTS` and
-`FORWARDED_ALLOW_IPS` lines and restart. If network access is also ticked in
-Settings → Access, untick it.
+To stop serving the proxy too, remove the `VOICE_HOSTS` and `FORWARDED_ALLOW_IPS`
+lines, set `VOICE_HOST=127.0.0.1` and restart.
 
 **With Docker:**
 
@@ -120,5 +116,5 @@ Settings → Access, untick it.
   its own firewall rules and **UFW no longer restricts that port**.
 - The container has its own sign-in and settings, separate from a native install.
   Each needs its own port and its own rule.
-- `VOICE_HOST=0.0.0.0` without a sign-in makes the server refuse to start, so the
-  container restarts over and over. Check `docker compose logs voice`.
+- Without a sign-in the container answers only this computer; a proxy gets
+  `403 Set up a sign-in first`.

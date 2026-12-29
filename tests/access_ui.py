@@ -1,5 +1,6 @@
-"""Settings, Access, end to end: set a sign-in, open to the network (a real restart),
-use the page at this computer's network address, and close it again.
+"""Settings, Access, end to end: listening on every interface, strangers are kept out
+until a sign-in is set from the page; then use the page at this computer's network
+address, and remove the sign-in again.
 
 Usage: tests/run.sh access
 The "other device" is this computer using its own network address: the server sees a
@@ -33,9 +34,9 @@ with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
 
 
 def reachable() -> bool:
-    with socket.socket() as s:
-        s.settimeout(2)
-        return s.connect_ex((LAN, port)) == 0
+    with socket.socket() as sock:
+        sock.settimeout(2)
+        return sock.connect_ex((LAN, port)) == 0
 
 
 with sync_playwright() as p:
@@ -61,12 +62,19 @@ with sync_playwright() as p:
         tab.click("[role=tab][data-tab=access]")
         tab.wait_for_function("() => document.querySelector('#a-state').textContent")
 
+    address = f"http://{LAN}:{port}"
     page.goto(url)
     ready()
     check("no sign-in is asked for on this computer", page.url == url)
-    check("and it is not reachable at the network address", not reachable(), LAN)
+    check("it listens on the network address", reachable(), LAN)
+    stranger = browser.new_context().new_page()
+    refused = stranger.goto(f"{address}/client/")
+    check("but without a sign-in a stranger is refused", refused.status == 403, refused.status)
+    stranger.close()
     open_access()
-    check("network access waits for a sign-in", page.is_disabled("#a-lan"))
+    check("Access holds only the sign-in",
+          page.locator("#tab-access input").count() == 4
+          and "network" not in page.inner_text("#tab-access").lower())
     page.fill("#a-user", "tester")
     page.fill("#a-password", PASSWORD)
     page.fill("#a-again", PASSWORD + "x")
@@ -75,27 +83,20 @@ with sync_playwright() as p:
     page.fill("#a-again", PASSWORD)
     page.click("#a-save")
     says("Saved.")
-    check("a sign-in is set from the page, which stays signed in",
-          page.is_visible("#a-current") and not page.is_disabled("#a-lan"))
-    page.check("#a-lan")
+    check("a sign-in is set from the page, which stays signed in", page.is_visible("#a-current"))
+    page.fill("#a-password", PASSWORD)
+    page.fill("#a-again", PASSWORD)
     page.fill("#a-current", "not the password")
-    page.click("#a-network")
+    page.click("#a-save")
     says("wrong")
-    check("a change needs the current password", not reachable())
-    page.fill("#a-current", PASSWORD)
-    page.click("#a-network")
-    says("Open to your network.")
-    check("after restarting by itself it listens on the network", reachable())
-    check("the address is shown", f"{LAN}:{port}" in page.inner_text("#a-state"))
+    check("a change needs the current password", True)
     page.screenshot(path=SHOTS / "access.png")
     page.click("#settings-done")
     ready()
-    check("the local page reconnects", True)
 
     other = browser.new_context().new_page()
     other.add_init_script(MUTED)
     other.on("pageerror", lambda e: errors.append(str(e)))
-    address = f"http://{LAN}:{port}"
     other.goto(f"{address}/client/")
     check("at the network address a sign-in is required", other.url == f"{address}/login")
     check("and it says the connection is not encrypted", "Not encrypted" in other.content())
@@ -112,21 +113,20 @@ with sync_playwright() as p:
     other.wait_for_selector(".message.assistant p", timeout=60000)
     check("typing works", True)
     open_access(other)
-    check("access can't be changed from there", other.is_disabled("#a-network")
+    check("access can't be changed from there", other.is_disabled("#a-save")
           and "localhost" in other.inner_text("#a-state"))
     other.close()
 
     page.reload()
     ready()
     open_access()
-    page.uncheck("#a-lan")
-    page.fill("#a-current", PASSWORD)
-    page.click("#a-network")
-    says("Only this computer now.")
-    check("turning it off closes the network again", not reachable())
     page.fill("#a-current", PASSWORD)
     page.click("#a-remove")
     says("Saved.")
+    stranger = browser.new_context().new_page()
+    check("with the sign-in removed, strangers are refused again",
+          stranger.goto(f"{address}/client/").status == 403)
+    stranger.close()
     page.click("#settings-done")
     page.reload()
     ready()

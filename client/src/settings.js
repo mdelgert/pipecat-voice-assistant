@@ -7,14 +7,13 @@ import { api, el } from "./api.js";
 
 // What can be added. A preset's id is used for its first model.
 const TYPES = [
-  ["ollama", "Ollama (this computer)"],
+  ["ollama", "Ollama"],
   ["openai", "OpenAI"],
   ["anthropic", "Claude"],
   ["litellm", "LiteLLM"],
   ["custom-openai", "Custom endpoint (OpenAI compatible)"],
   ["custom-anthropic", "Custom endpoint (Anthropic compatible)"],
 ];
-const HOSTED = ["ollama", "openai", "anthropic"]; // their address is under Advanced
 // How each state of a server looks, and the one thing to do about it.
 const SERVER_STATE = {
   connected: { kind: "ok" },
@@ -69,13 +68,6 @@ export function createSettings({ changed }) {
   // saved is a row, so adding and cancelling can never overwrite or delete it.
   const isSetUp = (p) =>
     p.saved || p.offered || !p.builtin || p.has_key || p.id === "env" || providers.default === p.id;
-  const loopback = (address) => {
-    try {
-      return LOOPBACK.includes(new URL(address).hostname);
-    } catch {
-      return false;
-    }
-  };
   const field = (label, input) => el("label", { className: "field" }, el("span", {}, label), input);
   /** Every on/off setting is this switch: see docs/DESIGN.md. */
   const toggle = (input, label) => {
@@ -89,12 +81,12 @@ export function createSettings({ changed }) {
     if (!p.enabled) return ["", "Off"];
     // "Ready" means set up. Nothing is tested until you ask.
     return p.local
-      ? ["ok", "Ready · stays on this computer"]
+      ? ["ok", "Ready"]
       : ["warn", `Ready · sends chats to ${new URL(p.base_url).host}`];
   }
 
   /** The inputs for one model, and what they send to the server. */
-  function modelFields(p, { custom, advanced, keyless, keyHint }) {
+  function modelFields(p, { custom, keyHint }) {
     const inputs = {
       name: el("input", { value: p.name, maxLength: 200 }),
       kind: el("select", {}, new Option("OpenAI compatible", "openai"), new Option("Anthropic (Claude)", "anthropic")),
@@ -102,34 +94,20 @@ export function createSettings({ changed }) {
       model: el("input", { value: p.model, autocomplete: "off", placeholder: "Test to list models, or type a name" }),
       key: el("input", { type: "password", autocomplete: "off",
         placeholder: p.has_key ? "Saved. Leave empty to keep it" : keyHint }),
-      off: el("input", { type: "checkbox", checked: p.off_machine }),
     };
     inputs.kind.value = p.kind;
     const models = el("datalist", { id: `models-${Math.random().toString(36).slice(2)}` });
     inputs.model.setAttribute("list", models.id);
     const address = field("Address", inputs.url);
-    const more = el("button", { type: "button", className: "link", textContent: "Advanced: change the address" });
-    address.hidden = advanced;
-    more.hidden = !advanced;
-    more.onclick = () => {
-      address.hidden = false;
-      more.hidden = true;
-      inputs.url.focus();
-    };
-    const off = toggle(inputs.off, "Sends data off this computer, even though its address is local");
-    off.hidden = !loopback(p.base_url);
-    inputs.url.addEventListener("input", () => (off.hidden = !loopback(inputs.url.value)));
     const key = field("API key", inputs.key);
-    key.hidden = keyless && !p.has_key;
     const body = () => ({
       ...(custom ? { name: inputs.name.value.trim(), kind: inputs.kind.value } : {}),
       base_url: inputs.url.value,
-      off_machine: inputs.off.checked,
       ...(inputs.key.value ? { key: inputs.key.value } : {}),
     });
     const connection = [
       ...(custom ? [field("Name", inputs.name), field("Protocol", inputs.kind)] : []),
-      address, key, off, more,
+      address, key,
     ];
     const model = [field("Model", inputs.model), models];
     const offer = (names) => models.replaceChildren(...names.map((m) => new Option(m, m)));
@@ -140,12 +118,7 @@ export function createSettings({ changed }) {
 
   function modelCard(p, open) {
     const key = `model:${p.id}`;
-    const fields = modelFields(p, {
-      custom: !p.builtin,
-      advanced: p.builtin && HOSTED.includes(p.id),
-      keyless: p.id === "ollama",
-      keyHint: "None saved",
-    });
+    const fields = modelFields(p, { custom: !p.builtin, keyHint: "None saved" });
     const enabled = el("input", { type: "checkbox", checked: p.enabled });
     const result = el("p", { className: "hint", role: "status" });
     const show = (text, bad = false) => {
@@ -300,16 +273,12 @@ export function createSettings({ changed }) {
     };
     const fields = modelFields(
       { ...start, has_key: false, ...(source ? { name: `${source.name} 2`, model: "" } : {}) },
-      {
-        custom,
-        advanced: !source && HOSTED.includes(type),
-        keyless: type === "ollama",
-        keyHint: source?.has_key ? `Uses the key saved for ${source.name}` : "",
-      });
+      { custom, keyHint: source?.has_key ? `Uses the key saved for ${source.name}` : "" });
     const model = el("div", { hidden: true }, ...fields.model);
     const body = () => ({
       ...fields.body(),
       ...(custom ? {} : { name: start.name }),
+      off_machine: !!start.off_machine, // a proxy preset keeps asking for consent
       ...(source ? { key_from: source.id } : {}),
     });
     const connect = el("button", { type: "button", className: "primary", textContent: "Connect" });
@@ -629,80 +598,43 @@ export function createSettings({ changed }) {
   function fillAccess() {
     const a = access;
     dirty.delete("access");
-    const where = !a.enabled
-      ? "No sign-in. Only this computer can use the assistant."
-      : a.listening
-        ? `Sign-in required. Other devices on your network connect at ${a.address || `port ${a.port}`}`
-        : "Sign-in required. Only this computer, or a proxy running on it, can connect.";
+    const where = a.enabled ? "Sign-in required" : "No sign-in. Only this computer can use the assistant";
     const there = `on the computer running the assistant, at http://localhost:${a.port}/client/`;
     const note = !a.editable
       ? `. Change this over https, or ${there}`
-      : !a.local
-        ? `. The username and password can be changed here; removing the sign-in and network access only ${there}`
+      : a.enabled && !a.local
+        ? `. The username and password can be changed here; removing the sign-in only ${there}`
         : "";
-    $("a-state").textContent = `${where.replace(/\.$/, "")}${note || "."}`;
+    $("a-state").textContent = `${where}${note}.`;
     $("a-fields").disabled = !a.editable;
     $("a-user").value = a.username;
     $("a-password").value = $("a-again").value = $("a-current").value = "";
     $("a-current-row").hidden = !a.enabled;
     $("a-remove").hidden = !a.enabled;
-    $("a-lan").checked = a.fixed ? a.listening : a.lan;
-    $("a-lan").disabled = !a.local || !a.enabled || a.fixed;
-    $("a-names").value = a.names.join(", ");
-    $("a-names").disabled = $("a-network").disabled = !a.local || !a.enabled;
     $("a-remove").disabled = !a.local;
-    if (a.fixed) say("a-result", "VOICE_HOST is set, so it decides who can connect.");
     $("sign-out").hidden = !a.enabled;
     $("who").textContent = a.username;
   }
 
-  /** After a change that restarts the server, wait until it answers again. */
-  async function restarted(wanted) {
-    const before = access.started;
-    say("a-result", "Restarting…");
-    for (let tries = 0; tries < 90; tries++) {
-      await new Promise((done) => setTimeout(done, 1000));
-      const next = await api("GET", "access").catch(() => null);
-      if (next && next.started !== before) {
-        access = next;
-        changed();
-        fillAccess();
-        if (next.listening !== wanted) {
-          say("a-result", "Could not listen on the network: is the port in use? See the log.", true);
-        } else say("a-result", wanted ? "Open to your network." : "Only this computer now.");
-        return;
-      }
-    }
-    say("a-result", "The server did not come back. Check its log.", true);
-  }
-
-  async function saveAccess(method, resource, body) {
-    const answer = await api(method, resource, { ...body, current: $("a-current").value });
-    access = answer;
+  async function saveAccess(method, body) {
+    access = await api(method, "access/password", { ...body, current: $("a-current").value });
     changed();
     fillAccess();
-    if (answer.restarting) await restarted(answer.lan && answer.enabled);
-    else say("a-result", "Saved.");
+    say("a-result", "Saved.");
   }
 
   $("tab-access").addEventListener("input", () => dirty.add("access"));
   $("a-save").onclick = guard("a-result", async () => {
     if ($("a-password").value !== $("a-again").value) throw new Error("The new passwords differ.");
-    await saveAccess("PUT", "access/password", {
+    await saveAccess("PUT", {
       username: $("a-user").value,
       password: $("a-password").value,
     });
   });
   $("a-remove").onclick = guard("a-result", async () => {
-    if (!confirm("Remove the sign-in? Only this computer will be able to connect.")) return;
-    await saveAccess("DELETE", "access/password", {});
+    if (!confirm("Remove the sign-in? Only this computer will be able to use the assistant.")) return;
+    await saveAccess("DELETE", {});
   });
-  $("a-network").onclick = guard("a-result", () =>
-    saveAccess("PUT", "access/network", {
-      lan: $("a-lan").checked,
-      names: $("a-names").value.split(",").map((n) => n.trim()).filter(Boolean),
-    }));
-
   return {
     async providers() {
       providers = await api("GET", "providers");

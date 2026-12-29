@@ -527,7 +527,7 @@ function showProviders() {
     providerId = offered().some((p) => p.id === providers.default) ? providers.default : offered()[0]?.id ?? providers.default;
   }
   $("provider").replaceChildren(
-    ...offered().map((p) => new Option(`${p.name.replace(/ \(this computer\)$/, "")}${p.model ? ` · ${p.model}` : ""}`, p.id))
+    ...offered().map((p) => new Option(`${p.name}${p.model ? ` · ${p.model}` : ""}`, p.id))
   );
   if (!offered().length) $("provider").append(new Option("No model set up: see Settings", providerId));
   $("provider").value = providerId;

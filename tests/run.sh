@@ -7,7 +7,7 @@
 #   tests/run.sh tools  a spoken delete needs a click
 #   tests/run.sh mic    microphone off unless clicked, idle, lock
 #   tests/run.sh settings closing safely, offered models, MCP sign-in, instructions
-#   tests/run.sh access sign-in and network access set from the page
+#   tests/run.sh access sign-in set from the page; strangers kept out without one
 #   tests/run.sh remote sign-in and voice from a phone-sized page over an HTTPS proxy
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -66,10 +66,6 @@ case ${1:-} in
     wav ui-mic.wav ui
     export VOICE_HOSTS=voice.test
     proxy_port=$((PORT + 100))
-    if VOICE_HOST=0.0.0.0 ./start.sh >/dev/null 2>&1; then
-      echo "FAIL  start.sh opened the network without a password"; exit 1
-    fi
-    echo "PASS  start.sh will not open the network without a password"
     printf 'tester\na long test password\n' | scripts/password.sh set --stdin >/dev/null
     openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=voice.test \
       -addext subjectAltName=DNS:voice.test -keyout "$work/key.pem" -out "$work/cert.pem" 2>/dev/null

@@ -149,7 +149,7 @@ class Guard:
         # An address can't be, but is only served once there is a password.
         known = name in LOOPBACK or (
             self.auth.enabled and (is_address(name) or name in allowed_names()
-                                   or name in self.auth.network()["names"]))
+                                   or name in self.auth.names()))
         if not known:
             return False
         origin = headers.get(b"origin")

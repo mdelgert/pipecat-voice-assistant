@@ -110,23 +110,18 @@ class Auth:
         except (OSError, ValueError, KeyError, TypeError):
             return ""
 
-    # ---------- network ----------
+    # ---------- proxy names ----------
 
     @property
     def _network(self) -> Path:
         return self.folder / "network.json"
 
-    def network(self) -> dict:
-        """Who may connect, as chosen in Settings. Nothing saved: this computer only."""
+    def names(self) -> list[str]:
+        """Reverse proxy names saved by earlier releases. VOICE_HOSTS replaces them."""
         try:
-            saved = json.loads(self._network.read_text())
-            return {"lan": saved.get("lan") is True,
-                    "names": [str(n).lower() for n in saved.get("names", [])]}
+            return [str(n).lower() for n in json.loads(self._network.read_text()).get("names", [])]
         except (OSError, ValueError, AttributeError, TypeError):
-            return {"lan": False, "names": []}
-
-    def save_network(self, lan: bool, names: list[str]) -> None:
-        write_private(self._network, json.dumps({"lan": lan, "names": names}))
+            return []
 
     # ---------- password ----------
 
@@ -145,7 +140,7 @@ class Auth:
             self._earlier.unlink(missing_ok=True)  # it holds the previous password
 
     def remove(self) -> None:
-        # Network access goes too, or a later password would silently reopen it.
+        # Saved proxy names go too, as they always have.
         self._network.unlink(missing_ok=True)
         self._sessions.unlink(missing_ok=True)
         self._file.unlink(missing_ok=True)

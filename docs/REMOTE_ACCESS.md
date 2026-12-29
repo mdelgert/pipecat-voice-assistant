@@ -1,15 +1,17 @@
 # Using the assistant from a phone or another computer
 
-Out of the box only the computer running it can open the page, with no sign-in.
-Everything below is set in **Settings → Access**, on that computer, at
-`http://localhost:<port>/client/`. What can later be changed from elsewhere is
-listed under [Changing settings from another device](#changing-settings-from-another-device).
+The assistant listens on every IPv4 interface. **Without a sign-in it serves only the
+computer it runs on**: everyone else gets `403`. Set the sign-in in **Settings →
+Access** on that computer, at `http://localhost:<port>/client/` (or run
+`scripts/password.sh set`). Which other machines can reach the port is up to your
+firewall, Docker or reverse proxy.
 
 | You want | Do this |
 |---|---|
-| Type from another device on your network | Sign-in, then **Let other devices on my network connect** |
-| **Talk** from another device | The above or a proxy on this computer, **plus HTTPS** |
-| Use an HTTPS reverse proxy | Sign-in, then add its name under **Names used by an HTTPS reverse proxy** |
+| Type from another device on your network | Set a sign-in; allow the port in the firewall |
+| **Talk** from another device | The same, **plus HTTPS** |
+| Use an HTTPS reverse proxy | Set a sign-in; put the proxy's name in `VOICE_HOSTS` |
+| Keep it to this computer even with a sign-in | `VOICE_HOST=127.0.0.1` |
 
 No particular VPN or network provider is needed.
 
@@ -19,7 +21,7 @@ One user. Set it in Settings → Access; after that, changing anything there nee
 current password. Everyone, on this
 computer too, then signs in, and a sign-in lasts 30 days. **Sign out** is at the
 foot of the chat list (☰). A new password signs everyone else out and ends their voice
-sessions. **Remove sign-in** closes network access as well.
+sessions. **Remove sign-in** leaves only the computer itself able to use it.
 
 **Anyone signed in has everything**: chats, settings and every tool of every enabled server.
 Use a long password used nowhere else.
@@ -48,7 +50,7 @@ is listed already).
 |---|---|---|---|
 | First username and password | yes | no | no |
 | New username or password | current password | current password | no |
-| Remove sign-in, network access, proxy names | current password | no | no |
+| Remove sign-in | current password | no | no |
 | Add, edit, switch off or remove an MCP server with an address; its token; its sign-in | yes | current password | no |
 | Switch off or remove a server that runs a command | yes | no | no |
 | Define a command | in `mcp.json` only | no | no |
@@ -56,11 +58,11 @@ is listed already).
 Testing a server, and seeing its tools, needs only the sign-in. Models and
 instructions are not covered by this table: any signed-in browser can change them.
 
-## Network access
+## Who can reach it
 
-Ticking the box makes the server listen on all of this computer's IPv4 addresses
-and restarts it. It is refused without a sign-in. Unticking it goes back to this
-computer only.
+`VOICE_HOST` sets the address it listens on (default `0.0.0.0`, every IPv4
+interface; `127.0.0.1` for this computer only). If the port is taken on the network
+it serves this computer only and says so in the log.
 
 **Firewall.** The assistant does not change it. With ufw, for a `192.168.1.0/24`
 network and port 7860:
@@ -78,7 +80,7 @@ password crosses your network unencrypted.
 
 ## HTTPS reverse proxy
 
-Add the proxy's name in Settings → Access. It must pass the original `Host` header,
+Put the proxy's name in `VOICE_HOSTS` and restart. It must pass the original `Host` header,
 port included, and serve at the root of a name, not under a path.
 
 Caddy does this by default (`tls internal` makes its own certificate, which each
@@ -101,8 +103,7 @@ location / {
 }
 ```
 
-**A proxy on another machine** also needs network access ticked, and points at this
-computer's address. Without `FORWARDED_ALLOW_IPS` (below) the pages behind it count
+**A proxy on another machine** points at this computer's address. Without `FORWARDED_ALLOW_IPS` (below) the pages behind it count
 as plain HTTP, so nothing in the table above can be changed through it. The traffic between the two is plain HTTP, password included,
 so only across a network you trust. Put `FORWARDED_ALLOW_IPS=<proxy address>` in
 `config.env` (Docker: `.env`) so sign-in limits see the real visitor.
@@ -119,20 +120,16 @@ name is `voice.example.com`. Use your own.
 **1. The sign-in.** Set it in Settings → Access on the assistant's computer
 (Docker: `http://localhost:<port>/client/` there too).
 
-**2. The assistant.** Either tick network access and add the name in Settings →
-Access, or set it in a file. A file wins over the page. Native: `config.env`.
-Docker: `.env` beside `compose.yaml`.
+**2. The assistant.** Native: `config.env`. Docker: `.env` beside `compose.yaml`.
 
 ```
 PORT=7862
-VOICE_HOST=0.0.0.0
 VOICE_HOSTS=voice.example.com
 FORWARDED_ALLOW_IPS=192.168.1.5
 ```
 
-`VOICE_HOSTS` is names only: no `https://`, no port. With `VOICE_HOST=0.0.0.0` and
-no sign-in the server refuses to start. Then restart (`./stop.sh && ./start.sh`,
-or `docker compose up -d`).
+`VOICE_HOSTS` is names only: no `https://`, no port. Then restart (`./stop.sh &&
+./start.sh`, or `docker compose up -d`).
 
 **3. The firewall,** on the assistant's computer. Allow only the proxy, one rule
 for each port. With ufw:
@@ -157,7 +154,7 @@ answers `401` or `303`. Both mean the server was reached and wants a sign-in.
 |---|---|
 | Hangs, then `504` | The firewall drops the proxy: `sudo journalctl -k \| grep 'UFW BLOCK' \| grep DPT=7862` |
 | `502` | Nothing listens on that address and port: `ss -ltn` should show `0.0.0.0:7862`, not `127.0.0.1:7862` |
-| `403 Forbidden` | The name is not in `VOICE_HOSTS` or Settings → Access |
+| `403 Forbidden` | The name is not in `VOICE_HOSTS` |
 | `403 Set up a sign-in first` | No sign-in on that copy. Native and Docker have separate ones |
 | Page works, voice stays on "Connecting" | UDP between the browser and this computer is blocked (below) |
 
@@ -178,7 +175,7 @@ service needs beyond those in `config.env` go in a drop-in file,
 
 ```ini
 [Service]
-Environment="PORT=7861" "VOICE_HOST=0.0.0.0" "VOICE_HOSTS=voice.example.com"
+Environment="PORT=7861" "VOICE_HOSTS=voice.example.com"
 Environment="FORWARDED_ALLOW_IPS=192.168.100.3"
 ```
 
@@ -243,11 +240,16 @@ PIPECAT_ICE_SERVERS=[{"urls":"turn:turn.example.com:3478","username":"u","creden
 - One voice session at a time: a new one ends the old one, which says so.
 - The desktop's screen lock mutes only a page opened as `localhost`.
 
-## Overrides
+## Settings kept in files
 
-`VOICE_HOST` (an address to listen on) and `VOICE_HOSTS` (proxy names), in
-`config.env` or the environment, win over the page; leave them unset to manage
-access in Settings.
+`VOICE_HOST` (the address to listen on) and `VOICE_HOSTS` (proxy names) go in
+`config.env` or the environment; the page has no controls for them.
+
+**Updating from an earlier release:** it now listens on the network whether or not
+"Let other devices on my network connect" was ticked. With a sign-in, devices that
+can reach the port now get the sign-in page; set `VOICE_HOST=127.0.0.1` to keep it
+to this computer. Proxy names saved from the page are still accepted until the
+sign-in is removed; move them to `VOICE_HOSTS`.
 
 ## Checked and not checked
 

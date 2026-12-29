@@ -11,7 +11,6 @@ import asyncio
 import json
 import logging
 import os
-import socket
 import sys
 import time
 
@@ -41,9 +40,9 @@ from pipecat.runner.utils import create_transport
 from pipecat.transports.base_transport import BaseTransport, TransportParams
 from pipecat.workers.runner import WorkerRunner
 
-from access import add_access
+from access import add_access, choose_listening
 from auth import Auth
-from guard import Guard, is_loopback
+from guard import Guard
 from instructions import Instructions
 from llm import llm_service, log_filter, warm_llm
 from mcp_config import ConfigError, Confirmations, load
@@ -425,63 +424,17 @@ async def _end_active(reason: str):
         await end_session(reason)
 
 
-def choose_listening(arguments: list[str]) -> dict:
-    """Where to listen. --host or VOICE_HOST decide if given; else the saved setting."""
-    given = os.getenv("VOICE_HOST", "")
-    for index in reversed(range(len(arguments))):  # taken out, and put back as one
-        if arguments[index] == "--host" and index + 1 < len(arguments):
-            given = arguments[index + 1]
-            del arguments[index:index + 2]
-        elif arguments[index].startswith("--host="):
-            given = arguments[index].partition("=")[2]
-            del arguments[index]
-    port = int(arguments[arguments.index("--port") + 1]) if "--port" in arguments else 7860
-    for argument in arguments:
-        if argument.startswith("--port="):
-            port = int(argument.partition("=")[2])
-    host = given or ("0.0.0.0" if AUTH.enabled and AUTH.network()["lan"] else "127.0.0.1")
-    if not given and host == "0.0.0.0" and not can_listen(host, port):
-        # Better up on this computer, where the setting can be changed, than not at all.
-        logger.error(f"Port {port} is taken on the network; serving this computer only")
-        host = "127.0.0.1"
-    arguments += ["--host", host]
-    return {"host": host, "lan": not is_loopback(host), "port": port, "fixed": bool(given)}
-
-
-def can_listen(host: str, port: int) -> bool:
-    with socket.socket() as probe:
-        probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        try:
-            probe.bind((host, port))
-        except OSError:
-            return False
-    return True
-
-
-async def restart():
-    """Start over in the same process, to listen where the settings now say."""
-    await asyncio.sleep(0.3)  # let the answer reach the page
-    await end_sessions("Restarting to apply the network setting. Connect again in a moment.")
-    if RUNNING:  # an approved change may still be running
-        await asyncio.wait(set(RUNNING), timeout=WRITE_GRACE + 5)
-    logger.info("Restarting to apply the network setting")
-    os.execv(sys.executable, sys.orig_argv)
-
-
 if __name__ == "__main__":
     import uvicorn
 
     from serve import create_app
 
     listening = choose_listening(sys.argv)
-    if listening["lan"] and not AUTH.enabled:
-        raise SystemExit("Listening on the network needs a sign-in: run "
-                         "scripts/password.sh set, or unset VOICE_HOST and use Settings, Access")
     quiet_logging()
     app = create_app(bot, os.getenv("PIPECAT_ICE_SERVERS", ""))
     app.add_middleware(Guard, auth=AUTH, on_sign_out=end_sessions)
     add_api(app, STORE, PROVIDERS, SERVERS, INSTRUCTIONS, OAUTH)
-    add_access(app, AUTH, listening, restart)
+    add_access(app, AUTH, listening["port"])
     add_page(app, CLIENT_DIR, VOICES, DEFAULT_VOICE, IDLE_SECONDS, preview, AUTH)
     logging.getLogger("uvicorn.access").addFilter(NoQuery())
     uvicorn.run(app, host=listening["host"], port=listening["port"])

@@ -131,12 +131,8 @@
           <label for="a-again">New password again</label><input id="a-again" type="password" autocomplete="new-password" />
           <div id="a-current-row"><label for="a-current">Current password (needed for any change here)</label><input id="a-current" type="password" autocomplete="current-password" /></div>
           <div class="actions"><button id="a-save" type="button" class="primary">Save sign-in</button><button id="a-remove" type="button" class="remove">Remove sign-in</button></div>
-          <label class="switch"><span>Let other devices on my network connect</span><input id="a-lan" type="checkbox" role="switch" /></label>
-          <label for="a-names">Names used by an HTTPS reverse proxy (optional, comma separated)</label><input id="a-names" autocapitalize="none" placeholder="voice.example.com" />
-          <div class="row"><button id="a-network" type="button">Save network access</button></div>
         </fieldset>
         <p id="a-result" class="hint" role="status"></p>
-        <p class="hint">A phone or other computer can use the microphone only over HTTPS; over plain http it can only type. A firewall may also need to allow this port.</p>
       </section>
 
       <p id="version" class="hint"></p>
@@ -159,7 +155,7 @@
       <form method="dialog">
         <h2 id="consent-title">Send this chat off this computer?</h2>
         <p>With <strong id="consent-name"></strong>, the messages in this chat (as text), what you say or type next and the results of your tools are sent to <strong id="consent-host"></strong>. It may cost money.</p>
-        <p class="hint">Your audio stays here: speech is turned into text on this computer.</p>
+        <p class="hint">Only text is sent, never your audio.</p>
         <div class="row end">
           <button value="no" autofocus>Don't send</button>
           <button value="yes" class="primary">Agree and send</button>

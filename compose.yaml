@@ -12,7 +12,7 @@ services:
       - nvidia.com/gpu=all # needs the NVIDIA Container Toolkit's CDI spec
     environment: # from your shell or a .env file beside this one; unset keeps the default
       PORT: ${PORT:-7860}
-      VOICE_HOST: # leave unset to choose in Settings
+      VOICE_HOST: # unset: every interface; 127.0.0.1: this computer only
       VOICE_HOSTS:
       PIPECAT_ICE_SERVERS:
       FORWARDED_ALLOW_IPS:

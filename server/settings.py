@@ -20,9 +20,10 @@ PROVIDER_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,31}")
 SERVER_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,39}")
 KINDS = ("openai", "anthropic")
 
-# off_machine: a proxy on this computer may still send everything elsewhere.
+# off_machine: a proxy at a local address may still send everything elsewhere, so a chat
+# with it needs consent. The page does not edit it; providers.json and this preset do.
 PRESETS = {
-    "ollama": {"name": "Ollama (this computer)", "kind": "openai",
+    "ollama": {"name": "Ollama", "kind": "openai",
                "base_url": "http://127.0.0.1:11434/v1", "model": "qwen3.5:4b"},
     "openai": {"name": "OpenAI", "kind": "openai",
                "base_url": "https://api.openai.com/v1", "model": ""},
@@ -121,7 +122,7 @@ class Provider:
 
     @property
     def local(self) -> bool:
-        """Whether what is said stays on this computer."""
+        """Whether chats go to it without asking: a local address, not marked off_machine."""
         return (
             urlsplit(self.base_url).hostname in LOOPBACK
             and not self.off_machine
@@ -195,7 +196,9 @@ class Providers:
             if not secret and key == "env" and url and origin(url) == origin(base_url):
                 secret = os.getenv("LLM_API_KEY", "")
             result[key] = Provider(
-                id=key, name=str(entry.get("name") or key), kind=entry["kind"],
+                # Earlier releases saved Ollama under a longer name.
+                id=key, kind=entry["kind"],
+                name=str(entry.get("name") or key).replace("Ollama (this computer)", "Ollama"),
                 base_url=base_url, model=str(entry.get("model") or ""),
                 off_machine=bool(entry.get("off_machine")), key=secret,
                 enabled=entry.get("enabled") is not False,

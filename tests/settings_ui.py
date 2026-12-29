@@ -140,7 +140,8 @@ try:
         settings("models")
         check("only set-up models are listed", page.locator("#p-list details").count() == 1)
         check("set up is not called tested",
-              "Ready · stays on this computer" in page.inner_text("#p-list"))
+              "Ready" in page.inner_text("#p-list")
+              and "this computer" not in page.inner_text("#p-list"))
         form = page.locator("#p-form")
 
         def stored():
@@ -157,6 +158,11 @@ try:
 
         connect("ollama")
         check("Connect saves it switched off", stored().get("ollama-2", {}).get("enabled") is False)
+        check("Ollama has the same fields as any provider, its endpoint filled in and editable",
+              form.get_by_label("Address").input_value() == "http://127.0.0.1:11434/v1"
+              and form.get_by_label("Address").is_editable()
+              and form.get_by_label("API key").is_visible()
+              and form.get_by_role("switch").count() == 0)
         form.get_by_role("button", name="Cancel").click()
         page.wait_for_selector("#p-add:visible")
         page.wait_for_function("() => document.querySelector('#p-form').hidden")
