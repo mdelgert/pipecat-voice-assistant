@@ -181,8 +181,14 @@ check "a re-run keeps settings, port and version" \
   '((code == 0)) && grep -qx VOICE_HOSTS=voice.example.com "$dockerdir/.env" && grep -qx PORT=7890 "$dockerdir/.env" &&
    grep -q ":9.9.9$" "$dockerdir/.env" && (( $(grep -c ^PORT= "$dockerdir/.env") == 1 ))'
 check "and never removes volumes" '! grep -qE "down|volume" "$LOG"'
-get_docker --llm-url http://example.com/v1; code=$?
-check "a plain-http remote model server is refused" '((code != 0))'
+for url in http://192.168.1.20:11434/v1 http://ollama:11434/v1 https://models.example/v1; do
+  get_docker --llm-url "$url"; code=$?
+  check "the model server $url is accepted" '((code == 0)) && grep -qxF "LLM_BASE_URL=$url" "$dockerdir/.env"'
+done
+for url in file:///etc/passwd http:// 'http://a b/v1'; do
+  get_docker --llm-url "$url"; code=$?
+  check "the model server '$url' is refused" '((code != 0)) && grep -q "must be an http" "$work/docker.log"'
+done
 stub docker 'case $1 in info) echo nothing ;; esac; exit 0'
 get_docker; code=$?
 check "without the NVIDIA runtime it stops" '((code != 0)) && grep -q "Container Toolkit" "$work/docker.log"'

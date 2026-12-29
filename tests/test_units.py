@@ -9,7 +9,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "server"))
 
-from mcp_config import Confirmations, clip, load, trim_history  # noqa: E402
+from mcp_config import Confirmations, clip, load, trim_history, unencrypted  # noqa: E402
 from mic import MicSession, idle_seconds, screen_locked  # noqa: E402
 
 # ---------- the microphone ----------
@@ -59,11 +59,18 @@ with tempfile.TemporaryDirectory() as temporary:
     ok = {"url": "http://127.0.0.1:1/mcp"}
     servers, problems = settings(folder, {"ok": ok, "off": {**ok, "disabled": True}})
     assert [s.name for s in servers] == ["ok"] and not problems
+    # Any http(s) address: this computer, the network, a Docker name or the internet.
+    for url in ("http://192.168.1.20:3001/mcp", "http://everything:3001/mcp",
+                "http://[fd00::1]:3001/mcp", "https://example.com/mcp"):
+        servers, problems = settings(folder, {"a": {"url": url}})
+        assert servers[0].url == url and not problems, url
+    assert [unencrypted(u) for u in ("http://nas:1/mcp", "http://localhost:1/mcp",
+                                     "http://[::1]:1/mcp", "https://nas/mcp")] == [
+        True, False, False, False]
     # What earlier versions wrote neither limits nor breaks a server.
     old = {"a": {**ok, "allow": ["x"], "confirm": []}, "b": {**ok, "allow": "junk"}}
     assert [s.name for s in settings(folder, old)[0]] == ["a", "b"]
     for bad in (
-        {"url": "http://example.com/mcp"},  # plain http off this computer
         {"url": "file:///etc/passwd"},
         {},
         {**ok, "command": "x"},

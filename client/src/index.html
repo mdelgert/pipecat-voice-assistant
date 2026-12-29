@@ -102,6 +102,7 @@
         <button id="p-add" type="button" class="primary">Add a model</button>
         <div id="p-form" hidden></div>
         <p id="p-result" class="hint" role="status"></p>
+        <p class="hint">Addresses can be http or https. Over http to another computer, keys and chats are sent unencrypted.</p>
         <p class="hint">Keys are stored on this computer in a file only you can read, and are never sent back to this page.</p>
       </section>
 
@@ -111,7 +112,7 @@
         <div id="t-form" hidden>
           <label for="t-name">Name</label><input id="t-name" maxlength="40" />
           <label for="t-url">Address</label><input id="t-url" type="url" placeholder="http://127.0.0.1:3000/mcp" />
-          <p class="hint">This computer over http, or anywhere over https.</p>
+          <p class="hint">An http or https address. Over http to another computer, tokens and tool data are sent unencrypted. Signing in to one there needs https.</p>
           <div class="actions"><button id="t-connect" type="button" class="primary">Connect</button><button id="t-cancel" type="button">Cancel</button></div>
         </div>
         <p id="t-result" class="hint" role="status"></p>

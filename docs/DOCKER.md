@@ -141,7 +141,12 @@ install. Both can be installed at once, but give them different ports.
 
 Host networking means `127.0.0.1` inside the container is this computer: Ollama or
 an MCP server running on the host is reached at its usual address. Other machines'
-services need `https`.
+services are reached by address or name, over `http` or `https`; `http` sends keys,
+tokens and chats [unencrypted](../SECURITY.md#what-it-connects-to).
+
+**Another container** is not found by its Docker name (`http://ollama:11434`) with host
+networking: publish its port and use `127.0.0.1`. Docker names work if you change the
+assistant to run on the same Docker network as that container instead.
 
 The page is served to this computer only. `VOICE_HOST=0.0.0.0` in `.env` serves
 other devices too; without a sign-in only this computer is let in.
@@ -183,9 +188,8 @@ For a server other than Ollama, add `LLM_BASE_URL=http://127.0.0.1:<port>/v1` an
 `LLM_MODEL=<the model name it serves>`.
 
 `VIDEO_GID` defaults to 44, which is right on Debian and Ubuntu but not on Arch.
-A server on another machine
-needs `https`, and `LLM_API_KEY` if it wants one. A server on this computer is
-sent `reasoning_effort: none`; if yours rejects that, add an empty
+A server on another machine can use `http` (unencrypted) or `https`, and takes
+`LLM_API_KEY` if it wants one. A server on this computer is sent `reasoning_effort: none`; if yours rejects that, add an empty
 `LLM_REASONING_EFFORT=` line.
 
 ```bash

@@ -451,8 +451,8 @@ Check that the version exists: https://github.com/mdelgert/pipecat-voice-assista
 }
 
 llm_url_checked() {
-  [[ $1 =~ ^(https://|http://(127\.0\.0\.1|localhost|\[::1\])([:/]|$)) && ! $1 =~ [[:space:]] ]] ||
-    die "--llm-url must use https, or point at this computer."
+  [[ $1 =~ ^https?://[^/[:space:]][^[:space:]]*$ ]] ||
+    die "--llm-url must be an http:// or https:// address."
 }
 
 main "$@"

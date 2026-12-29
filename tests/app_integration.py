@@ -176,8 +176,11 @@ def check_remote_servers(folder: Path):
     assert "a.example" not in path.read_text()
     saved = away.put("/api/tools/a", json={**entry, "token": "s3cret"})
     assert saved.status_code == 200 and "s3cret" not in saved.text + path.read_text()
-    assert away.put("/api/tools/a", json={"url": "http://10.0.0.1/mcp"}
-                    ).status_code == 400, "plain http to another computer is still refused"
+    moved = away.put("/api/tools/a", json={"url": "http://a.example/mcp"})
+    assert moved.status_code == 200 and "http://a.example/mcp" in path.read_text()
+    assert "bearerTokenFile" not in path.read_text(), (
+        "a token given for https must not follow to http")
+    assert away.put("/api/tools/a", json={"url": "ftp://a.example/mcp"}).status_code == 400
     assert away.put("/api/tools/new", json={"command": "sh"}
                     ).status_code == 400, "the page cannot define a command"
     command = away.put("/api/tools/clock", json={"enabled": False})
@@ -276,13 +279,21 @@ def check_settings(folder: Path):
     assert providers.get("ollama").name == "Ollama"
     providers.save("ollama", {"name": "Ollama (this computer)"})
     assert providers.get("ollama").name == "Ollama", "the earlier name is shortened"
-    for bad in ({"base_url": "http://example.com/v1"}, {"base_url": "https://u:p@x.com"},
+    for url in ("http://192.168.1.20:11434/v1", "http://ollama:11434/v1", "https://a.example/v1"):
+        lan = providers.save("lan", {"base_url": url, "model": "m", "key": "k"})
+        assert (lan.base_url, lan.key, lan.local) == (url, "k", False), url
+    assert not providers.save("lan", {"base_url": "http://a.example/v1"}).key, (
+        "a key given for https must not follow to http")
+    providers.remove("lan")
+    for bad in ({"base_url": "https://u:p@x.com"},
                 {"base_url": "file:///etc/passwd"}):
         try:
             providers.save("bad", bad)
             raise AssertionError(bad)
         except ConfigError:
             pass
+    os.environ["LLM_BASE_URL"] = "http://192.168.1.20:5/v1"
+    assert providers.get("env").base_url == "http://192.168.1.20:5/v1"
     os.environ["LLM_BASE_URL"] = "http://127.0.0.1:5/v1"
     os.environ["LLM_API_KEY"] = "env-key"
     assert providers.default() == "ollama", "no model: not offered to chats"
