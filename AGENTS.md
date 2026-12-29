@@ -13,8 +13,8 @@ These three come before everything else in this file.
    work is finished or Matthew stops it. If one is active, queue behind it or
    decline, and tell Matthew plainly which thread is active. Read-only, research
    and audit tasks are exempt.
-2. **The AMD GPU box (`l1`, Radeon AI PRO R9700) runs one local copy** of the
-   assistant, for Matthew's own use. Leave it running. Update it only when Matthew
+2. **The AMD GPU box (`l1`, Radeon AI PRO R9700) runs one copy** of the
+   assistant, at c3.vessea.com, for Matthew's own use. Leave it running. Update it only when Matthew
    asks, and only with merged `master`. Apart from that, use the box only to
    validate inference, never as a test target. All functional testing happens in
    the Docker C2 environment, on the merged release: nothing is deployed to any
@@ -124,10 +124,10 @@ Argon2id password file is one such case).
 ### The copy on l1
 
 Compose project `pipecat-l1` in `~/.local/share/pipecat-l1` on `l1`, with the AMD
-image. It answers at `http://localhost:7860/client/` on that computer only; there is
-no DNS name or proxy for it. `scripts/deploy.sh` does not cover it, and a task is
-done without it: it may be on an older commit than C1 and C2. Keep its `.env` and
-volumes, as for the other copies.
+image, port 7860. It answers at <https://c3.vessea.com/client/>, through the same
+proxy as C1 and C2, and asks for a sign-in. `scripts/deploy.sh` does not cover it,
+and a task is done without it: it may be on an older commit than C1 and C2. Keep its
+`.env`, volumes and firewall rules, as for the other copies.
 
 ## Cleanup
 
