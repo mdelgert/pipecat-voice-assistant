@@ -17,6 +17,7 @@ import numpy as np
 sys.path.insert(0, "/app/server")
 start = time.perf_counter()
 import ctranslate2  # noqa: E402
+
 import speech  # noqa: E402
 
 LINES = [
