@@ -5,6 +5,7 @@ guard.py decides who gets this far. No GPU or model is needed to import this.
 
 import hashlib
 import html
+import os
 import subprocess
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -22,10 +23,11 @@ from mcp_tools import discover, probe
 
 
 def app_version(root: Path = Path(__file__).resolve().parent.parent) -> str:
-    """The release, and the commit when run from a git checkout."""
+    """The release, and the commit: from a git checkout, or written into the image."""
     release = (root / "VERSION").read_text().strip()
     if not (root / ".git").exists():  # a container, or a copy of the files
-        return release
+        built = os.getenv("VOICE_COMMIT", "")[:7]
+        return f"{release} ({built})" if built else release
     try:
         commit = subprocess.run(["git", "-C", str(root), "rev-parse", "--short", "HEAD"],
                                 capture_output=True, text=True, timeout=5).stdout.strip()
@@ -46,15 +48,16 @@ async def _body(request: Request) -> dict:
     return body
 
 
-async def _protect(request: Request, body: dict | None = None, command: bool = False) -> None:
-    """Before an MCP server or its sign-in changes. On this computer the session
-    is enough; from anywhere else it takes HTTPS and the password again, and a
-    server that runs a command here is left alone."""
+async def _protect(request: Request, body: dict | None = None, command: bool = False,
+                   what: str = "MCP servers") -> None:
+    """Before an MCP server, its sign-in, a model or the instructions change. On this
+    computer the session is enough; from anywhere else it takes HTTPS and the password
+    again, and a server that runs a command here is left alone."""
     auth = request.scope.get("voice.auth")  # set by guard.py
     if not auth or not auth.enabled or is_local(request.scope):
         return  # without a password, guard.py lets only this computer in
     if not is_https(request.scope):
-        raise HTTPException(403, "Change MCP servers over https, or on the computer running "
+        raise HTTPException(403, f"Change {what} over https, or on the computer running "
                                  "the assistant")
     if command:
         raise HTTPException(403, "This server runs a command; change it on the computer "
@@ -75,7 +78,7 @@ def add_api(app, store, providers, servers, instructions=None, oauth=None) -> No
 
     @app.exception_handler(ConfigError)
     async def refused(request, error):
-        return JSONResponse({"detail": str(error)}, status_code=400)
+        return JSONResponse({"detail": error.message}, status_code=400)
 
     def found(chat_id: str) -> dict:
         chat = store.chat(chat_id)
@@ -116,11 +119,14 @@ def add_api(app, store, providers, servers, instructions=None, oauth=None) -> No
 
     @app.put("/api/providers/{key}")
     async def save_provider(key: str, request: Request):
-        providers.save(key, await _body(request))
+        fields = await _body(request)
+        await _protect(request, fields, what="models")
+        providers.save(key, fields)
         return listing()
 
     @app.delete("/api/providers/{key}")
-    async def remove_provider(key: str):
+    async def remove_provider(key: str, request: Request):
+        await _protect(request, what="models")
         providers.remove(key)
         return listing()
 
@@ -189,7 +195,7 @@ def add_api(app, store, providers, servers, instructions=None, oauth=None) -> No
         try:
             server = servers.server(name)
         except ConfigError as error:
-            return {"status": {"state": "error", "detail": str(error)}}
+            return {"status": {"state": "error", "detail": error.message}}
         return {"status": await probe(server, oauth)}
 
     @app.post("/api/tools/{name}/signin")
@@ -220,7 +226,7 @@ def add_api(app, store, providers, servers, instructions=None, oauth=None) -> No
             data = await oauth.finish(str(request.url), _session_id(request))
             servers.signed_in_with_oauth(data["server"], data["url"])
         except ConfigError as error:
-            return HTMLResponse(f"<p>{html.escape(str(error))}</p>"
+            return HTMLResponse(f"<p>{html.escape(error.message)}</p>"
                                 "<p><a href='/client/'>Back to the assistant</a></p>", 400)
         return RedirectResponse("/client/?settings=tool-servers", status_code=303)
 
@@ -230,11 +236,14 @@ def add_api(app, store, providers, servers, instructions=None, oauth=None) -> No
 
     @app.put("/api/instructions")
     async def save_instructions(request: Request):
-        instructions.save(await _body(request))
+        fields = await _body(request)
+        await _protect(request, fields, what="instructions")
+        instructions.save(fields)
         return instructions.listing()
 
     @app.delete("/api/instructions")
-    async def reset_instructions():
+    async def reset_instructions(request: Request):
+        await _protect(request, what="instructions")
         instructions.reset()
         return instructions.listing()
 

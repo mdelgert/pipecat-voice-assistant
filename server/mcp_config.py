@@ -21,7 +21,14 @@ MAX_REVIEW = 4000  # arguments longer than this can't be reviewed, so are refuse
 
 
 class ConfigError(Exception):
-    """A problem in the settings, with a message that is safe to show."""
+    """A problem in the settings, with a message that is safe to show.
+
+    Answers carry `message`, the sentence written here, never the exception itself.
+    """
+
+    def __init__(self, message: str):
+        super().__init__(message)
+        self.message = message
 
 
 class SignInUnreachable(ConfigError):

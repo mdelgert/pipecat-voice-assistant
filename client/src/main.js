@@ -637,6 +637,8 @@ for (const tab of document.querySelectorAll("[role=tab]")) {
       other.setAttribute("aria-selected", String(other === tab));
       $(`tab-${other.dataset.tab}`).hidden = other !== tab;
     }
+    // The password that models, instructions and servers ask for from another device.
+    $("guarded").hidden = !["models", "tool-servers", "instructions"].includes(tab.dataset.tab);
   };
 }
 async function openSettings(tab) {
