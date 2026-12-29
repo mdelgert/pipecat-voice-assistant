@@ -1,0 +1,60 @@
+# The two-agent bug team from https://docs.docker.com/ai/docker-agent/, on local models.
+# Changed: the models, the search server's address, the working folder and the permissions.
+models:
+  local:
+    provider: ollama
+    model: "${env.OLLAMA_MODEL}"
+    base_url: "${env.OLLAMA_BASE_URL}"
+    thinking_budget: none
+    temperature: 0.2 # steadier tool use
+
+agents:
+  root:
+    model: local
+    description: >-
+      Bug investigator with a fixer. Finds and fixes bugs in the sample project it holds,
+      and runs its tests. Takes a few minutes.
+    instruction: |
+      Analyze error messages, stack traces, and code to find bug root causes.
+      Explain what's wrong and why it's happening.
+      Delegate fix implementation to the fixer agent.
+
+      The project is in /work. Read its files before you decide. You cannot change files
+      yourself: always hand the fix to the fixer with transfer_task, naming the file, the
+      cause and the expected behavior. Finish with a short summary: the cause, what the
+      fixer changed, and the test result it reported.
+    sub_agents: [fixer]
+    max_iterations: 20
+    toolsets:
+      - type: filesystem
+        tools: [read_file, read_multiple_files, list_directory, directory_tree, search_files_content]
+      - type: mcp
+        remote:
+          url: http://search:8000/mcp
+          transport_type: streamable
+        allow_private_ips: true # the lab's own network
+  fixer:
+    model: local
+    description: Fix implementer
+    instruction: |
+      Write fixes for bugs diagnosed by the investigator.
+      Make minimal, targeted changes and add tests to prevent regression.
+
+      The project is in /work. Run the tests with exactly `python3 -m unittest` and report
+      what they printed. If a command is refused, say so; do not look for a way around it.
+    max_iterations: 20
+    toolsets:
+      - type: filesystem
+      - type: shell
+
+# "restricted" refuses, without asking anyone, whatever is neither known to be safe nor
+# named here. So the fixer can edit and test, and cannot delete.
+runtime:
+  safety: restricted
+permissions:
+  allow:
+    - search
+    - fetch_content
+    - write_file
+    - edit_file
+    - "shell:cmd=python3 -m unittest*"

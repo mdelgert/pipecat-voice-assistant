@@ -1,0 +1,117 @@
+# Optional MCP test lab: Docker Agent with a local Ollama model, and MCP Everything.
+# Nothing here is started by the assistant. See README.md; use ./lab.sh.
+#
+# Agents get no Docker socket and no folder of this computer that they can write to.
+# Ports are published on 127.0.0.1 only.
+name: mcp-lab
+
+x-agent: &agent
+  restart: "no"
+  init: true
+  environment:
+    OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3.5:4b}
+    OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://ollama:11434/v1}
+    TELEMETRY_ENABLED: "false"
+    TZ: ${TZ:-UTC} # for "today"
+  networks: [agents]
+  extra_hosts:
+    - models.dev:127.0.0.1 # it asks there for prices; without internet that takes 30 s
+    - host.docker.internal:host-gateway # for an Ollama on this computer, see .env.example
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  mem_limit: 1g
+  pids_limit: 256
+
+services:
+  # Tool "web_research": answers from a live web search. Needs the internet.
+  research:
+    <<: *agent
+    profiles: [research]
+    image: docker/docker-agent:1.174.0
+    command: >-
+      serve mcp /agent.yaml --http --listen 0.0.0.0:8080 --tool-name web_research
+      --auth-token ${LAB_TOKEN:?run ./lab.sh, which makes .env}
+    volumes:
+      - ./research/agent.yaml:/agent.yaml:ro
+    ports:
+      - 127.0.0.1:${RESEARCH_PORT:-8101}:8080
+    depends_on: { search: { condition: service_healthy } }
+
+  # Tool "bug_team": an investigator that hands the fix to a fixer. Works on a copy of
+  # bug-team/sample inside its own container, which is thrown away with it.
+  bug-team:
+    <<: *agent
+    profiles: [bug-team]
+    build: ./bug-team
+    image: mcp-lab-bug-team
+    command: >-
+      serve mcp /agent.yaml --http --listen 0.0.0.0:8080 --agent root --tool-name bug_team
+      --auth-token ${LAB_TOKEN:?run ./lab.sh, which makes .env}
+    volumes:
+      - ./bug-team/agent.yaml:/agent.yaml:ro
+    ports:
+      - 127.0.0.1:${BUG_TEAM_PORT:-8102}:8080
+    depends_on: { search: { condition: service_healthy } }
+
+  # The image behind "ref: docker:duckduckgo", run as a server of its own: through that
+  # ref, Docker Agent would need the Docker socket to start it.
+  search:
+    profiles: [research, bug-team]
+    image: mcp/duckduckgo@sha256:5617c4c60f48f47556c0735de7a73f6abd731c132c65ec8c720b511819c9f88f
+    # Its own module, told one more name: it answers only to "localhost" otherwise (HTTP 421).
+    command:
+      - python
+      - -c
+      - |
+        from duckduckgo_mcp_server import server
+        server.mcp.settings.transport_security.allowed_hosts.append("search:8000")
+        server.main()
+      - --transport
+      - streamable-http
+      - --host
+      - 0.0.0.0
+    healthcheck: # the agents read its tools once, when they start
+      test: [CMD, python, -c, "import socket; socket.create_connection(('127.0.0.1', 8000), 2)"]
+      interval: 2s
+      retries: 30
+    init: true
+    networks: &both { agents: {}, internet: { gw_priority: 1 } }
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  # A model server of the lab's own, so that no firewall or Ollama setting has to change.
+  ollama:
+    profiles: [ollama]
+    image: ollama/ollama:0.40.26
+    environment:
+      OLLAMA_CONTEXT_LENGTH: ${OLLAMA_CONTEXT_LENGTH:-16384}
+    networks: *both
+    volumes:
+      - ollama:/root/.ollama
+    devices:
+      - nvidia.com/gpu=all # remove to use the processor instead, slowly
+
+  # The MCP project's test server: questions to the user, progress and slow calls.
+  everything:
+    profiles: [everything]
+    build:
+      context: https://github.com/modelcontextprotocol/servers.git#v2.10.0
+      dockerfile: src/everything/Dockerfile
+    image: mcp-everything-official:v2.10.0
+    command: streamableHttp
+    networks: [agents]
+    ports:
+      - 127.0.0.1:${EVERYTHING_PORT:-8103}:3001
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+networks:
+  agents: # containers here get no answers from the internet; ports still work
+    driver_opts:
+      com.docker.network.bridge.enable_ip_masquerade: "false"
+  internet: # the search tool, and Ollama to download its model
+
+volumes:
+  ollama:
