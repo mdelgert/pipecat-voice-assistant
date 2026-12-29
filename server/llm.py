@@ -146,7 +146,9 @@ async def test_provider(provider: Provider) -> dict:
     base = provider.base_url
     if provider.kind == "anthropic":
         url = f"{anthropic_base(base)}/v1/models?limit=100"
-        headers = {"x-api-key": provider.key, "anthropic-version": ANTHROPIC_VERSION}
+        headers = {"anthropic-version": ANTHROPIC_VERSION}
+        if provider.key:
+            headers["x-api-key"] = provider.key
     else:
         url = f"{base}/models"
         headers = {"authorization": f"Bearer {provider.key}"} if provider.key else {}
@@ -154,7 +156,8 @@ async def test_provider(provider: Provider) -> dict:
         async with httpx2.AsyncClient(trust_env=False, timeout=10) as http:
             response = await http.get(url, headers=headers)
         if response.status_code in (401, 403):
-            return {"ok": False, "detail": "The key was refused.", "models": []}
+            detail = "The key was refused." if provider.key else "This service needs an API key."
+            return {"ok": False, "detail": detail, "models": []}
         response.raise_for_status()
         models = sorted(str(m["id"]) for m in response.json()["data"])[:500]
     except (httpx2.HTTPError, ValueError, KeyError, TypeError) as error:

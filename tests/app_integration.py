@@ -264,8 +264,14 @@ def check_settings(folder: Path):
     assert not providers.save("mine", {"base_url": "http://localhost:1/v1", "model": "a",
                                        "off_machine": True}).local
     assert not providers.save("ollama", {"model": "big:cloud"}).local
-    assert not providers.save("mine", {"model": "b"}).local, "an edit keeps the consent flag"
+    assert not providers.save("mine", {"model": "b"}).local, "an edit keeps the remote mark"
     assert not providers.save("litellm", {"model": "m"}).local, "the proxy preset keeps it"
+    keyless = providers.save("keyless", {"base_url": "https://llm.example/v1", "model": "m"})
+    assert keyless.offered and not keyless.local, "a key is optional at an unknown address"
+    assert providers.save("two", {"base_url": "https://api.openai.com/v1", "model": "m"}
+                          ).problem == "No API key saved"
+    providers.remove("keyless")
+    providers.remove("two")
     assert providers.get("ollama").name == "Ollama"
     providers.save("ollama", {"name": "Ollama (this computer)"})
     assert providers.get("ollama").name == "Ollama", "the earlier name is shortened"
@@ -353,6 +359,9 @@ def check_api(folder: Path, port: int):
     client.put("/api/providers/fake", json={"key": "wrong"})
     assert client.post("/api/providers/fake/test", json={}).json()["detail"] == (
         "The key was refused.")
+    client.put("/api/providers/fake", json={"forget_key": True})
+    assert client.post("/api/providers/fake/test", json={}).json()["detail"] == (
+        "This service needs an API key.")
     client.put("/api/providers/claude2", json={**body, "kind": "anthropic",
                                                "base_url": f"http://127.0.0.1:{port}"})
     assert client.post("/api/providers/claude2/test", json={}).json()["ok"]
@@ -1009,7 +1018,7 @@ async def check_models(folder: Path, port: int):
     await worker.queue_frames([EndFrame()])
     await asyncio.wait_for(running, 20)
     assert len(fake_llm.Handler.seen) == before and not blocked
-    print("PASS  a session without consent sends the model nothing, however it is asked")
+    print("PASS  a blocked session sends the model nothing, however it is asked")
 
 
 if __name__ == "__main__":

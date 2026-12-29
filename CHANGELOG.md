@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- **Adding a model:** an API key is asked for only where one is needed. An endpoint
+  without one is ready as soon as it is saved, and one that wants a key says so.
+- **All of a service's models** are in an ordinary list, in the add form and in each
+  row. The old one showed only names matching the current model, and floated away
+  from its field when scrolled.
+- **Switching models** takes one step: the "Send this chat off this computer?" question
+  is gone, and the chat reconnects by itself. The banner naming where a remote model
+  sends the chat stays.
+- The name of a custom endpoint is optional; its host is used.
+
 ## 2.1.0 (2026-12-28)
 
 - **Settings no longer asks for the current password**, on any tab: being signed in

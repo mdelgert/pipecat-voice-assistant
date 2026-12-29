@@ -20,8 +20,11 @@ PROVIDER_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,31}")
 SERVER_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,39}")
 KINDS = ("openai", "anthropic")
 
+# Services known to refuse a request without a key. Any other address may need none.
+NEEDS_KEY = ("api.openai.com", "api.anthropic.com")
+
 # off_machine: a proxy at a local address may still send everything elsewhere, so a chat
-# with it needs consent. The page does not edit it; providers.json and this preset do.
+# with it is marked remote. The page does not edit it; providers.json and this preset do.
 PRESETS = {
     "ollama": {"name": "Ollama", "kind": "openai",
                "base_url": "http://127.0.0.1:11434/v1", "model": "qwen3.5:4b"},
@@ -122,7 +125,7 @@ class Provider:
 
     @property
     def local(self) -> bool:
-        """Whether chats go to it without asking: a local address, not marked off_machine."""
+        """Whether chats stay on this computer: a local address, not marked off_machine."""
         return (
             urlsplit(self.base_url).hostname in LOOPBACK
             and not self.off_machine
@@ -134,10 +137,14 @@ class Provider:
         return origin(self.base_url)
 
     @property
+    def needs_key(self) -> bool:
+        return urlsplit(self.base_url).hostname in NEEDS_KEY
+
+    @property
     def problem(self) -> str:
         if not self.model:
             return "No model chosen"
-        if not self.key and urlsplit(self.base_url).hostname not in LOOPBACK:
+        if not self.key and self.needs_key:
             return "No API key saved"
         return ""
 
@@ -146,6 +153,7 @@ class Provider:
             "id": self.id, "name": self.name, "kind": self.kind, "base_url": self.base_url,
             "model": self.model, "off_machine": self.off_machine, "has_key": bool(self.key),
             "local": self.local, "origin": self.origin, "problem": self.problem,
+            "needs_key": self.needs_key,
             "enabled": self.enabled, "offered": self.offered, "saved": self.saved,
             "builtin": self.id in PRESETS or self.id == "env",
         }

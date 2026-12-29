@@ -87,17 +87,17 @@ export function createSettings({ changed }) {
 
   /** The inputs for one model, and what they send to the server. */
   function modelFields(p, { custom, keyHint }) {
+    // The service's models once it has listed them; a text box before that, or for another.
+    const pick = el("select", { ariaLabel: "Model" });
     const inputs = {
       name: el("input", { value: p.name, maxLength: 200 }),
       kind: el("select", {}, new Option("OpenAI compatible", "openai"), new Option("Anthropic (Claude)", "anthropic")),
       url: el("input", { type: "url", value: p.base_url }),
-      model: el("input", { value: p.model, autocomplete: "off", placeholder: "Test to list models, or type a name" }),
+      model: el("input", { value: p.model, autocomplete: "off", placeholder: "Type a model name" }),
       key: el("input", { type: "password", autocomplete: "off",
         placeholder: p.has_key ? "Saved. Leave empty to keep it" : keyHint }),
     };
     inputs.kind.value = p.kind;
-    const models = el("datalist", { id: `models-${Math.random().toString(36).slice(2)}` });
-    inputs.model.setAttribute("list", models.id);
     const address = field("Address", inputs.url);
     const key = field("API key", inputs.key);
     const body = () => ({
@@ -109,16 +109,41 @@ export function createSettings({ changed }) {
       ...(custom ? [field("Name", inputs.name), field("Protocol", inputs.kind)] : []),
       address, key,
     ];
-    const model = [field("Model", inputs.model), models];
-    const offer = (names) => models.replaceChildren(...names.map((m) => new Option(m, m)));
+    const listed = field("Model", pick);
+    const typed = field("Model name", inputs.model);
+    listed.hidden = true;
+    pick.onchange = () => {
+      inputs.model.value = pick.value;
+      typed.hidden = !!pick.value;
+      if (!pick.value) inputs.model.focus();
+    };
+    const model = [listed, typed];
+    const offer = (names) => {
+      listed.hidden = !names.length;
+      typed.hidden = false;
+      if (!names.length) return;
+      const now = inputs.model.value.trim();
+      const all = now && !names.includes(now) ? [now, ...names] : names;
+      pick.replaceChildren(...all.map((m) => new Option(m, m)), new Option("Type a name…", ""));
+      const typing = document.activeElement === inputs.model;
+      pick.value = typing ? "" : now;
+      typed.hidden = !!pick.value;
+    };
     return { inputs, connection, model, body, offer };
   }
 
-  const test = (id) => api("POST", path("providers", id, "/test"), {});
+  const listings = new Map(); // id and address -> the models it listed
+  const listingKey = (id) => `${id} ${byId(id)?.base_url}`;
+  async function test(id) {
+    const key = listingKey(id);
+    const found = await api("POST", path("providers", id, "/test"), {});
+    listings.set(key, found.models);
+    return found;
+  }
 
   function modelCard(p, open) {
     const key = `model:${p.id}`;
-    const fields = modelFields(p, { custom: !p.builtin, keyHint: "None saved" });
+    const fields = modelFields(p, { custom: !p.builtin, keyHint: p.needs_key ? "None saved" : "None saved. Only if the service needs one" });
     const enabled = el("input", { type: "checkbox", checked: p.enabled });
     const result = el("p", { className: "hint", role: "status" });
     const show = (text, bad = false) => {
@@ -183,6 +208,14 @@ export function createSettings({ changed }) {
         }, { className: "remove" })),
       result);
     node.addEventListener("input", () => dirty.add(key));
+    // Opening a row lists its models, so they can be picked without pressing Test.
+    node.addEventListener("toggle", async () => {
+      if (!node.open || node.listed || (p.problem && p.model)) return;
+      node.listed = true;
+      const known = listings.get(listingKey(p.id));
+      const names = known?.length ? known : (await test(p.id).catch(() => ({ models: [] }))).models;
+      if (names.length) fields.offer(names); // else the box stays, and Test says why
+    });
     node.dataset.id = p.id;
     node.show = show;
     return node;
@@ -278,18 +311,21 @@ export function createSettings({ changed }) {
     };
     const fields = modelFields(
       { ...start, has_key: false, ...(source ? { name: `${source.name} 2`, model: "" } : {}) },
-      { custom, keyHint: source?.has_key ? `Uses the key saved for ${source.name}` : "" });
+      { custom, keyHint: source?.has_key ? `Uses the key saved for ${source.name}`
+        : start.needs_key ? "" : "Only if the service needs one" });
     const model = el("div", { hidden: true }, ...fields.model);
     const body = () => ({
       ...fields.body(),
       ...(custom ? {} : { name: start.name }),
-      off_machine: !!start.off_machine, // a proxy preset keeps asking for consent
+      off_machine: !!start.off_machine, // a proxy preset stays marked remote
       ...(source ? { key_from: source.id } : {}),
     });
     const connect = el("button", { type: "button", className: "primary", textContent: "Connect" });
     const save = el("button", { type: "button", textContent: "Save", hidden: true });
     connect.onclick = guard("p-result", async () => {
-      if (custom && !fields.inputs.name.value.trim()) throw new Error("Enter a name.");
+      if (custom && !fields.inputs.name.value.trim() && URL.canParse(fields.inputs.url.value)) {
+        fields.inputs.name.value = new URL(fields.inputs.url.value).hostname;
+      }
       const mine = adder;
       const id = mine.id ?? newId(type, fields.inputs.name.value);
       // Only a preset's own id brings its protocol with it.
@@ -307,8 +343,8 @@ export function createSettings({ changed }) {
       say("p-result", "Connecting…");
       const found = await test(id);
       if (adder !== mine) return;
-      fields.offer(found.models);
       if (!fields.inputs.model.value) fields.inputs.model.value = byId(id).model || found.models[0] || "";
+      fields.offer(found.models);
       model.hidden = save.hidden = false;
       connect.textContent = "Test again";
       connect.classList.remove("primary");
