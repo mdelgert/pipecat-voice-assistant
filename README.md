@@ -403,3 +403,21 @@ Copyright (c) 2026 Matthew Elgert. Licensed under the
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The Docker images also contain
 proprietary NVIDIA and Intel libraries, which their makers allow to be passed on under
 conditions: see the [license audit](compliance/AUDIT.md) before you redistribute one.
+
+### Licensing status
+
+As of 2026-12-29. This is a status note, not legal advice or a statement of full
+compliance. The [license audit](compliance/AUDIT.md) has the details and sources.
+
+- **Notices are being corrected.** Docker images published before 2.2.0 lacked license
+  notices they are required to carry. Images from 2.2.0 on are built with them, and the
+  older ones are being withdrawn.
+- **NVIDIA and Intel libraries:** their makers permit redistribution only on conditions,
+  which also apply to anyone who passes an image on.
+- **Under investigation:** GPL code by other authors (Phonemizer, eSpeak NG, x264, x265)
+  runs in the same process as those proprietary libraries. Whether the GPL allows
+  distributing that combination is an open question. No violation on this point has been
+  established, and neither has clear permission.
+
+We are continuing the research, and will change what is distributed, or how, if the
+evidence calls for it.

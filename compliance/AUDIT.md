@@ -30,9 +30,9 @@ say. The items marked **Lawyer** need one before they are settled.
 
 ### The simplest compliant release
 
-1. Merge this change and publish a new release. The build stops if a notice is missing.
-2. With the owner's approval, remove the older tags from ghcr.io. Every tag there today
-   was built without the notices.
+1. Publish release 2.2.0 from this change. The build stops if a notice is missing.
+2. Remove the older builds from ghcr.io, once 2.2.0 is checked. All of them were built
+   without the notices.
 3. Optional, the owner's decision: add a GPL section 7 permission to this project's own
    code (finding 1). It costs nothing and settles the question for that code.
 
@@ -112,7 +112,7 @@ changes the terms of the project.
 a PyAV without x264 and x265, or have the container fetch CUDA on first start (the AMD
 image would still hold MKL). cuDNN also looks unused: CTranslate2 is built with
 `WITH_CUDNN=OFF` and does not mention it. Removing it saves 1.1 GB and one agreement. None
-of this was tried.
+of this was tried. The question stays open and under investigation: the README says so too.
 
 ### 2. Intel MKL inside CTranslate2 — medium — same open question as finding 1
 
@@ -189,12 +189,13 @@ notices, and `swagger-ui-bundle.js` pointed to a file that was not there.
 
 `publish.yml` pushes on each version tag and on manual runs from `master`. The registry
 held four builds for each kind of card when this was checked: `2.1.0`, `latest`, and two
-others tagged by commit. No build step in any of the eight copies the notices. There is no
+others tagged by commit. No build step in any of the eight copies the notices. A fifth
+pair, from `f22a085`, was published later that day with the same fault. There is no
 `2.0.0` image. Any build made before this change is merged has the same fault.
 
 This change adds everything above, and an image is no longer pushed if one is missing.
-**Still to do:** publish a new release, then remove the older tags, with the owner's
-approval. GPL-3.0 section 8 restores the rights of someone who stops a violation, subject
+The owner has approved publishing 2.2.0 with the notices and then removing every older
+build. GPL-3.0 section 8 restores the rights of someone who stops a violation, subject
 to its time limits.
 
 ### 6. Where Kokoro's training data came from — medium — Lawyer, for commercial use

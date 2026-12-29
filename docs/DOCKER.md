@@ -57,7 +57,7 @@ volumes stay, and a replaced `compose.yaml` is kept as `compose.yaml.bak`. Run
 | `--yes` | Answer yes to every question |
 | `--port N` | The port (default 7860, or the next free one) |
 | `--amd`, `--nvidia` | The card to use, instead of the one found |
-| `--tag 2.1.0` | A version instead of `latest`; it stays on later runs |
+| `--tag 2.2.0` | A version instead of `latest`; it stays on later runs |
 | `--ollama`, `--no-ollama` | Run Ollama in a container; or set up no language model |
 | `--llm-url URL`, `--llm-model NAME` | Use another model server; or another Ollama model |
 | `--no-open` | Do not open the page |

@@ -1,10 +1,12 @@
 # Changelog
 
-## Unreleased
+## 2.2.0 (2026-12-29)
 
 - **Licenses:** a full [audit](compliance/AUDIT.md), complete third-party notices and an
   SBOM. The Docker images and the web page now carry the license texts they lacked. CI
-  checks licenses on each pull request, in each image and weekly.
+  checks licenses on each pull request, in each image and weekly. Images from before 2.2.0
+  lack required notices and are being withdrawn: use 2.2.0 or newer. See the
+  [licensing status](README.md#licensing-status).
 - **A voice connection that is never made** no longer leaves its session and network
   sockets open: it is given 60 seconds, then both are closed. A session that ends also
   always closes its connection.

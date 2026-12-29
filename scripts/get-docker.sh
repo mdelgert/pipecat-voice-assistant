@@ -24,7 +24,7 @@ Options, after a -- on the one-line command:
   --no-ollama      do not set up a language model; add one in Settings
   --llm-url URL    use this OpenAI-compatible model server instead
   --llm-model NAME its model, or another Ollama model
-  --tag TAG        an image version such as 2.1.0 (default latest)
+  --tag TAG        an image version such as 2.2.0 (default latest)
   --no-pull        use the image already on this computer
   --no-open        do not open the page at the end
 VOICE_DOCKER_DIR chooses the folder (default ~/pipecat-voice-assistant-docker);
