@@ -5,6 +5,9 @@
 - **One command to install** (`scripts/get-docker.sh`): it finds an NVIDIA or AMD card,
   offers to install Docker and NVIDIA's toolkit, sets up a language model, takes a free
   port and opens the page. New options: `--yes`, `--nvidia`, `--no-ollama`, `--no-open`.
+- **Windows:** one PowerShell command (`scripts/get-windows.ps1`) sets the app up in an
+  Ubuntu of its own in WSL 2, with shortcuts to start and stop it. NVIDIA only. See
+  [Windows](docs/WINDOWS.md).
 - **AMD:** Ollama can run in a container (`ollama` profile in `compose.amd.yaml`), so
   `--llm-url` is no longer required.
 - **A clock is included:** without an `mcp.json`, one is made with the `time` MCP

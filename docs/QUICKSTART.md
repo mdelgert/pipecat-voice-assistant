@@ -7,6 +7,8 @@ the page ([details](DOCKER.md#install-from-the-published-image)):
 bash -c "$(curl -fsSL https://raw.githubusercontent.com/mdelgert/pipecat-voice-assistant/master/scripts/get-docker.sh)"
 ```
 
+On Windows with an NVIDIA card, see [Windows](WINDOWS.md).
+
 This page is the command reference for a copy of the source code. Two ways to run it. They keep **separate** settings and chats, and two copies need
 two ports. Both need Linux, an NVIDIA GPU and driver, and a language model (Ollama
 by default). For an AMD GPU, use [Docker with `compose.amd.yaml`](DOCKER.md#amd-rocm).

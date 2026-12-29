@@ -259,6 +259,11 @@ check "--no-open opens nothing" 'sleep 1; ! grep -q xdg-open "$LOG"'
 bare; card 0x10de; fresh_install --yes; code=$?
 check "a missing NVIDIA driver is explained, not installed" \
   '((code == 1)) && grep -q "driver is not working" "$work/new.log" && ! grep -q "toolkit" "$LOG"'
+bare; card; put uname '[[ $1 == -s ]] && echo Linux || echo 6.6.0-microsoft-standard-WSL2'; fresh_install --yes --nvidia; code=$?
+check "in WSL the driver comes from Windows" \
+  '((code == 1)) && grep -q "comes from Windows" "$work/new.log" && ! grep -q ubuntu-drivers "$work/new.log"'
+bare; card 0x1002; VOICE_WINDOWS=1 fresh_install --yes; code=$?
+check "the Windows installer says the last words itself" '((code == 0)) && ! grep -q "Ready:" "$work/new.log"'
 bare; card 0x1002; echo 'ID=ubuntu' >"$sys/etc/os-release"; rm "$fresh/pacman"; fresh_install --yes; code=$?
 check "Ubuntu gets Docker from Docker's script" '((code == 0)) && grep -q "sudo sh " "$LOG"'
 bare; card 0x1002; echo 'ID=other' >"$sys/etc/os-release"; rm "$fresh/pacman"; fresh_install --yes; code=$?
