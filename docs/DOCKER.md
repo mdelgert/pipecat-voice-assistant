@@ -5,7 +5,7 @@ There are two images, built from the same code:
 | GPU | Dockerfile | Compose file | Language model | Tested |
 |---|---|---|---|---|
 | NVIDIA | `Dockerfile` | `compose.yaml` | Ollama by default | Yes, RTX 5080 |
-| AMD | `Dockerfile.amd` | `compose.amd.yaml` | Your own OpenAI-compatible server | **Build and CPU checks only** |
+| AMD | `Dockerfile.amd` | `compose.amd.yaml` | Your own OpenAI-compatible server | Yes, Radeon AI PRO R9700 |
 
 For AMD, go to [AMD (ROCm)](#amd-rocm). The sections before it are for NVIDIA,
 though the everyday commands, settings, volumes and networking apply to both (add
@@ -144,10 +144,13 @@ To reach it from other devices, including through a proxy on another machine, se
 
 - Linux with the `amdgpu` kernel driver, so that `/dev/kfd` and `/dev/dri` exist.
   ROCm itself is inside the image; the NVIDIA Container Toolkit is not used.
+- A card CTranslate2's ROCm build has code for. Only the Radeon AI PRO R9700
+  (`gfx1201`) has been tried. Speech recognition took about 2.7 GiB of its memory.
 - Docker with Compose v2, and about 17 GB of disk for the image plus 1.9 GB for
   the speech models.
 - An OpenAI-compatible language model server, for example Strata. It must support
-  tool calling for MCP servers to work. There is no Ollama profile in this file.
+  tool calling for MCP servers to work. Ollama on this computer works too, at
+  `http://127.0.0.1:11434/v1`; this file has no Ollama container.
 
 ### Install
 
@@ -155,11 +158,13 @@ Put these in `.env` beside `compose.amd.yaml`:
 
 ```
 RENDER_GID=<the number from: getent group render>
+VIDEO_GID=<the number from: getent group video>
 LLM_BASE_URL=http://127.0.0.1:<your server's port>/v1
 LLM_MODEL=<the model name it serves>
 ```
 
-`VIDEO_GID` (default 44) can be set the same way. A server on another machine
+`VIDEO_GID` defaults to 44, which is right on Debian and Ubuntu but not on Arch.
+`get-docker.sh --amd` fills in both numbers. A server on another machine
 needs `https`, and `LLM_API_KEY` if it wants one. A server on this computer is
 sent `reasoning_effort: none`; if yours rejects that, add an empty
 `LLM_REASONING_EFFORT=` line.
@@ -173,7 +178,7 @@ docker compose -f compose.amd.yaml logs -f voice
 
 | Part | NVIDIA image | AMD image |
 |---|---|---|
-| Speech recognition (faster-whisper) | GPU, CTranslate2 from `uv.lock` with CUDA libraries | GPU, official ROCm CTranslate2 4.8.0 wheel on ROCm 7.2.4 |
+| Speech recognition (faster-whisper) | GPU, CTranslate2 from `uv.lock` with CUDA libraries | GPU, official ROCm CTranslate2 4.9.5 wheel on ROCm 7.2.4 |
 | Speech (Kokoro) | CPU | CPU |
 | Voice and turn detection | CPU | CPU |
 | Language model | Ollama or any provider | Any OpenAI-compatible server |
@@ -189,14 +194,28 @@ image, and how Docker passes the GPU in. The CUDA libraries (`nvidia-cublas`,
 libraries and NIM services. This app does not use NIM. `./install.sh` and
 `scripts/preflight.sh` check for NVIDIA, so on AMD use this image.
 
-### Checked and not checked
+### Tested on a Radeon AI PRO R9700
 
-On a computer **without an AMD GPU**, the image builds, the ROCm CTranslate2
-loads with no missing libraries, the app's modules import, Kokoro produces audio
-on the CPU, and startup stops at `no ROCm-capable device`. The 4.8.0 wheel
-contains code for `gfx1201` (Radeon AI PRO R9700), but its documentation lists
-only RX 6000 and 7000 series cards. **Speech recognition on an AMD GPU, the
-`int8_float16` setting there, and a spoken conversation have not been run.**
+One computer (Arch Linux, kernel 7.3), 2026-12-28, with `compose.amd.yaml` and
+Whisper `large-v3-turbo` as `int8_float16`:
+
+| | CTranslate2 4.9.5 (this Dockerfile) | 4.8.0 (images up to 2.1.0) |
+|---|---|---|
+| Load the models | 4.0 s | 4.2 s |
+| Transcribe 2 to 4 s of speech, median of 40 | 169 ms | 242 ms |
+| Longest of the 40 | 229–279 ms (two runs) | 287 ms |
+| GPU memory at peak | 2.7 GiB | 1.6 GiB |
+
+All 40 were right in each run. Repeat it with
+[`tests/gpu_speech.py`](../tests/gpu_speech.py), which gives the command.
+
+A spoken conversation also worked, with a synthetic voice in Chrome and
+`qwen3.5:4b` in Ollama on the same card: five requests, each understood and
+answered, the last one interrupting a reply. Replies were heard 1.2 to 1.4 s after
+a short question (one run).
+
+Not tried: any other AMD card, a real microphone, `get-docker.sh --amd` on this
+card, and voice from another device.
 
 To use another CTranslate2 release, change both `CT2_VERSION` and `CT2_SHA256` in
 `Dockerfile.amd`.

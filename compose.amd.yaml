@@ -18,7 +18,7 @@ services:
       - /dev/kfd
       - /dev/dri
     group_add: # the groups that own those devices on this computer
-      - ${VIDEO_GID:-44}
+      - ${VIDEO_GID:-44} # "getent group video"; 44 is Debian and Ubuntu's
       - ${RENDER_GID:?set RENDER_GID in .env, from "getent group render"}
     environment: # from your shell or a .env file beside this one; unset keeps the default
       PORT: ${PORT:-7860}

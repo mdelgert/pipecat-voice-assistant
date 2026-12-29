@@ -57,16 +57,16 @@ by default, the language model all run on your own GPU.
 The calendar and weather tools shown are demo MCP servers; none are included.
 
 Built with [Pipecat](https://github.com/pipecat-ai/pipecat) for Omarchy (Arch
-Linux) with an NVIDIA GPU. Tested on an RTX 5080 (16 GB). An AMD Docker image
-exists but has not been tried on an AMD GPU.
+Linux) with an NVIDIA GPU. Tested on an RTX 5080 (16 GB). On AMD it
+runs in Docker, tested on a Radeon AI PRO R9700 (32 GB).
 
 ## Requirements
 
 - Omarchy (Arch Linux). [Docker](docs/DOCKER.md) needs Linux; for NVIDIA also the
   NVIDIA Container Toolkit.
 - A GPU for speech recognition: NVIDIA with a working driver, or AMD through
-  [Docker only](docs/DOCKER.md#amd-rocm) (`Dockerfile.amd`, not yet tried on an
-  AMD GPU). The figures below are NVIDIA's.
+  [Docker only](docs/DOCKER.md#amd-rocm). The figures below are NVIDIA's; speech
+  took about 2.7 GiB on the R9700.
 - GPU memory: **7000 MiB** with the default local model, or **2000 MiB** with
   `LLM_BASE_URL` set to another model server. Less is untested;
   `scripts/preflight.sh` warns about it. Speech alone used about 1.1 GB.
@@ -107,8 +107,8 @@ It pulls a prebuilt image from
 and starts it from `~/pipecat-voice-assistant-docker`; nothing is built here. It
 needs Docker with Compose v2 and, for NVIDIA, the NVIDIA Container Toolkit. The
 language model is Ollama on this computer; without one, add `-- --ollama` to run it
-in a container too. `--port N`, `--tag 2.1.0` and `--amd` (not yet tried on an AMD
-GPU) are also options: see [docs/DOCKER.md](docs/DOCKER.md).
+in a container too. `--port N`, `--tag 2.1.0` and `--amd` (for an AMD GPU)
+are also options: see [docs/DOCKER.md](docs/DOCKER.md).
 
 ## Run
 
