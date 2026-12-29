@@ -1,0 +1,4540 @@
+{
+  "$schema": "http://cyclonedx.org/schema/bom-1.6.schema.json",
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "version": 1,
+  "metadata": {
+    "tools": {
+      "components": [
+        {
+          "type": "application",
+          "author": "anchore",
+          "name": "syft",
+          "version": "1.58.0"
+        }
+      ]
+    },
+    "component": {
+      "bom-ref": "dfcd457ff0b35452",
+      "type": "file",
+      "name": "pipecat-voice-assistant"
+    }
+  },
+  "components": [
+    {
+      "bom-ref": "pkg:npm/%40babel/runtime@7.29.20?package-id=60ac72acf5f6e3a3",
+      "type": "library",
+      "name": "@babel/runtime",
+      "version": "7.29.20",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40babel/runtime@7.29.20"
+    },
+    {
+      "bom-ref": "pkg:npm/%40daily-co/daily-js@0.96.0?package-id=4f723b6e23cc743d",
+      "type": "library",
+      "name": "@daily-co/daily-js",
+      "version": "0.96.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-2-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40daily-co/daily-js@0.96.0"
+    },
+    {
+      "bom-ref": "pkg:npm/%40pipecat-ai/client-js@1.20.0?package-id=8d10fa4106b3d434",
+      "type": "library",
+      "name": "@pipecat-ai/client-js",
+      "version": "1.20.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-2-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40pipecat-ai/client-js@1.20.0"
+    },
+    {
+      "bom-ref": "pkg:npm/%40pipecat-ai/small-webrtc-transport@1.12.1?package-id=76978165902864dd",
+      "type": "library",
+      "name": "@pipecat-ai/small-webrtc-transport",
+      "version": "1.12.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-2-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40pipecat-ai/small-webrtc-transport@1.12.1"
+    },
+    {
+      "bom-ref": "pkg:npm/%40scarf/scarf@1.4.0?package-id=0bacb69282abea60",
+      "type": "library",
+      "name": "@scarf/scarf",
+      "version": "1.4.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40scarf/scarf@1.4.0"
+    },
+    {
+      "bom-ref": "pkg:npm/%40sentry-internal/browser-utils@8.55.2?package-id=b19cecb27c79057c",
+      "type": "library",
+      "name": "@sentry-internal/browser-utils",
+      "version": "8.55.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40sentry-internal/browser-utils@8.55.2"
+    },
+    {
+      "bom-ref": "pkg:npm/%40sentry-internal/feedback@8.55.2?package-id=e1cfebeb3442108e",
+      "type": "library",
+      "name": "@sentry-internal/feedback",
+      "version": "8.55.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40sentry-internal/feedback@8.55.2"
+    },
+    {
+      "bom-ref": "pkg:npm/%40sentry-internal/replay@8.55.2?package-id=dd6afd8d85f090ec",
+      "type": "library",
+      "name": "@sentry-internal/replay",
+      "version": "8.55.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40sentry-internal/replay@8.55.2"
+    },
+    {
+      "bom-ref": "pkg:npm/%40sentry-internal/replay-canvas@8.55.2?package-id=4ff027a9d7b8a951",
+      "type": "library",
+      "name": "@sentry-internal/replay-canvas",
+      "version": "8.55.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40sentry-internal/replay-canvas@8.55.2"
+    },
+    {
+      "bom-ref": "pkg:npm/%40sentry/browser@8.55.2?package-id=3d02b48ee0a0792c",
+      "type": "library",
+      "name": "@sentry/browser",
+      "version": "8.55.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40sentry/browser@8.55.2"
+    },
+    {
+      "bom-ref": "pkg:npm/%40sentry/core@8.55.2?package-id=2ccf3af51a096c13",
+      "type": "library",
+      "name": "@sentry/core",
+      "version": "8.55.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40sentry/core@8.55.2"
+    },
+    {
+      "bom-ref": "pkg:npm/%40types/events@3.0.3?package-id=90796948e434abcb",
+      "type": "library",
+      "name": "@types/events",
+      "version": "3.0.3",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40types/events@3.0.3"
+    },
+    {
+      "type": "library",
+      "bom-ref": "curated:SVT-AV1@4.3.0",
+      "name": "SVT-AV1",
+      "version": "4.3.0",
+      "licenses": [
+        {
+          "expression": "BSD-3-Clause-Clear"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://gitlab.com/AOMediaCodec/SVT-AV1/-/archive/v4.3.0/SVT-AV1-v4.3.0.tar.bz2"
+        }
+      ],
+      "properties": [
+        {
+          "name": "pva:ships-in",
+          "value": "images"
+        },
+        {
+          "name": "pva:bundled-by",
+          "value": "av@19.1.0"
+        },
+        {
+          "name": "pva:license-text",
+          "value": "compliance/licenses/svt-av1.txt, compliance/licenses/svt-av1-PATENTS.txt"
+        }
+      ]
+    },
+    {
+      "bom-ref": "pkg:pypi/agent-detector@2.0.0?package-id=7787af5f81405662",
+      "type": "library",
+      "name": "agent-detector",
+      "version": "2.0.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/agent-detector@2.0.0"
+    },
+    {
+      "bom-ref": "pkg:pypi/aiofiles@25.1.0?package-id=740582b2c0c019c8",
+      "type": "library",
+      "name": "aiofiles",
+      "version": "25.1.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/aiofiles@25.1.0"
+    },
+    {
+      "bom-ref": "pkg:pypi/aiohappyeyeballs@2.7.1?package-id=17da2e77d76be2c1",
+      "type": "library",
+      "name": "aiohappyeyeballs",
+      "version": "2.7.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "PSF-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/aiohappyeyeballs@2.7.1"
+    },
+    {
+      "bom-ref": "pkg:pypi/aiohttp@3.14.5?package-id=0a7c9c46d95edc23",
+      "type": "library",
+      "name": "aiohttp",
+      "version": "3.14.5",
+      "licenses": [
+        {
+          "expression": "Apache-2.0 AND MIT"
+        }
+      ],
+      "purl": "pkg:pypi/aiohttp@3.14.5"
+    },
+    {
+      "bom-ref": "pkg:pypi/aioice@0.15.1?package-id=a7109d979a3d6564",
+      "type": "library",
+      "name": "aioice",
+      "version": "0.15.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/aioice@0.15.1"
+    },
+    {
+      "bom-ref": "pkg:pypi/aiortc@1.18.0?package-id=6a4765d70849f8a6",
+      "type": "library",
+      "name": "aiortc",
+      "version": "1.18.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/aiortc@1.18.0"
+    },
+    {
+      "bom-ref": "pkg:pypi/aiosignal@1.4.0?package-id=f2512e03e3703fda",
+      "type": "library",
+      "name": "aiosignal",
+      "version": "1.4.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/aiosignal@1.4.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "curated:alsa-lib@1.2.16.1",
+      "name": "alsa-lib",
+      "version": "1.2.16.1",
+      "licenses": [
+        {
+          "expression": "LGPL-2.1-or-later"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://www.alsa-project.org/files/pub/lib/alsa-lib-1.2.16.1.tar.bz2"
+        }
+      ],
+      "properties": [
+        {
+          "name": "pva:ships-in",
+          "value": "images"
+        },
+        {
+          "name": "pva:bundled-by",
+          "value": "av@19.1.0"
+        },
+        {
+          "name": "pva:license-text",
+          "value": "compliance/licenses/LGPL-2.1.txt"
+        }
+      ]
+    },
+    {
+      "bom-ref": "pkg:pypi/annotated-doc@0.0.7?package-id=854a897da24f3faf",
+      "type": "library",
+      "name": "annotated-doc",
+      "version": "0.0.7",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/annotated-doc@0.0.7"
+    },
+    {
+      "bom-ref": "pkg:pypi/annotated-types@0.8.0?package-id=4387ff06e911c93d",
+      "type": "library",
+      "name": "annotated-types",
+      "version": "0.8.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/annotated-types@0.8.0"
+    },
+    {
+      "bom-ref": "pkg:pypi/anthropic@1.17.0?package-id=063b3429c2e36e37",
+      "type": "library",
+      "name": "anthropic",
+      "version": "1.17.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/anthropic@1.17.0"
+    },
+    {
+      "bom-ref": "pkg:pypi/anyio@4.16.0?package-id=01435411f056bbe5",
+      "type": "library",
+      "name": "anyio",
+      "version": "4.16.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/anyio@4.16.0"
+    },
+    {
+      "bom-ref": "pkg:pypi/argon2-cffi@25.1.0?package-id=94396bb1b0f8d2ee",
+      "type": "library",
+      "name": "argon2-cffi",
+      "version": "25.1.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/argon2-cffi@25.1.0"
+    },
+    {
+      "bom-ref": "pkg:pypi/argon2-cffi-bindings@26.2.0?package-id=a8f9cbcdd24ba10e",
+      "type": "library",
+      "name": "argon2-cffi-bindings",
+      "version": "26.2.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/argon2-cffi-bindings@26.2.0"
+    },
+    {
+      "bom-ref": "pkg:pypi/attrs@26.1.0?package-id=73cd2253da87d632",
+      "type": "library",
+      "name": "attrs",
+      "version": "26.1.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/attrs@26.1.0"
+    },
+    {
+      "bom-ref": "pkg:pypi/av@18.1.1?package-id=b7eafd565353aeba",
+      "type": "library",
+      "name": "av",
+      "version": "18.1.1",
+      "licenses": [
+        {
+          "expression": "BSD-3-Clause AND GPL-3.0-or-later"
+        }
+      ],
+      "purl": "pkg:pypi/av@18.1.1"
+    },
+    {
+      "bom-ref": "pkg:pypi/av@19.1.0?package-id=820ebd5d037954e2",
+      "type": "library",
+      "name": "av",
+      "version": "19.1.0",
+      "licenses": [
+        {
+          "expression": "BSD-3-Clause AND GPL-3.0-or-later"
+        }
+      ],
+      "purl": "pkg:pypi/av@19.1.0"
+    },
+    {
+      "bom-ref": "pkg:npm/bowser@2.15.1?package-id=4df6aa7a93c9c695",
+      "type": "library",
+      "name": "bowser",
+      "version": "2.15.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/bowser@2.15.1"
+    },
+    {
+      "bom-ref": "pkg:pypi/certifi@2026.11.20?package-id=247fcdbe3ca1050b",
+      "type": "library",
+      "name": "certifi",
+      "version": "2026.11.20",
+      "licenses": [
+        {
+          "license": {
+            "id": "MPL-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/certifi@2026.11.20"
+    },
+    {
+      "bom-ref": "pkg:pypi/cffi@2.1.1?package-id=ff22b74bb8d27167",
+      "type": "library",
+      "name": "cffi",
+      "version": "2.1.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT-0"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/cffi@2.1.1"
+    },
+    {
+      "bom-ref": "pkg:pypi/charset-normalizer@3.5.3?package-id=8b55c26a24d162ba",
+      "type": "library",
+      "name": "charset-normalizer",
+      "version": "3.5.3",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/charset-normalizer@3.5.3"
+    },
+    {
+      "bom-ref": "pkg:pypi/click@8.5.1?package-id=d1cf5604eee4af8b",
+      "type": "library",
+      "name": "click",
+      "version": "8.5.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/click@8.5.1"
+    },
+    {
+      "bom-ref": "pkg:npm/clone-deep@4.0.1?package-id=344d51dba07e6ebf",
+      "type": "library",
+      "name": "clone-deep",
+      "version": "4.0.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/clone-deep@4.0.1"
+    },
+    {
+      "bom-ref": "pkg:pypi/cloudpickle@3.1.3?package-id=ec9238220bf05d74",
+      "type": "library",
+      "name": "cloudpickle",
+      "version": "3.1.3",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/cloudpickle@3.1.3"
+    },
+    {
+      "bom-ref": "pkg:pypi/colorama@0.4.6?package-id=0e4f65c6a179c0f1",
+      "type": "library",
+      "name": "colorama",
+      "version": "0.4.6",
+      "purl": "pkg:pypi/colorama@0.4.6",
+      "licenses": [
+        {
+          "expression": "BSD-3-Clause"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "curated:cpu_features@bundled",
+      "name": "cpu_features",
+      "version": "bundled",
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://github.com/google/cpu_features"
+        }
+      ],
+      "properties": [
+        {
+          "name": "pva:ships-in",
+          "value": "images"
+        },
+        {
+          "name": "pva:bundled-by",
+          "value": "ctranslate2@4.9.5"
+        },
+        {
+          "name": "pva:license-text",
+          "value": "compliance/licenses/cpu_features.txt"
+        }
+      ]
+    },
+    {
+      "bom-ref": "pkg:pypi/cryptography@51.0.1?package-id=fd32f29c313a3913",
+      "type": "library",
+      "name": "cryptography",
+      "version": "51.0.1",
+      "licenses": [
+        {
+          "expression": "Apache-2.0 OR BSD-3-Clause"
+        }
+      ],
+      "purl": "pkg:pypi/cryptography@51.0.1"
+    },
+    {
+      "bom-ref": "pkg:pypi/ctranslate2@4.9.5?package-id=e7264f1fdd775ede",
+      "type": "library",
+      "name": "ctranslate2",
+      "version": "4.9.5",
+      "licenses": [
+        {
+          "expression": "MIT AND Apache-2.0 AND LicenseRef-Intel-Simplified AND LicenseRef-NVIDIA-Proprietary"
+        }
+      ],
+      "purl": "pkg:pypi/ctranslate2@4.9.5"
+    },
+    {
+      "type": "library",
+      "bom-ref": "curated:cuda-cudart-static@12.8.90",
+      "name": "cuda-cudart-static",
+      "version": "12.8.90",
+      "licenses": [
+        {
+          "expression": "LicenseRef-NVIDIA-Proprietary"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://docs.nvidia.com/cuda/eula/"
+        }
+      ],
+      "properties": [
+        {
+          "name": "pva:ships-in",
+          "value": "docker-cuda"
+        },
+        {
+          "name": "pva:bundled-by",
+          "value": "ctranslate2@4.9.5"
+        },
+        {
+          "name": "pva:license-text",
+          "value": "license files of the nvidia-* wheels"
+        },
+        {
+          "name": "pva:note",
+          "value": "Linked statically. AUDIT.md, finding 1."
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "curated:dav1d@1.6.0",
+      "name": "dav1d",
+      "version": "1.6.0",
+      "licenses": [
+        {
+          "expression": "BSD-2-Clause"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://code.videolan.org/videolan/dav1d/-/archive/1.6.0/dav1d-1.6.0.tar.bz2"
+        }
+      ],
+      "properties": [
+        {
+          "name": "pva:ships-in",
+          "value": "images"
+        },
+        {
+          "name": "pva:bundled-by",
+          "value": "av@19.1.0"
+        },
+        {
+          "name": "pva:license-text",
+          "value": "compliance/licenses/dav1d.txt"
+        }
+      ]
+    },
+    {
+      "bom-ref": "pkg:npm/dequal@2.0.3?package-id=1e8bfdba129f1086",
+      "type": "library",
+      "name": "dequal",
+      "version": "2.0.3",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/dequal@2.0.3"
+    },
+    {
+      "bom-ref": "pkg:pypi/detect-installer@0.2.1?package-id=0cdb601f00218ca7",
+      "type": "library",
+      "name": "detect-installer",
+      "version": "0.2.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "0BSD"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/detect-installer@0.2.1"
+    },
+    {
+      "bom-ref": "pkg:pypi/dlinfo@2.0.0?package-id=3c0db0b77f42b1e2",
+      "type": "library",
+      "name": "dlinfo",
+      "version": "2.0.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/dlinfo@2.0.0"
+    },
+    {
+      "bom-ref": "pkg:pypi/dnspython@2.9.2?package-id=c684e49d0ad23f4f",
+      "type": "library",
+      "name": "dnspython",
+      "version": "2.9.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "ISC"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/dnspython@2.9.2"
+    },
+    {
+      "bom-ref": "pkg:pypi/docopt@0.6.2?package-id=ae5b7c6dc1994cb6",
+      "type": "library",
+      "name": "docopt",
+      "version": "0.6.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/docopt@0.6.2"
+    },
+    {
+      "bom-ref": "pkg:pypi/docstring-parser@0.18.0?package-id=df2ef0797b5d2ee7",
+      "type": "library",
+      "name": "docstring-parser",
+      "version": "0.18.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/docstring-parser@0.18.0"
+    },
+    {
+      "bom-ref": "pkg:pypi/email-validator@2.4.0?package-id=94157492e1ba782e",
+      "type": "library",
+      "name": "email-validator",
+      "version": "2.4.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "Unlicense"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/email-validator@2.4.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "curated:espeak-ng@1.52.0",
+      "name": "espeak-ng",
+      "version": "1.52.0",
+      "licenses": [
+        {
+          "expression": "GPL-3.0-or-later"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://github.com/espeak-ng/espeak-ng/tree/1.52.0"
+        }
+      ],
+      "properties": [
+        {
+          "name": "pva:ships-in",
+          "value": "images"
+        },
+        {
+          "name": "pva:bundled-by",
+          "value": "espeakng-loader@0.2.4"
+        },
+        {
+          "name": "pva:license-text",
+          "value": "LICENSE"
+        },
+        {
+          "name": "pva:watch",
+          "value": "github:espeak-ng/espeak-ng=GPL-3.0"
+        }
+      ]
+    },
+    {
+      "bom-ref": "pkg:pypi/espeakng-loader@0.2.4?package-id=665813cf77c623e6",
+      "type": "library",
+      "name": "espeakng-loader",
+      "version": "0.2.4",
+      "purl": "pkg:pypi/espeakng-loader@0.2.4",
+      "licenses": [
+        {
+          "expression": "MIT AND GPL-3.0-or-later"
+        }
+      ]
+    },
+    {
+      "bom-ref": "pkg:npm/events@3.3.0?package-id=30fa0c37420a5c76",
+      "type": "library",
+      "name": "events",
+      "version": "3.3.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/events@3.3.0"
+    },
+    {
+      "bom-ref": "pkg:pypi/fastapi@0.168.5?package-id=eac9891181749029",
+      "type": "library",
+      "name": "fastapi",
+      "version": "0.168.5",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/fastapi@0.168.5"
+    },
+    {
+      "bom-ref": "pkg:pypi/fastapi-cli@0.0.35?package-id=70d340b80af8d0b4",
+      "type": "library",
+      "name": "fastapi-cli",
+      "version": "0.0.35",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/fastapi-cli@0.0.35"
+    },
+    {
+      "bom-ref": "pkg:pypi/fastapi-cloud-cli@0.29.3?package-id=c826d12b5edebb2e",
+      "type": "library",
+      "name": "fastapi-cloud-cli",
+      "version": "0.29.3",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/fastapi-cloud-cli@0.29.3"
+    },
+    {
+      "bom-ref": "pkg:pypi/fastar@0.12.0?package-id=d3cbd6df13d13a53",
+      "type": "library",
+      "name": "fastar",
+      "version": "0.12.0",
+      "purl": "pkg:pypi/fastar@0.12.0",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ]
+    },
+    {
+      "bom-ref": "pkg:pypi/faster-whisper@1.2.1?package-id=42aac5d869b73fcf",
+      "type": "library",
+      "name": "faster-whisper",
+      "version": "1.2.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/faster-whisper@1.2.1"
+    },
+    {
+      "type": "machine-learning-model",
+      "bom-ref": "curated:faster-whisper-large-v3-turbo@0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf",
+      "name": "faster-whisper-large-v3-turbo",
+      "version": "0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/dropbox-dash/faster-whisper-large-v3-turbo"
+        }
+      ],
+      "properties": [
+        {
+          "name": "pva:ships-in",
+          "value": "not shipped; downloaded by the user"
+        },
+        {
+          "name": "pva:license-text",
+          "value": "compliance/licenses/whisper.txt"
+        },
+        {
+          "name": "pva:watch",
+          "value": "huggingface:mobiuslabsgmbh/faster-whisper-large-v3-turbo=mit"
+        },
+        {
+          "name": "pva:note",
+          "value": "CTranslate2 conversion of openai/whisper-large-v3-turbo. The repository moved from mobiuslabsgmbh to dropbox-dash; the old name redirects."
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "curated:ffmpeg@9.1",
+      "name": "ffmpeg",
+      "version": "9.1",
+      "licenses": [
+        {
+          "expression": "GPL-3.0-or-later"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "pva:ships-in",
+          "value": "images"
+        },
+        {
+          "name": "pva:bundled-by",
+          "value": "av@19.1.0"
+        },
+        {
+          "name": "pva:license-text",
+          "value": "compliance/licenses/ffmpeg-LICENSE.md, LICENSE"
+        },
+        {
+          "name": "pva:note",
+          "value": "Reports itself as LGPL-3.0-or-later because its build is patched; the x264 and x265 parts are GPL. AUDIT.md, finding 3."
+        }
+      ]
+    },
+    {
+      "bom-ref": "pkg:pypi/filelock@4.7.0?package-id=866f5d4507c9e012",
+      "type": "library",
+      "name": "filelock",
+      "version": "4.7.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/filelock@4.7.0"
+    },
+    {
+      "bom-ref": "pkg:pypi/flatbuffers@26.12.11?package-id=dad836be1c3ee672",
+      "type": "library",
+      "name": "flatbuffers",
+      "version": "26.12.11",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/flatbuffers@26.12.11"
+    },
+    {
+      "type": "library",
+      "bom-ref": "curated:freetype@2.15.0",
+      "name": "freetype",
+      "version": "2.15.0",
+      "licenses": [
+        {
+          "expression": "FTL"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://download.savannah.gnu.org/releases/freetype/freetype-2.15.0.tar.xz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "pva:ships-in",
+          "value": "images"
+        },
+        {
+          "name": "pva:bundled-by",
+          "value": "av@19.1.0"
+        },
+        {
+          "name": "pva:license-text",
+          "value": "compliance/licenses/freetype.txt"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "curated:fribidi@1.0.18",
+      "name": "fribidi",
+      "version": "1.0.18",
+      "licenses": [
+        {
+          "expression": "LGPL-2.1-or-later"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://github.com/fribidi/fribidi/releases/download/v1.0.18/fribidi-1.0.18.tar.xz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "pva:ships-in",
+          "value": "images"
+        },
+        {
+          "name": "pva:bundled-by",
+          "value": "av@19.1.0"
+        },
+        {
+          "name": "pva:license-text",
+          "value": "compliance/licenses/LGPL-2.1.txt"
+        }
+      ]
+    },
+    {
+      "bom-ref": "pkg:pypi/frozenlist@1.8.0?package-id=d0ded55c245a5a87",
+      "type": "library",
+      "name": "frozenlist",
+      "version": "1.8.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/frozenlist@1.8.0"
+    },
+    {
+      "bom-ref": "pkg:pypi/fsspec@2026.9.0?package-id=b4b686dfb86916f3",
+      "type": "library",
+      "name": "fsspec",
+      "version": "2026.9.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/fsspec@2026.9.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "curated:gmp@6.3.0",
+      "name": "gmp",
+      "version": "6.3.0",
+      "licenses": [
+        {
+          "expression": "LGPL-3.0-or-later OR GPL-2.0-or-later"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://ftp.gnu.org/gnu/gmp/gmp-6.3.0.tar.xz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "pva:ships-in",
+          "value": "images"
+        },
+        {
+          "name": "pva:bundled-by",
+          "value": "av@19.1.0"
+        },
+        {
+          "name": "pva:license-text",
+          "value": "compliance/licenses/LGPL-3.0.txt"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "curated:gnutls@3.8.14",
+      "name": "gnutls",
+      "version": "3.8.14",
+      "licenses": [
+        {
+          "expression": "LGPL-2.1-or-later"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://www.gnupg.org/ftp/gcrypt/gnutls/v3.8/gnutls-3.8.14.tar.xz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "pva:ships-in",
+          "value": "images"
+        },
+        {
+          "name": "pva:bundled-by",
+          "value": "av@19.1.0"
+        },
+        {
+          "name": "pva:license-text",
+          "value": "compliance/licenses/LGPL-2.1.txt"
+        }
+      ]
+    },
+    {
+      "bom-ref": "pkg:pypi/google-crc32c@1.9.1?package-id=aa69804083c25fba",
+      "type": "library",
+      "name": "google-crc32c",
+      "version": "1.9.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/google-crc32c@1.9.1"
+    },
+    {
+      "bom-ref": "pkg:pypi/googleapis-common-protos@1.76.0?package-id=f15461ffc1094c47",
+      "type": "library",
+      "name": "googleapis-common-protos",
+      "version": "1.76.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/googleapis-common-protos@1.76.0"
+    },
+    {
+      "bom-ref": "pkg:pypi/h11@0.16.0?package-id=e72a5ad42780c9bb",
+      "type": "library",
+      "name": "h11",
+      "version": "0.16.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/h11@0.16.0"
+    },
+    {
+      "bom-ref": "pkg:pypi/h2@4.4.1?package-id=3f1bd57e95c90a6e",
+      "type": "library",
+      "name": "h2",
+      "version": "4.4.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/h2@4.4.1"
+    },
+    {
+      "type": "library",
+      "bom-ref": "curated:harfbuzz@15.2.0",
+      "name": "harfbuzz",
+      "version": "15.2.0",
+      "licenses": [
+        {
+          "expression": "MIT-Modern-Variant"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://github.com/harfbuzz/harfbuzz/releases/download/15.2.0/harfbuzz-15.2.0.tar.xz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "pva:ships-in",
+          "value": "images"
+        },
+        {
+          "name": "pva:bundled-by",
+          "value": "av@19.1.0"
+        },
+        {
+          "name": "pva:license-text",
+          "value": "compliance/licenses/harfbuzz.txt"
+        }
+      ]
+    },
+    {
+      "bom-ref": "pkg:pypi/hf-xet@1.8.2?package-id=8db44bd515bf6e34",
+      "type": "library",
+      "name": "hf-xet",
+      "version": "1.8.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/hf-xet@1.8.2"
+    },
+    {
+      "bom-ref": "pkg:pypi/hpack@4.2.0?package-id=b13f0fa068877c61",
+      "type": "library",
+      "name": "hpack",
+      "version": "4.2.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/hpack@4.2.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "curated:hsa-amd-aqlprofile@1.0.0.70204",
+      "name": "hsa-amd-aqlprofile",
+      "version": "1.0.0.70204",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://github.com/ROCm/rocm-systems/tree/rocm-7.2.4/projects/aqlprofile"
+        }
+      ],
+      "properties": [
+        {
+          "name": "pva:ships-in",
+          "value": "docker-rocm"
+        },
+        {
+          "name": "pva:license-text",
+          "value": "compliance/licenses/hsa-amd-aqlprofile.txt"
+        },
+        {
+          "name": "pva:note",
+          "value": "The one ROCm package in the image without a license file of its own."
+        }
+      ]
+    },
+    {
+      "bom-ref": "pkg:pypi/httpcore@1.0.9?package-id=caf8b0a5f49e7eeb",
+      "type": "library",
+      "name": "httpcore",
+      "version": "1.0.9",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/httpcore@1.0.9"
+    },
+    {
+      "bom-ref": "pkg:pypi/httpcore2@2.18.2?package-id=f2bd56ae5a600cf7",
+      "type": "library",
+      "name": "httpcore2",
+      "version": "2.18.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/httpcore2@2.18.2"
+    },
+    {
+      "bom-ref": "pkg:pypi/httptools@0.9.0?package-id=fed9e40d32c5ad9a",
+      "type": "library",
+      "name": "httptools",
+      "version": "0.9.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/httptools@0.9.0"
+    },
+    {
+      "bom-ref": "pkg:pypi/httpx@0.29.0?package-id=308b68b7730db3c4",
+      "type": "library",
+      "name": "httpx",
+      "version": "0.29.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/httpx@0.29.0"
+    },
+    {
+      "bom-ref": "pkg:pypi/httpx2@2.18.2?package-id=b5548ae77cb444a7",
+      "type": "library",
+      "name": "httpx2",
+      "version": "2.18.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/httpx2@2.18.2"
+    },
+    {
+      "bom-ref": "pkg:pypi/httpx2-jsfetch@1.0?package-id=28b7be3f8639e3d1",
+      "type": "library",
+      "name": "httpx2-jsfetch",
+      "version": "1.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/httpx2-jsfetch@1.0"
+    },
+    {
+      "bom-ref": "pkg:pypi/huggingface-hub@2.8.0?package-id=8c3641dd46dd5810",
+      "type": "library",
+      "name": "huggingface-hub",
+      "version": "2.8.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/huggingface-hub@2.8.0"
+    },
+    {
+      "bom-ref": "pkg:pypi/hyperframe@6.2.1?package-id=e84aae6d1da743ba",
+      "type": "library",
+      "name": "hyperframe",
+      "version": "6.2.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/hyperframe@6.2.1"
+    },
+    {
+      "bom-ref": "pkg:pypi/idna@3.22?package-id=ff9fd07c72c7e342",
+      "type": "library",
+      "name": "idna",
+      "version": "3.22",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/idna@3.22"
+    },
+    {
+      "bom-ref": "pkg:pypi/ifaddr@0.2.0?package-id=696e229c8ff4e4a7",
+      "type": "library",
+      "name": "ifaddr",
+      "version": "0.2.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/ifaddr@0.2.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "curated:intel-mkl@2025.3",
+      "name": "intel-mkl",
+      "version": "2025.3",
+      "licenses": [
+        {
+          "expression": "LicenseRef-Intel-Simplified"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://pypi.org/project/mkl/2025.3.1/"
+        }
+      ],
+      "properties": [
+        {
+          "name": "pva:ships-in",
+          "value": "images"
+        },
+        {
+          "name": "pva:bundled-by",
+          "value": "ctranslate2@4.9.5"
+        },
+        {
+          "name": "pva:license-text",
+          "value": "compliance/licenses/intel-mkl.txt"
+        },
+        {
+          "name": "pva:note",
+          "value": "Linked statically. AUDIT.md, finding 2."
+        }
+      ]
+    },
+    {
+      "bom-ref": "pkg:npm/is-plain-object@2.0.4?package-id=f718b03303a416b2",
+      "type": "library",
+      "name": "is-plain-object",
+      "version": "2.0.4",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/is-plain-object@2.0.4"
+    },
+    {
+      "bom-ref": "pkg:npm/isobject@3.0.1?package-id=eb9c5cc150c7c7ac",
+      "type": "library",
+      "name": "isobject",
+      "version": "3.0.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/isobject@3.0.1"
+    },
+    {
+      "bom-ref": "pkg:pypi/itsdangerous@2.2.0?package-id=eb0892f363df0987",
+      "type": "library",
+      "name": "itsdangerous",
+      "version": "2.2.0",
+      "purl": "pkg:pypi/itsdangerous@2.2.0",
+      "licenses": [
+        {
+          "expression": "BSD-3-Clause"
+        }
+      ]
+    },
+    {
+      "bom-ref": "pkg:pypi/jinja2@3.1.6?package-id=bda9c59f4557faa3",
+      "type": "library",
+      "name": "jinja2",
+      "version": "3.1.6",
+      "purl": "pkg:pypi/jinja2@3.1.6",
+      "licenses": [
+        {
+          "expression": "BSD-3-Clause"
+        }
+      ]
+    },
+    {
+      "bom-ref": "pkg:pypi/jiter@0.21.0?package-id=46688a3bc9cc38ce",
+      "type": "library",
+      "name": "jiter",
+      "version": "0.21.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/jiter@0.21.0"
+    },
+    {
+      "bom-ref": "pkg:pypi/joblib@1.6.0?package-id=108586bd45231365",
+      "type": "library",
+      "name": "joblib",
+      "version": "1.6.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/joblib@1.6.0"
+    },
+    {
+      "bom-ref": "pkg:pypi/jsonschema@4.26.0?package-id=71a9cb5d6411a45c",
+      "type": "library",
+      "name": "jsonschema",
+      "version": "4.26.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/jsonschema@4.26.0"
+    },
+    {
+      "bom-ref": "pkg:pypi/jsonschema-specifications@2025.9.1?package-id=7eaff680e56512ba",
+      "type": "library",
+      "name": "jsonschema-specifications",
+      "version": "2025.9.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/jsonschema-specifications@2025.9.1"
+    },
+    {
+      "bom-ref": "pkg:npm/kind-of@6.0.3?package-id=c7e047076258b79a",
+      "type": "library",
+      "name": "kind-of",
+      "version": "6.0.3",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/kind-of@6.0.3"
+    },
+    {
+      "bom-ref": "pkg:pypi/kokoro-onnx@0.6.1?package-id=7998bfe3241c985c",
+      "type": "library",
+      "name": "kokoro-onnx",
+      "version": "0.6.1",
+      "purl": "pkg:pypi/kokoro-onnx@0.6.1",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ]
+    },
+    {
+      "type": "machine-learning-model",
+      "bom-ref": "curated:kokoro-v1.0.onnx@v1.0",
+      "name": "kokoro-v1.0.onnx",
+      "version": "v1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "7d5df8ecf7d4b1878015a32686053fd0eebe2bc377234608764cc0ef3636a6c5"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://github.com/thewh1teagle/kokoro-onnx/releases/tag/model-files-v1.0"
+        }
+      ],
+      "properties": [
+        {
+          "name": "pva:ships-in",
+          "value": "not shipped; downloaded by the user"
+        },
+        {
+          "name": "pva:license-text",
+          "value": "compliance/licenses/Apache-2.0.txt"
+        },
+        {
+          "name": "pva:watch",
+          "value": "huggingface:hexgrad/Kokoro-82M=apache-2.0"
+        },
+        {
+          "name": "pva:note",
+          "value": "ONNX conversion of hexgrad/Kokoro-82M. Training data includes CC BY audio and synthetic audio from closed models: AUDIT.md, finding 6."
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "curated:lame (flame)@7f495df1fab3872e51bdd28ddcdc6dec3a5777c1",
+      "name": "lame (flame)",
+      "version": "7f495df1fab3872e51bdd28ddcdc6dec3a5777c1",
+      "licenses": [
+        {
+          "expression": "LGPL-2.0-or-later"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://github.com/marcoarment/flame/archive/7f495df1fab3872e51bdd28ddcdc6dec3a5777c1.tar.gz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "pva:ships-in",
+          "value": "images"
+        },
+        {
+          "name": "pva:bundled-by",
+          "value": "av@19.1.0"
+        },
+        {
+          "name": "pva:license-text",
+          "value": "compliance/licenses/lame.txt"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "curated:libass@0.17.5",
+      "name": "libass",
+      "version": "0.17.5",
+      "licenses": [
+        {
+          "expression": "ISC"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://github.com/libass/libass/releases/download/0.17.5/libass-0.17.5.tar.xz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "pva:ships-in",
+          "value": "images"
+        },
+        {
+          "name": "pva:bundled-by",
+          "value": "av@19.1.0"
+        },
+        {
+          "name": "pva:license-text",
+          "value": "compliance/licenses/libass.txt"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "curated:libgomp@8.5.0-28.el8_10",
+      "name": "libgomp",
+      "version": "8.5.0-28.el8_10",
+      "licenses": [
+        {
+          "expression": "GPL-3.0-or-later WITH GCC-exception-3.1"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://gcc.gnu.org/"
+        }
+      ],
+      "properties": [
+        {
+          "name": "pva:ships-in",
+          "value": "images"
+        },
+        {
+          "name": "pva:bundled-by",
+          "value": "ctranslate2@4.9.5"
+        },
+        {
+          "name": "pva:license-text",
+          "value": "LICENSE, compliance/licenses/GCC-exception-3.1.txt"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "curated:libsndfile@1.2.2",
+      "name": "libsndfile",
+      "version": "1.2.2",
+      "licenses": [
+        {
+          "expression": "LGPL-2.1-or-later"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://github.com/libsndfile/libsndfile/releases/tag/1.2.2"
+        }
+      ],
+      "properties": [
+        {
+          "name": "pva:ships-in",
+          "value": "images"
+        },
+        {
+          "name": "pva:bundled-by",
+          "value": "soundfile@0.13.1"
+        },
+        {
+          "name": "pva:license-text",
+          "value": "compliance/licenses/LGPL-2.1.txt"
+        },
+        {
+          "name": "pva:note",
+          "value": "Built by bastibe/libsndfile-binaries, which also links the LAME, mpg123, FLAC, Ogg, Vorbis and Opus libraries; that repository's build script does not record which commit made this wheel."
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "curated:libsndfile codecs: FLAC, Ogg, Vorbis, Opus@unverified",
+      "name": "libsndfile codecs: FLAC, Ogg, Vorbis, Opus",
+      "version": "unverified",
+      "licenses": [
+        {
+          "expression": "BSD-3-Clause"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://github.com/bastibe/libsndfile-binaries"
+        }
+      ],
+      "properties": [
+        {
+          "name": "pva:ships-in",
+          "value": "images"
+        },
+        {
+          "name": "pva:bundled-by",
+          "value": "soundfile@0.13.1"
+        },
+        {
+          "name": "pva:license-text",
+          "value": "compliance/licenses/flac.txt, compliance/licenses/ogg.txt, compliance/licenses/vorbis.txt, compliance/licenses/opus.txt"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "curated:libsndfile codecs: LAME, mpg123@unverified",
+      "name": "libsndfile codecs: LAME, mpg123",
+      "version": "unverified",
+      "licenses": [
+        {
+          "expression": "LGPL-2.0-or-later AND LGPL-2.1-only"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://github.com/bastibe/libsndfile-binaries"
+        }
+      ],
+      "properties": [
+        {
+          "name": "pva:ships-in",
+          "value": "images"
+        },
+        {
+          "name": "pva:bundled-by",
+          "value": "soundfile@0.13.1"
+        },
+        {
+          "name": "pva:license-text",
+          "value": "compliance/licenses/lame.txt, compliance/licenses/LGPL-2.1.txt"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "curated:libtasn1@4.21.0",
+      "name": "libtasn1",
+      "version": "4.21.0",
+      "licenses": [
+        {
+          "expression": "LGPL-2.1-or-later"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://ftp.gnu.org/gnu/libtasn1/libtasn1-4.21.0.tar.gz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "pva:ships-in",
+          "value": "images"
+        },
+        {
+          "name": "pva:bundled-by",
+          "value": "av@19.1.0"
+        },
+        {
+          "name": "pva:license-text",
+          "value": "compliance/licenses/LGPL-2.1.txt"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "curated:libunibreak@8.0.1",
+      "name": "libunibreak",
+      "version": "8.0.1",
+      "licenses": [
+        {
+          "expression": "Zlib"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://github.com/adah1972/libunibreak/releases/download/libunibreak_8_0_1/libunibreak-8.0.1.tar.gz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "pva:ships-in",
+          "value": "images"
+        },
+        {
+          "name": "pva:bundled-by",
+          "value": "av@19.1.0"
+        },
+        {
+          "name": "pva:license-text",
+          "value": "compliance/licenses/libunibreak.txt"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "curated:libunistring@1.5",
+      "name": "libunistring",
+      "version": "1.5",
+      "licenses": [
+        {
+          "expression": "LGPL-3.0-or-later OR GPL-2.0-or-later"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://ftp.gnu.org/gnu/libunistring/libunistring-1.5.tar.gz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "pva:ships-in",
+          "value": "images"
+        },
+        {
+          "name": "pva:bundled-by",
+          "value": "av@19.1.0"
+        },
+        {
+          "name": "pva:license-text",
+          "value": "compliance/licenses/LGPL-3.0.txt"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "curated:libvmaf@3.2.1",
+      "name": "libvmaf",
+      "version": "3.2.1",
+      "licenses": [
+        {
+          "expression": "BSD-2-Clause-Patent"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://github.com/Netflix/vmaf/archive/refs/tags/v3.2.1.tar.gz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "pva:ships-in",
+          "value": "images"
+        },
+        {
+          "name": "pva:bundled-by",
+          "value": "av@19.1.0"
+        },
+        {
+          "name": "pva:license-text",
+          "value": "compliance/licenses/libvmaf.txt"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "curated:libvpl@2.18.0",
+      "name": "libvpl",
+      "version": "2.18.0",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://github.com/intel/libvpl/archive/refs/tags/v2.18.0.tar.gz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "pva:ships-in",
+          "value": "images"
+        },
+        {
+          "name": "pva:bundled-by",
+          "value": "av@19.1.0"
+        },
+        {
+          "name": "pva:license-text",
+          "value": "compliance/licenses/libvpl.txt"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "curated:libvpx@1.17.0",
+      "name": "libvpx",
+      "version": "1.17.0",
+      "licenses": [
+        {
+          "expression": "BSD-3-Clause"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://github.com/webmproject/libvpx/archive/refs/tags/v1.17.0.tar.gz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "pva:ships-in",
+          "value": "images"
+        },
+        {
+          "name": "pva:bundled-by",
+          "value": "av@19.1.0"
+        },
+        {
+          "name": "pva:license-text",
+          "value": "compliance/licenses/libvpx.txt, compliance/licenses/libvpx-PATENTS.txt"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "curated:libwebp@1.6.0",
+      "name": "libwebp",
+      "version": "1.6.0",
+      "licenses": [
+        {
+          "expression": "BSD-3-Clause"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://github.com/webmproject/libwebp/archive/refs/tags/v1.6.0.tar.gz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "pva:ships-in",
+          "value": "images"
+        },
+        {
+          "name": "pva:bundled-by",
+          "value": "av@19.1.0"
+        },
+        {
+          "name": "pva:license-text",
+          "value": "compliance/licenses/libwebp.txt, compliance/licenses/libwebp-PATENTS.txt"
+        }
+      ]
+    },
+    {
+      "bom-ref": "pkg:npm/lodash@4.18.1?package-id=fa81e43e2253689e",
+      "type": "library",
+      "name": "lodash",
+      "version": "4.18.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/lodash@4.18.1"
+    },
+    {
+      "bom-ref": "pkg:pypi/loguru@0.7.3?package-id=409d753957a98162",
+      "type": "library",
+      "name": "loguru",
+      "version": "0.7.3",
+      "purl": "pkg:pypi/loguru@0.7.3",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ]
+    },
+    {
+      "bom-ref": "pkg:pypi/loudness@0.2.0?package-id=e33c371e4c4d07be",
+      "type": "library",
+      "name": "loudness",
+      "version": "0.2.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/loudness@0.2.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "curated:lucide@unverified",
+      "name": "lucide",
+      "version": "unverified",
+      "licenses": [
+        {
+          "expression": "ISC AND MIT"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://github.com/lucide-icons/lucide"
+        }
+      ],
+      "properties": [
+        {
+          "name": "pva:ships-in",
+          "value": "client (icons drawn into index.html and docs/images)"
+        },
+        {
+          "name": "pva:license-text",
+          "value": "client/licenses/lucide.txt"
+        }
+      ]
+    },
+    {
+      "bom-ref": "pkg:pypi/markdown@3.11.5?package-id=81b76ef4f0b1f8c0",
+      "type": "library",
+      "name": "markdown",
+      "version": "3.11.5",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/markdown@3.11.5"
+    },
+    {
+      "bom-ref": "pkg:pypi/markdown-it-py@4.4.0?package-id=4b2c58396df74f8f",
+      "type": "library",
+      "name": "markdown-it-py",
+      "version": "4.4.0",
+      "purl": "pkg:pypi/markdown-it-py@4.4.0",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ]
+    },
+    {
+      "bom-ref": "pkg:pypi/markupsafe@3.0.4?package-id=b7715427f1037b12",
+      "type": "library",
+      "name": "markupsafe",
+      "version": "3.0.4",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/markupsafe@3.0.4"
+    },
+    {
+      "bom-ref": "pkg:pypi/mcp@2.4.1?package-id=01d805add2fcda67",
+      "type": "library",
+      "name": "mcp",
+      "version": "2.4.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/mcp@2.4.1"
+    },
+    {
+      "type": "application",
+      "bom-ref": "curated:mcp-server-time@2026.12.25",
+      "name": "mcp-server-time",
+      "version": "2026.12.25",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://pypi.org/project/mcp-server-time/2026.12.25/"
+        }
+      ],
+      "properties": [
+        {
+          "name": "pva:ships-in",
+          "value": "images"
+        },
+        {
+          "name": "pva:license-text",
+          "value": "in its wheel"
+        },
+        {
+          "name": "pva:note",
+          "value": "Installed by uvx, outside uv.lock: its dependencies are whatever was newest when the image was built. The image SBOM records them."
+        }
+      ]
+    },
+    {
+      "bom-ref": "pkg:pypi/mcp-types@2.4.1?package-id=7f56e380d5b7db7f",
+      "type": "library",
+      "name": "mcp-types",
+      "version": "2.4.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/mcp-types@2.4.1"
+    },
+    {
+      "bom-ref": "pkg:pypi/mdurl@0.1.2?package-id=2f62ad8fb9c9651d",
+      "type": "library",
+      "name": "mdurl",
+      "version": "0.1.2",
+      "purl": "pkg:pypi/mdurl@0.1.2",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ]
+    },
+    {
+      "bom-ref": "pkg:pypi/multidict@7.3.0?package-id=b3336a10e2ab6a79",
+      "type": "library",
+      "name": "multidict",
+      "version": "7.3.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/multidict@7.3.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "curated:nettle@4.0",
+      "name": "nettle",
+      "version": "4.0",
+      "licenses": [
+        {
+          "expression": "LGPL-3.0-or-later OR GPL-2.0-or-later"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://ftp.gnu.org/gnu/nettle/nettle-4.0.tar.gz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "pva:ships-in",
+          "value": "images"
+        },
+        {
+          "name": "pva:bundled-by",
+          "value": "av@19.1.0"
+        },
+        {
+          "name": "pva:license-text",
+          "value": "compliance/licenses/LGPL-3.0.txt"
+        }
+      ]
+    },
+    {
+      "bom-ref": "pkg:pypi/nodeenv@1.12.0?package-id=73cfecf92f355fc6",
+      "type": "library",
+      "name": "nodeenv",
+      "version": "1.12.0",
+      "licenses": [
+        {
+          "expression": "BSD-3-Clause"
+        }
+      ],
+      "purl": "pkg:pypi/nodeenv@1.12.0"
+    },
+    {
+      "bom-ref": "pkg:pypi/num2words@0.5.14?package-id=9910a00518ac73e8",
+      "type": "library",
+      "name": "num2words",
+      "version": "0.5.14",
+      "licenses": [
+        {
+          "expression": "LGPL-2.1-or-later"
+        }
+      ],
+      "purl": "pkg:pypi/num2words@0.5.14"
+    },
+    {
+      "bom-ref": "pkg:pypi/numpy@2.4.6?package-id=6e93723e6274e1fb",
+      "type": "library",
+      "name": "numpy",
+      "version": "2.4.6",
+      "licenses": [
+        {
+          "expression": "BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0"
+        }
+      ],
+      "purl": "pkg:pypi/numpy@2.4.6"
+    },
+    {
+      "bom-ref": "pkg:pypi/numpy@2.5.5?package-id=13bd343e9d04be86",
+      "type": "library",
+      "name": "numpy",
+      "version": "2.5.5",
+      "licenses": [
+        {
+          "expression": "BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0"
+        }
+      ],
+      "purl": "pkg:pypi/numpy@2.5.5"
+    },
+    {
+      "bom-ref": "pkg:pypi/nvidia-cublas-cu12@12.9.3.13?package-id=7bae560522d4fce6",
+      "type": "library",
+      "name": "nvidia-cublas-cu12",
+      "version": "12.9.3.13",
+      "licenses": [
+        {
+          "expression": "LicenseRef-NVIDIA-Proprietary"
+        }
+      ],
+      "purl": "pkg:pypi/nvidia-cublas-cu12@12.9.3.13"
+    },
+    {
+      "bom-ref": "pkg:pypi/nvidia-cuda-nvrtc-cu12@12.9.86?package-id=280956068d7fffc2",
+      "type": "library",
+      "name": "nvidia-cuda-nvrtc-cu12",
+      "version": "12.9.86",
+      "licenses": [
+        {
+          "expression": "LicenseRef-NVIDIA-Proprietary"
+        }
+      ],
+      "purl": "pkg:pypi/nvidia-cuda-nvrtc-cu12@12.9.86"
+    },
+    {
+      "bom-ref": "pkg:pypi/nvidia-cudnn-cu12@9.29.0.40?package-id=b069076efc3a1175",
+      "type": "library",
+      "name": "nvidia-cudnn-cu12",
+      "version": "9.29.0.40",
+      "purl": "pkg:pypi/nvidia-cudnn-cu12@9.29.0.40",
+      "licenses": [
+        {
+          "expression": "LicenseRef-NVIDIA-Proprietary"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "curated:oneDNN@3.5.3",
+      "name": "oneDNN",
+      "version": "3.5.3",
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://github.com/uxlfoundation/oneDNN/tree/v3.5.3"
+        }
+      ],
+      "properties": [
+        {
+          "name": "pva:ships-in",
+          "value": "images"
+        },
+        {
+          "name": "pva:bundled-by",
+          "value": "ctranslate2@4.9.5"
+        },
+        {
+          "name": "pva:license-text",
+          "value": "compliance/licenses/onednn.txt, compliance/licenses/onednn-THIRD-PARTY-PROGRAMS.txt"
+        }
+      ]
+    },
+    {
+      "bom-ref": "pkg:pypi/onnxruntime@1.32.0?package-id=203218ff356ef33f",
+      "type": "library",
+      "name": "onnxruntime",
+      "version": "1.32.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/onnxruntime@1.32.0"
+    },
+    {
+      "bom-ref": "pkg:pypi/openai@3.76.1?package-id=4e174fa47f714b29",
+      "type": "library",
+      "name": "openai",
+      "version": "3.76.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/openai@3.76.1"
+    },
+    {
+      "bom-ref": "pkg:pypi/opencv-python-headless@4.14.0.94?package-id=a331d42e642539a2",
+      "type": "library",
+      "name": "opencv-python-headless",
+      "version": "4.14.0.94",
+      "licenses": [
+        {
+          "expression": "Apache-2.0 AND MIT AND LGPL-2.1-or-later AND OpenSSL AND LicenseRef-Intel-Simplified"
+        }
+      ],
+      "purl": "pkg:pypi/opencv-python-headless@4.14.0.94"
+    },
+    {
+      "bom-ref": "pkg:pypi/opentelemetry-api@1.46.2?package-id=660f2d672bb9d347",
+      "type": "library",
+      "name": "opentelemetry-api",
+      "version": "1.46.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/opentelemetry-api@1.46.2"
+    },
+    {
+      "bom-ref": "pkg:pypi/opentelemetry-exporter-http-transport@0.67b2?package-id=705a45b55f300816",
+      "type": "library",
+      "name": "opentelemetry-exporter-http-transport",
+      "version": "0.67b2",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/opentelemetry-exporter-http-transport@0.67b2"
+    },
+    {
+      "bom-ref": "pkg:pypi/opentelemetry-exporter-otlp-common@0.67b2?package-id=a1693b8f2cb97aa2",
+      "type": "library",
+      "name": "opentelemetry-exporter-otlp-common",
+      "version": "0.67b2",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/opentelemetry-exporter-otlp-common@0.67b2"
+    },
+    {
+      "bom-ref": "pkg:pypi/opentelemetry-exporter-otlp-proto-common@1.46.2?package-id=599d78ad120a3854",
+      "type": "library",
+      "name": "opentelemetry-exporter-otlp-proto-common",
+      "version": "1.46.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/opentelemetry-exporter-otlp-proto-common@1.46.2"
+    },
+    {
+      "bom-ref": "pkg:pypi/opentelemetry-exporter-otlp-proto-http@1.46.2?package-id=27f19034406b4bb0",
+      "type": "library",
+      "name": "opentelemetry-exporter-otlp-proto-http",
+      "version": "1.46.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/opentelemetry-exporter-otlp-proto-http@1.46.2"
+    },
+    {
+      "bom-ref": "pkg:pypi/opentelemetry-proto@1.46.2?package-id=cdddd980843cb40a",
+      "type": "library",
+      "name": "opentelemetry-proto",
+      "version": "1.46.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/opentelemetry-proto@1.46.2"
+    },
+    {
+      "bom-ref": "pkg:pypi/opentelemetry-sdk@1.46.2?package-id=0a35b9872e80782a",
+      "type": "library",
+      "name": "opentelemetry-sdk",
+      "version": "1.46.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/opentelemetry-sdk@1.46.2"
+    },
+    {
+      "bom-ref": "pkg:pypi/opentelemetry-semantic-conventions@0.67b2?package-id=0cb94f38a94826cd",
+      "type": "library",
+      "name": "opentelemetry-semantic-conventions",
+      "version": "0.67b2",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/opentelemetry-semantic-conventions@0.67b2"
+    },
+    {
+      "type": "library",
+      "bom-ref": "curated:opus@1.6.1",
+      "name": "opus",
+      "version": "1.6.1",
+      "licenses": [
+        {
+          "expression": "BSD-3-Clause"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://ftp.osuosl.org/pub/xiph/releases/opus/opus-1.6.1.tar.gz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "pva:ships-in",
+          "value": "images"
+        },
+        {
+          "name": "pva:bundled-by",
+          "value": "av@19.1.0"
+        },
+        {
+          "name": "pva:license-text",
+          "value": "compliance/licenses/opus.txt"
+        }
+      ]
+    },
+    {
+      "bom-ref": "pkg:pypi/packaging@26.4?package-id=a8dfa2d92ea659ea",
+      "type": "library",
+      "name": "packaging",
+      "version": "26.4",
+      "licenses": [
+        {
+          "expression": "Apache-2.0 OR BSD-2-Clause"
+        }
+      ],
+      "purl": "pkg:pypi/packaging@26.4"
+    },
+    {
+      "bom-ref": "pkg:pypi/phonemizer@3.6.0?package-id=c331fb5560d7546f",
+      "type": "library",
+      "name": "phonemizer",
+      "version": "3.6.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "GPL-3.0-only"
+          }
+        },
+        {
+          "license": {
+            "id": "GPL-3.0-or-later"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/phonemizer@3.6.0"
+    },
+    {
+      "bom-ref": "pkg:pypi/pillow@13.0.0?package-id=6ff12cb45ce37dc4",
+      "type": "library",
+      "name": "pillow",
+      "version": "13.0.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT-CMU"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/pillow@13.0.0"
+    },
+    {
+      "bom-ref": "pkg:pypi/pipecat-ai@1.19.0?package-id=9a91fcca99b28874",
+      "type": "library",
+      "name": "pipecat-ai",
+      "version": "1.19.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-2-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/pipecat-ai@1.19.0"
+    },
+    {
+      "bom-ref": "pkg:pypi/pipecat-ai-prebuilt@1.7.0?package-id=df516d457d7f7836",
+      "type": "library",
+      "name": "pipecat-ai-prebuilt",
+      "version": "1.7.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-2-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/pipecat-ai-prebuilt@1.7.0"
+    },
+    {
+      "bom-ref": "pkg:pypi/pipecat-resampler@0.4.0?package-id=581af30bb4dbb615",
+      "type": "library",
+      "name": "pipecat-resampler",
+      "version": "0.4.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-2-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/pipecat-resampler@0.4.0"
+    },
+    {
+      "bom-ref": "pkg:pypi/propcache@0.5.4?package-id=708f2c7250af4a0f",
+      "type": "library",
+      "name": "propcache",
+      "version": "0.5.4",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/propcache@0.5.4"
+    },
+    {
+      "bom-ref": "pkg:pypi/protobuf@6.33.6?package-id=0c30a38d8029b45e",
+      "type": "library",
+      "name": "protobuf",
+      "version": "6.33.6",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/protobuf@6.33.6"
+    },
+    {
+      "bom-ref": "pkg:pypi/pycparser@3.12?package-id=f0c4d5548183ef96",
+      "type": "library",
+      "name": "pycparser",
+      "version": "3.12",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/pycparser@3.12"
+    },
+    {
+      "bom-ref": "pkg:pypi/pydantic@2.14.4?package-id=add42593bfe7c048",
+      "type": "library",
+      "name": "pydantic",
+      "version": "2.14.4",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/pydantic@2.14.4"
+    },
+    {
+      "bom-ref": "pkg:pypi/pydantic-core@2.50.5?package-id=1839a039e16da34f",
+      "type": "library",
+      "name": "pydantic-core",
+      "version": "2.50.5",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/pydantic-core@2.50.5"
+    },
+    {
+      "bom-ref": "pkg:pypi/pydantic-extra-types@2.11.1?package-id=a1ada04fe56bbb04",
+      "type": "library",
+      "name": "pydantic-extra-types",
+      "version": "2.11.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/pydantic-extra-types@2.11.1"
+    },
+    {
+      "bom-ref": "pkg:pypi/pydantic-settings@2.16.4?package-id=3420d2def3bdd5ac",
+      "type": "library",
+      "name": "pydantic-settings",
+      "version": "2.16.4",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/pydantic-settings@2.16.4"
+    },
+    {
+      "bom-ref": "pkg:pypi/pyee@13.0.1?package-id=f2894d1f307fa652",
+      "type": "library",
+      "name": "pyee",
+      "version": "13.0.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/pyee@13.0.1"
+    },
+    {
+      "bom-ref": "pkg:pypi/pyee@16.1.2?package-id=83dc117e94c2286d",
+      "type": "library",
+      "name": "pyee",
+      "version": "16.1.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/pyee@16.1.2"
+    },
+    {
+      "bom-ref": "pkg:pypi/pygments@2.21.1?package-id=e39f3369281c2f39",
+      "type": "library",
+      "name": "pygments",
+      "version": "2.21.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-2-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/pygments@2.21.1"
+    },
+    {
+      "bom-ref": "pkg:pypi/pyjwt@2.15.1?package-id=fd2412e1773e4b78",
+      "type": "library",
+      "name": "pyjwt",
+      "version": "2.15.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/pyjwt@2.15.1"
+    },
+    {
+      "bom-ref": "pkg:pypi/pylibsrtp@1.2.0?package-id=4dcf9866ac67171b",
+      "type": "library",
+      "name": "pylibsrtp",
+      "version": "1.2.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/pylibsrtp@1.2.0"
+    },
+    {
+      "bom-ref": "pkg:pypi/pyopenssl@26.5.1?package-id=7a7e5b77a47b08d4",
+      "type": "library",
+      "name": "pyopenssl",
+      "version": "26.5.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/pyopenssl@26.5.1"
+    },
+    {
+      "bom-ref": "pkg:pypi/pyright@1.1.414?package-id=2ceb6e7d2152620b",
+      "type": "library",
+      "name": "pyright",
+      "version": "1.1.414",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/pyright@1.1.414"
+    },
+    {
+      "bom-ref": "pkg:pypi/python-dotenv@1.2.4?package-id=2f8f3ea0e2d56137",
+      "type": "library",
+      "name": "python-dotenv",
+      "version": "1.2.4",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/python-dotenv@1.2.4"
+    },
+    {
+      "bom-ref": "pkg:pypi/python-multipart@0.0.37?package-id=c689c2608ddceb90",
+      "type": "library",
+      "name": "python-multipart",
+      "version": "0.0.37",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/python-multipart@0.0.37"
+    },
+    {
+      "bom-ref": "pkg:pypi/pywin32@312?package-id=0a65352e115e41fe",
+      "type": "library",
+      "name": "pywin32",
+      "version": "312",
+      "licenses": [
+        {
+          "license": {
+            "id": "PSF-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/pywin32@312"
+    },
+    {
+      "bom-ref": "pkg:pypi/pyyaml@6.0.5?package-id=9e64cfacf73c7d3c",
+      "type": "library",
+      "name": "pyyaml",
+      "version": "6.0.5",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/pyyaml@6.0.5"
+    },
+    {
+      "type": "machine-learning-model",
+      "bom-ref": "curated:qwen3.5:4b@e0b8c85c75aa",
+      "name": "qwen3.5:4b",
+      "version": "e0b8c85c75aa",
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://ollama.com/library/qwen3.5"
+        }
+      ],
+      "properties": [
+        {
+          "name": "pva:ships-in",
+          "value": "not shipped; downloaded by the user"
+        },
+        {
+          "name": "pva:license-text",
+          "value": "compliance/licenses/Apache-2.0.txt"
+        },
+        {
+          "name": "pva:watch",
+          "value": "huggingface:Qwen/Qwen3.5-4B=apache-2.0"
+        },
+        {
+          "name": "pva:note",
+          "value": "The default language model; Ollama downloads and runs it."
+        }
+      ]
+    },
+    {
+      "bom-ref": "pkg:pypi/referencing@0.37.0?package-id=aaa145fa9cfd263a",
+      "type": "library",
+      "name": "referencing",
+      "version": "0.37.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/referencing@0.37.0"
+    },
+    {
+      "bom-ref": "pkg:pypi/requests@2.34.2?package-id=b3140d093fe32484",
+      "type": "library",
+      "name": "requests",
+      "version": "2.34.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/requests@2.34.2"
+    },
+    {
+      "bom-ref": "pkg:pypi/rich@15.0.0?package-id=723013d8a870af5f",
+      "type": "library",
+      "name": "rich",
+      "version": "15.0.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/rich@15.0.0"
+    },
+    {
+      "bom-ref": "pkg:pypi/rich-toolkit@0.20.6?package-id=832803b8dc719aed",
+      "type": "library",
+      "name": "rich-toolkit",
+      "version": "0.20.6",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/rich-toolkit@0.20.6"
+    },
+    {
+      "bom-ref": "pkg:pypi/rignore@0.8.1?package-id=9acdcfcae2d6299c",
+      "type": "library",
+      "name": "rignore",
+      "version": "0.8.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/rignore@0.8.1"
+    },
+    {
+      "bom-ref": "pkg:pypi/rpds-py@2026.9.1?package-id=5747c2b8f4f92cb3",
+      "type": "library",
+      "name": "rpds-py",
+      "version": "2026.9.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/rpds-py@2026.9.1"
+    },
+    {
+      "bom-ref": "pkg:pypi/ruff@0.17.8?package-id=942825d1c32fac06",
+      "type": "library",
+      "name": "ruff",
+      "version": "0.17.8",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/ruff@0.17.8"
+    },
+    {
+      "bom-ref": "pkg:npm/rxjs@7.8.2?package-id=b023c8210d3f37c8",
+      "type": "library",
+      "name": "rxjs",
+      "version": "7.8.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:npm/rxjs@7.8.2"
+    },
+    {
+      "bom-ref": "pkg:pypi/segno@1.6.6?package-id=e2388774da3b2978",
+      "type": "library",
+      "name": "segno",
+      "version": "1.6.6",
+      "purl": "pkg:pypi/segno@1.6.6",
+      "licenses": [
+        {
+          "expression": "BSD-3-Clause"
+        }
+      ]
+    },
+    {
+      "bom-ref": "pkg:pypi/sentencex@1.0.38?package-id=7b466675d9e32038",
+      "type": "library",
+      "name": "sentencex",
+      "version": "1.0.38",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/sentencex@1.0.38"
+    },
+    {
+      "bom-ref": "pkg:pypi/sentry-sdk@3.1.0?package-id=12f92403a43006c3",
+      "type": "library",
+      "name": "sentry-sdk",
+      "version": "3.1.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/sentry-sdk@3.1.0"
+    },
+    {
+      "bom-ref": "pkg:npm/shallow-clone@3.0.1?package-id=3bffe4ee8702bc23",
+      "type": "library",
+      "name": "shallow-clone",
+      "version": "3.0.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/shallow-clone@3.0.1"
+    },
+    {
+      "bom-ref": "pkg:pypi/shellingham@1.5.4?package-id=ec0288d93bc64e2b",
+      "type": "library",
+      "name": "shellingham",
+      "version": "1.5.4",
+      "licenses": [
+        {
+          "license": {
+            "id": "ISC"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/shellingham@1.5.4"
+    },
+    {
+      "type": "machine-learning-model",
+      "bom-ref": "curated:silero_vad.onnx@pipecat-ai 1.19.0",
+      "name": "silero_vad.onnx",
+      "version": "pipecat-ai 1.19.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://github.com/snakers4/silero-vad"
+        }
+      ],
+      "properties": [
+        {
+          "name": "pva:ships-in",
+          "value": "images"
+        },
+        {
+          "name": "pva:bundled-by",
+          "value": "pipecat-ai@1.19.0"
+        },
+        {
+          "name": "pva:license-text",
+          "value": "compliance/licenses/silero-vad.txt"
+        },
+        {
+          "name": "pva:watch",
+          "value": "github:snakers4/silero-vad=MIT"
+        }
+      ]
+    },
+    {
+      "type": "machine-learning-model",
+      "bom-ref": "curated:silero_vad_v6.onnx@6",
+      "name": "silero_vad_v6.onnx",
+      "version": "6",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "4cbf549b8326f60f80f2536d9eefeb450a9abe83365a098031c89719f1be17d2"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://github.com/snakers4/silero-vad"
+        }
+      ],
+      "properties": [
+        {
+          "name": "pva:ships-in",
+          "value": "images"
+        },
+        {
+          "name": "pva:bundled-by",
+          "value": "faster-whisper@1.2.1"
+        },
+        {
+          "name": "pva:license-text",
+          "value": "compliance/licenses/silero-vad.txt"
+        },
+        {
+          "name": "pva:watch",
+          "value": "github:snakers4/silero-vad=MIT"
+        }
+      ]
+    },
+    {
+      "type": "machine-learning-model",
+      "bom-ref": "curated:smart-turn-v3.2-cpu.onnx@3.2",
+      "name": "smart-turn-v3.2-cpu.onnx",
+      "version": "3.2",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "2bb026316b14a660486a75b1733cd3fbab8c2fd0314dc9af7be49f8cca967e4f"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "BSD-2-Clause"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/pipecat-ai/smart-turn-v3"
+        }
+      ],
+      "properties": [
+        {
+          "name": "pva:ships-in",
+          "value": "images"
+        },
+        {
+          "name": "pva:bundled-by",
+          "value": "pipecat-ai@1.19.0"
+        },
+        {
+          "name": "pva:license-text",
+          "value": "compliance/licenses/smart-turn.txt"
+        },
+        {
+          "name": "pva:watch",
+          "value": "huggingface:pipecat-ai/smart-turn-v3=bsd-2-clause"
+        }
+      ]
+    },
+    {
+      "bom-ref": "pkg:pypi/sniffio@1.3.1?package-id=37f226bdc018ec76",
+      "type": "library",
+      "name": "sniffio",
+      "version": "1.3.1",
+      "licenses": [
+        {
+          "expression": "MIT OR Apache-2.0"
+        }
+      ],
+      "purl": "pkg:pypi/sniffio@1.3.1"
+    },
+    {
+      "bom-ref": "pkg:pypi/soundfile@0.13.1?package-id=b9523f4beaeed91d",
+      "type": "library",
+      "name": "soundfile",
+      "version": "0.13.1",
+      "licenses": [
+        {
+          "expression": "BSD-3-Clause AND LGPL-2.1-or-later"
+        }
+      ],
+      "purl": "pkg:pypi/soundfile@0.13.1"
+    },
+    {
+      "type": "library",
+      "bom-ref": "curated:spdlog@bundled",
+      "name": "spdlog",
+      "version": "bundled",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://github.com/gabime/spdlog"
+        }
+      ],
+      "properties": [
+        {
+          "name": "pva:ships-in",
+          "value": "images"
+        },
+        {
+          "name": "pva:bundled-by",
+          "value": "ctranslate2@4.9.5"
+        },
+        {
+          "name": "pva:license-text",
+          "value": "compliance/licenses/spdlog.txt"
+        }
+      ]
+    },
+    {
+      "bom-ref": "pkg:pypi/sse-starlette@4.0.2?package-id=95f7f448e0870a01",
+      "type": "library",
+      "name": "sse-starlette",
+      "version": "4.0.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/sse-starlette@4.0.2"
+    },
+    {
+      "bom-ref": "pkg:pypi/starlette@1.11.2?package-id=c234cf544197801d",
+      "type": "library",
+      "name": "starlette",
+      "version": "1.11.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/starlette@1.11.2"
+    },
+    {
+      "bom-ref": "pkg:npm/swagger-ui-dist@5.36.0?package-id=fce0d524dec49fbe",
+      "type": "library",
+      "name": "swagger-ui-dist",
+      "version": "5.36.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:npm/swagger-ui-dist@5.36.0"
+    },
+    {
+      "bom-ref": "pkg:pypi/tokenizers@0.23.3?package-id=e1363c3f4a1600ad",
+      "type": "library",
+      "name": "tokenizers",
+      "version": "0.23.3",
+      "purl": "pkg:pypi/tokenizers@0.23.3",
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ]
+    },
+    {
+      "bom-ref": "pkg:pypi/tqdm@4.70.2?package-id=021f5415dfdd8bee",
+      "type": "library",
+      "name": "tqdm",
+      "version": "4.70.2",
+      "licenses": [
+        {
+          "expression": "MPL-2.0 AND MIT"
+        }
+      ],
+      "purl": "pkg:pypi/tqdm@4.70.2"
+    },
+    {
+      "bom-ref": "pkg:pypi/truststore@0.10.5?package-id=37e24fc153e32e04",
+      "type": "library",
+      "name": "truststore",
+      "version": "0.10.5",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/truststore@0.10.5"
+    },
+    {
+      "bom-ref": "pkg:npm/tslib@2.9.1?package-id=9c217cdf9c81560d",
+      "type": "library",
+      "name": "tslib",
+      "version": "2.9.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "0BSD"
+          }
+        }
+      ],
+      "purl": "pkg:npm/tslib@2.9.1"
+    },
+    {
+      "bom-ref": "pkg:npm/typed-emitter@2.1.0?package-id=936fcaa933c1208d",
+      "type": "library",
+      "name": "typed-emitter",
+      "version": "2.1.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/typed-emitter@2.1.0"
+    },
+    {
+      "bom-ref": "pkg:pypi/typer@0.29.5?package-id=d6244aa615ac784e",
+      "type": "library",
+      "name": "typer",
+      "version": "0.29.5",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/typer@0.29.5"
+    },
+    {
+      "bom-ref": "pkg:pypi/typing-extensions@4.16.0?package-id=b12b0a50624fb3d5",
+      "type": "library",
+      "name": "typing-extensions",
+      "version": "4.16.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "PSF-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/typing-extensions@4.16.0"
+    },
+    {
+      "bom-ref": "pkg:pypi/typing-inspection@0.4.5?package-id=faafb56434ef3a28",
+      "type": "library",
+      "name": "typing-inspection",
+      "version": "0.4.5",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/typing-inspection@0.4.5"
+    },
+    {
+      "bom-ref": "pkg:pypi/urllib3@2.8.1?package-id=d4e4370284b1eb26",
+      "type": "library",
+      "name": "urllib3",
+      "version": "2.8.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/urllib3@2.8.1"
+    },
+    {
+      "bom-ref": "pkg:npm/uuid@11.1.1?package-id=26887a516cc23468",
+      "type": "library",
+      "name": "uuid",
+      "version": "11.1.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/uuid@11.1.1"
+    },
+    {
+      "type": "application",
+      "bom-ref": "curated:uv@0.13.12",
+      "name": "uv",
+      "version": "0.13.12",
+      "licenses": [
+        {
+          "expression": "MIT OR Apache-2.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://github.com/astral-sh/uv/tree/0.13.12"
+        }
+      ],
+      "properties": [
+        {
+          "name": "pva:ships-in",
+          "value": "images"
+        },
+        {
+          "name": "pva:license-text",
+          "value": "compliance/licenses/uv-MIT.txt, compliance/licenses/Apache-2.0.txt"
+        },
+        {
+          "name": "pva:watch",
+          "value": "github:astral-sh/uv=Apache-2.0"
+        },
+        {
+          "name": "pva:note",
+          "value": "Copied from ghcr.io/astral-sh/uv. Its Rust dependencies have no license data in the image SBOM."
+        }
+      ]
+    },
+    {
+      "bom-ref": "pkg:pypi/uvicorn@0.58.0?package-id=50b27ac4d998b15a",
+      "type": "library",
+      "name": "uvicorn",
+      "version": "0.58.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/uvicorn@0.58.0"
+    },
+    {
+      "bom-ref": "pkg:pypi/uvloop@0.24.0?package-id=a367302ef4ff0508",
+      "type": "library",
+      "name": "uvloop",
+      "version": "0.24.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/uvloop@0.24.0"
+    },
+    {
+      "type": "machine-learning-model",
+      "bom-ref": "curated:voices-v1.0.bin@v1.0",
+      "name": "voices-v1.0.bin",
+      "version": "v1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://github.com/thewh1teagle/kokoro-onnx/releases/tag/model-files-v1.0"
+        }
+      ],
+      "properties": [
+        {
+          "name": "pva:ships-in",
+          "value": "not shipped; downloaded by the user"
+        },
+        {
+          "name": "pva:license-text",
+          "value": "compliance/licenses/Apache-2.0.txt"
+        },
+        {
+          "name": "pva:watch",
+          "value": "huggingface:hexgrad/Kokoro-82M=apache-2.0"
+        },
+        {
+          "name": "pva:note",
+          "value": "Style vectors for the Kokoro voices, af_heart among them."
+        }
+      ]
+    },
+    {
+      "bom-ref": "pkg:pypi/wait-for2@0.4.1?package-id=9b3c6019bd3ccfcb",
+      "type": "library",
+      "name": "wait-for2",
+      "version": "0.4.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/wait-for2@0.4.1"
+    },
+    {
+      "bom-ref": "pkg:pypi/watchfiles@1.3.0?package-id=6cac2b7f065ee9e5",
+      "type": "library",
+      "name": "watchfiles",
+      "version": "1.3.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/watchfiles@1.3.0"
+    },
+    {
+      "bom-ref": "pkg:pypi/websockets@17.4?package-id=02eddbb072c2da13",
+      "type": "library",
+      "name": "websockets",
+      "version": "17.4",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/websockets@17.4"
+    },
+    {
+      "type": "machine-learning-model",
+      "bom-ref": "curated:whisper-large-v3-turbo@41f01f3fe87f28c78e2fbf8b568835947dd65ed9",
+      "name": "whisper-large-v3-turbo",
+      "version": "41f01f3fe87f28c78e2fbf8b568835947dd65ed9",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/openai/whisper-large-v3-turbo"
+        }
+      ],
+      "properties": [
+        {
+          "name": "pva:ships-in",
+          "value": "not shipped; downloaded by the user"
+        },
+        {
+          "name": "pva:license-text",
+          "value": "compliance/licenses/whisper.txt"
+        },
+        {
+          "name": "pva:watch",
+          "value": "huggingface:openai/whisper-large-v3-turbo=mit"
+        },
+        {
+          "name": "pva:note",
+          "value": "The original of the conversion above."
+        }
+      ]
+    },
+    {
+      "bom-ref": "pkg:pypi/win32-setctime@1.2.1?package-id=2cb2e54e288c58f3",
+      "type": "library",
+      "name": "win32-setctime",
+      "version": "1.2.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/win32-setctime@1.2.1"
+    },
+    {
+      "type": "library",
+      "bom-ref": "curated:x264@0480cb05fa188d37ae87e8f4fd8f1aea3711f7ee",
+      "name": "x264",
+      "version": "0480cb05fa188d37ae87e8f4fd8f1aea3711f7ee",
+      "licenses": [
+        {
+          "expression": "GPL-2.0-or-later"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://code.videolan.org/videolan/x264/-/archive/0480cb05fa188d37ae87e8f4fd8f1aea3711f7ee/x264-0480cb05fa188d37ae87e8f4fd8f1aea3711f7ee.tar.bz2"
+        }
+      ],
+      "properties": [
+        {
+          "name": "pva:ships-in",
+          "value": "images"
+        },
+        {
+          "name": "pva:bundled-by",
+          "value": "av@19.1.0"
+        },
+        {
+          "name": "pva:license-text",
+          "value": "compliance/licenses/GPL-2.0.txt"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "curated:x265@4.4",
+      "name": "x265",
+      "version": "4.4",
+      "licenses": [
+        {
+          "expression": "GPL-2.0-or-later"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://github.com/Multicorewareinc/x265/releases/download/4.4/x265_4.4.tar.gz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "pva:ships-in",
+          "value": "images"
+        },
+        {
+          "name": "pva:bundled-by",
+          "value": "av@19.1.0"
+        },
+        {
+          "name": "pva:license-text",
+          "value": "compliance/licenses/GPL-2.0.txt"
+        }
+      ]
+    },
+    {
+      "bom-ref": "pkg:pypi/yarl@1.25.1?package-id=ac8d54ae304683cc",
+      "type": "library",
+      "name": "yarl",
+      "version": "1.25.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/yarl@1.25.1"
+    }
+  ],
+  "dependencies": [
+    {
+      "ref": "pkg:npm/%40daily-co/daily-js@0.96.0?package-id=4f723b6e23cc743d",
+      "dependsOn": [
+        "pkg:npm/%40babel/runtime@7.29.20?package-id=60ac72acf5f6e3a3",
+        "pkg:npm/%40sentry/browser@8.55.2?package-id=3d02b48ee0a0792c",
+        "pkg:npm/bowser@2.15.1?package-id=4df6aa7a93c9c695",
+        "pkg:npm/dequal@2.0.3?package-id=1e8bfdba129f1086",
+        "pkg:npm/events@3.3.0?package-id=30fa0c37420a5c76"
+      ]
+    },
+    {
+      "ref": "pkg:npm/%40pipecat-ai/client-js@1.20.0?package-id=8d10fa4106b3d434",
+      "dependsOn": [
+        "pkg:npm/%40types/events@3.0.3?package-id=90796948e434abcb",
+        "pkg:npm/bowser@2.15.1?package-id=4df6aa7a93c9c695",
+        "pkg:npm/clone-deep@4.0.1?package-id=344d51dba07e6ebf",
+        "pkg:npm/events@3.3.0?package-id=30fa0c37420a5c76",
+        "pkg:npm/typed-emitter@2.1.0?package-id=936fcaa933c1208d",
+        "pkg:npm/uuid@11.1.1?package-id=26887a516cc23468"
+      ]
+    },
+    {
+      "ref": "pkg:npm/%40pipecat-ai/small-webrtc-transport@1.12.1?package-id=76978165902864dd",
+      "dependsOn": [
+        "pkg:npm/%40daily-co/daily-js@0.96.0?package-id=4f723b6e23cc743d",
+        "pkg:npm/dequal@2.0.3?package-id=1e8bfdba129f1086",
+        "pkg:npm/lodash@4.18.1?package-id=fa81e43e2253689e"
+      ]
+    },
+    {
+      "ref": "pkg:npm/%40sentry-internal/browser-utils@8.55.2?package-id=b19cecb27c79057c",
+      "dependsOn": [
+        "pkg:npm/%40sentry/core@8.55.2?package-id=2ccf3af51a096c13"
+      ]
+    },
+    {
+      "ref": "pkg:npm/%40sentry-internal/feedback@8.55.2?package-id=e1cfebeb3442108e",
+      "dependsOn": [
+        "pkg:npm/%40sentry/core@8.55.2?package-id=2ccf3af51a096c13"
+      ]
+    },
+    {
+      "ref": "pkg:npm/%40sentry-internal/replay-canvas@8.55.2?package-id=4ff027a9d7b8a951",
+      "dependsOn": [
+        "pkg:npm/%40sentry-internal/replay@8.55.2?package-id=dd6afd8d85f090ec",
+        "pkg:npm/%40sentry/core@8.55.2?package-id=2ccf3af51a096c13"
+      ]
+    },
+    {
+      "ref": "pkg:npm/%40sentry-internal/replay@8.55.2?package-id=dd6afd8d85f090ec",
+      "dependsOn": [
+        "pkg:npm/%40sentry-internal/browser-utils@8.55.2?package-id=b19cecb27c79057c",
+        "pkg:npm/%40sentry/core@8.55.2?package-id=2ccf3af51a096c13"
+      ]
+    },
+    {
+      "ref": "pkg:npm/%40sentry/browser@8.55.2?package-id=3d02b48ee0a0792c",
+      "dependsOn": [
+        "pkg:npm/%40sentry-internal/browser-utils@8.55.2?package-id=b19cecb27c79057c",
+        "pkg:npm/%40sentry-internal/feedback@8.55.2?package-id=e1cfebeb3442108e",
+        "pkg:npm/%40sentry-internal/replay-canvas@8.55.2?package-id=4ff027a9d7b8a951",
+        "pkg:npm/%40sentry-internal/replay@8.55.2?package-id=dd6afd8d85f090ec",
+        "pkg:npm/%40sentry/core@8.55.2?package-id=2ccf3af51a096c13"
+      ]
+    },
+    {
+      "ref": "pkg:npm/clone-deep@4.0.1?package-id=344d51dba07e6ebf",
+      "dependsOn": [
+        "pkg:npm/is-plain-object@2.0.4?package-id=f718b03303a416b2",
+        "pkg:npm/kind-of@6.0.3?package-id=c7e047076258b79a",
+        "pkg:npm/shallow-clone@3.0.1?package-id=3bffe4ee8702bc23"
+      ]
+    },
+    {
+      "ref": "pkg:npm/is-plain-object@2.0.4?package-id=f718b03303a416b2",
+      "dependsOn": [
+        "pkg:npm/isobject@3.0.1?package-id=eb9c5cc150c7c7ac"
+      ]
+    },
+    {
+      "ref": "pkg:npm/rxjs@7.8.2?package-id=b023c8210d3f37c8",
+      "dependsOn": [
+        "pkg:npm/tslib@2.9.1?package-id=9c217cdf9c81560d"
+      ]
+    },
+    {
+      "ref": "pkg:npm/shallow-clone@3.0.1?package-id=3bffe4ee8702bc23",
+      "dependsOn": [
+        "pkg:npm/kind-of@6.0.3?package-id=c7e047076258b79a"
+      ]
+    },
+    {
+      "ref": "pkg:npm/swagger-ui-dist@5.36.0?package-id=fce0d524dec49fbe",
+      "dependsOn": [
+        "pkg:npm/%40scarf/scarf@1.4.0?package-id=0bacb69282abea60"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/aiohttp@3.14.5?package-id=0a7c9c46d95edc23",
+      "dependsOn": [
+        "pkg:pypi/aiohappyeyeballs@2.7.1?package-id=17da2e77d76be2c1",
+        "pkg:pypi/aiosignal@1.4.0?package-id=f2512e03e3703fda",
+        "pkg:pypi/attrs@26.1.0?package-id=73cd2253da87d632",
+        "pkg:pypi/frozenlist@1.8.0?package-id=d0ded55c245a5a87",
+        "pkg:pypi/multidict@7.3.0?package-id=b3336a10e2ab6a79",
+        "pkg:pypi/propcache@0.5.4?package-id=708f2c7250af4a0f",
+        "pkg:pypi/typing-extensions@4.16.0?package-id=b12b0a50624fb3d5",
+        "pkg:pypi/yarl@1.25.1?package-id=ac8d54ae304683cc"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/aioice@0.15.1?package-id=a7109d979a3d6564",
+      "dependsOn": [
+        "pkg:pypi/dnspython@2.9.2?package-id=c684e49d0ad23f4f",
+        "pkg:pypi/ifaddr@0.2.0?package-id=696e229c8ff4e4a7"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/aiortc@1.18.0?package-id=6a4765d70849f8a6",
+      "dependsOn": [
+        "pkg:pypi/aioice@0.15.1?package-id=a7109d979a3d6564",
+        "pkg:pypi/av@18.1.1?package-id=b7eafd565353aeba",
+        "pkg:pypi/av@19.1.0?package-id=820ebd5d037954e2",
+        "pkg:pypi/cryptography@51.0.1?package-id=fd32f29c313a3913",
+        "pkg:pypi/google-crc32c@1.9.1?package-id=aa69804083c25fba",
+        "pkg:pypi/pyee@13.0.1?package-id=f2894d1f307fa652",
+        "pkg:pypi/pyee@16.1.2?package-id=83dc117e94c2286d",
+        "pkg:pypi/pylibsrtp@1.2.0?package-id=4dcf9866ac67171b",
+        "pkg:pypi/pyopenssl@26.5.1?package-id=7a7e5b77a47b08d4"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/aiosignal@1.4.0?package-id=f2512e03e3703fda",
+      "dependsOn": [
+        "pkg:pypi/frozenlist@1.8.0?package-id=d0ded55c245a5a87",
+        "pkg:pypi/typing-extensions@4.16.0?package-id=b12b0a50624fb3d5"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/anthropic@1.17.0?package-id=063b3429c2e36e37",
+      "dependsOn": [
+        "pkg:pypi/anyio@4.16.0?package-id=01435411f056bbe5",
+        "pkg:pypi/docstring-parser@0.18.0?package-id=df2ef0797b5d2ee7",
+        "pkg:pypi/httpx2@2.18.2?package-id=b5548ae77cb444a7",
+        "pkg:pypi/jiter@0.21.0?package-id=46688a3bc9cc38ce",
+        "pkg:pypi/opentelemetry-api@1.46.2?package-id=660f2d672bb9d347",
+        "pkg:pypi/pydantic@2.14.4?package-id=add42593bfe7c048",
+        "pkg:pypi/sniffio@1.3.1?package-id=37f226bdc018ec76",
+        "pkg:pypi/typing-extensions@4.16.0?package-id=b12b0a50624fb3d5"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/anyio@4.16.0?package-id=01435411f056bbe5",
+      "dependsOn": [
+        "pkg:pypi/idna@3.22?package-id=ff9fd07c72c7e342",
+        "pkg:pypi/typing-extensions@4.16.0?package-id=b12b0a50624fb3d5"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/argon2-cffi-bindings@26.2.0?package-id=a8f9cbcdd24ba10e",
+      "dependsOn": [
+        "pkg:pypi/cffi@2.1.1?package-id=ff22b74bb8d27167"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/argon2-cffi@25.1.0?package-id=94396bb1b0f8d2ee",
+      "dependsOn": [
+        "pkg:pypi/argon2-cffi-bindings@26.2.0?package-id=a8f9cbcdd24ba10e"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/cffi@2.1.1?package-id=ff22b74bb8d27167",
+      "dependsOn": [
+        "pkg:pypi/pycparser@3.12?package-id=f0c4d5548183ef96"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/cryptography@51.0.1?package-id=fd32f29c313a3913",
+      "dependsOn": [
+        "pkg:pypi/cffi@2.1.1?package-id=ff22b74bb8d27167"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/ctranslate2@4.9.5?package-id=e7264f1fdd775ede",
+      "dependsOn": [
+        "pkg:pypi/numpy@2.4.6?package-id=6e93723e6274e1fb",
+        "pkg:pypi/numpy@2.5.5?package-id=13bd343e9d04be86",
+        "pkg:pypi/pyyaml@6.0.5?package-id=9e64cfacf73c7d3c"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/email-validator@2.4.0?package-id=94157492e1ba782e",
+      "dependsOn": [
+        "pkg:pypi/dnspython@2.9.2?package-id=c684e49d0ad23f4f",
+        "pkg:pypi/idna@3.22?package-id=ff9fd07c72c7e342"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/fastapi-cli@0.0.35?package-id=70d340b80af8d0b4",
+      "dependsOn": [
+        "pkg:pypi/fastapi-cloud-cli@0.29.3?package-id=c826d12b5edebb2e",
+        "pkg:pypi/rich-toolkit@0.20.6?package-id=832803b8dc719aed",
+        "pkg:pypi/typer@0.29.5?package-id=d6244aa615ac784e",
+        "pkg:pypi/uvicorn@0.58.0?package-id=50b27ac4d998b15a"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/fastapi-cloud-cli@0.29.3?package-id=c826d12b5edebb2e",
+      "dependsOn": [
+        "pkg:pypi/agent-detector@2.0.0?package-id=7787af5f81405662",
+        "pkg:pypi/detect-installer@0.2.1?package-id=0cdb601f00218ca7",
+        "pkg:pypi/fastar@0.12.0?package-id=d3cbd6df13d13a53",
+        "pkg:pypi/httpx@0.29.0?package-id=308b68b7730db3c4",
+        "pkg:pypi/pydantic@2.14.4?package-id=add42593bfe7c048",
+        "pkg:pypi/rich-toolkit@0.20.6?package-id=832803b8dc719aed",
+        "pkg:pypi/rignore@0.8.1?package-id=9acdcfcae2d6299c",
+        "pkg:pypi/sentry-sdk@3.1.0?package-id=12f92403a43006c3",
+        "pkg:pypi/typer@0.29.5?package-id=d6244aa615ac784e",
+        "pkg:pypi/uvicorn@0.58.0?package-id=50b27ac4d998b15a"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/fastapi@0.168.5?package-id=eac9891181749029",
+      "dependsOn": [
+        "pkg:pypi/annotated-doc@0.0.7?package-id=854a897da24f3faf",
+        "pkg:pypi/anyio@4.16.0?package-id=01435411f056bbe5",
+        "pkg:pypi/email-validator@2.4.0?package-id=94157492e1ba782e",
+        "pkg:pypi/fastapi-cli@0.0.35?package-id=70d340b80af8d0b4",
+        "pkg:pypi/httpx2@2.18.2?package-id=b5548ae77cb444a7",
+        "pkg:pypi/httpx@0.29.0?package-id=308b68b7730db3c4",
+        "pkg:pypi/itsdangerous@2.2.0?package-id=eb0892f363df0987",
+        "pkg:pypi/jinja2@3.1.6?package-id=bda9c59f4557faa3",
+        "pkg:pypi/opentelemetry-api@1.46.2?package-id=660f2d672bb9d347",
+        "pkg:pypi/opentelemetry-exporter-otlp-proto-http@1.46.2?package-id=27f19034406b4bb0",
+        "pkg:pypi/opentelemetry-sdk@1.46.2?package-id=0a35b9872e80782a",
+        "pkg:pypi/pydantic-extra-types@2.11.1?package-id=a1ada04fe56bbb04",
+        "pkg:pypi/pydantic-settings@2.16.4?package-id=3420d2def3bdd5ac",
+        "pkg:pypi/pydantic@2.14.4?package-id=add42593bfe7c048",
+        "pkg:pypi/python-multipart@0.0.37?package-id=c689c2608ddceb90",
+        "pkg:pypi/pyyaml@6.0.5?package-id=9e64cfacf73c7d3c",
+        "pkg:pypi/starlette@1.11.2?package-id=c234cf544197801d",
+        "pkg:pypi/typing-extensions@4.16.0?package-id=b12b0a50624fb3d5",
+        "pkg:pypi/typing-inspection@0.4.5?package-id=faafb56434ef3a28",
+        "pkg:pypi/uvicorn@0.58.0?package-id=50b27ac4d998b15a"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/faster-whisper@1.2.1?package-id=42aac5d869b73fcf",
+      "dependsOn": [
+        "pkg:pypi/av@18.1.1?package-id=b7eafd565353aeba",
+        "pkg:pypi/av@19.1.0?package-id=820ebd5d037954e2",
+        "pkg:pypi/ctranslate2@4.9.5?package-id=e7264f1fdd775ede",
+        "pkg:pypi/huggingface-hub@2.8.0?package-id=8c3641dd46dd5810",
+        "pkg:pypi/onnxruntime@1.32.0?package-id=203218ff356ef33f",
+        "pkg:pypi/tokenizers@0.23.3?package-id=e1363c3f4a1600ad",
+        "pkg:pypi/tqdm@4.70.2?package-id=021f5415dfdd8bee"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/googleapis-common-protos@1.76.0?package-id=f15461ffc1094c47",
+      "dependsOn": [
+        "pkg:pypi/protobuf@6.33.6?package-id=0c30a38d8029b45e"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/h2@4.4.1?package-id=3f1bd57e95c90a6e",
+      "dependsOn": [
+        "pkg:pypi/hpack@4.2.0?package-id=b13f0fa068877c61",
+        "pkg:pypi/hyperframe@6.2.1?package-id=e84aae6d1da743ba"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/httpcore2@2.18.2?package-id=f2bd56ae5a600cf7",
+      "dependsOn": [
+        "pkg:pypi/h11@0.16.0?package-id=e72a5ad42780c9bb",
+        "pkg:pypi/truststore@0.10.5?package-id=37e24fc153e32e04"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/httpcore@1.0.9?package-id=caf8b0a5f49e7eeb",
+      "dependsOn": [
+        "pkg:pypi/certifi@2026.11.20?package-id=247fcdbe3ca1050b",
+        "pkg:pypi/h11@0.16.0?package-id=e72a5ad42780c9bb"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/httpx2@2.18.2?package-id=b5548ae77cb444a7",
+      "dependsOn": [
+        "pkg:pypi/anyio@4.16.0?package-id=01435411f056bbe5",
+        "pkg:pypi/httpcore2@2.18.2?package-id=f2bd56ae5a600cf7",
+        "pkg:pypi/httpx2-jsfetch@1.0?package-id=28b7be3f8639e3d1",
+        "pkg:pypi/idna@3.22?package-id=ff9fd07c72c7e342",
+        "pkg:pypi/truststore@0.10.5?package-id=37e24fc153e32e04",
+        "pkg:pypi/typing-extensions@4.16.0?package-id=b12b0a50624fb3d5"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/httpx@0.29.0?package-id=308b68b7730db3c4",
+      "dependsOn": [
+        "pkg:pypi/anyio@4.16.0?package-id=01435411f056bbe5",
+        "pkg:pypi/certifi@2026.11.20?package-id=247fcdbe3ca1050b",
+        "pkg:pypi/h2@4.4.1?package-id=3f1bd57e95c90a6e",
+        "pkg:pypi/httpcore@1.0.9?package-id=caf8b0a5f49e7eeb",
+        "pkg:pypi/idna@3.22?package-id=ff9fd07c72c7e342"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/huggingface-hub@2.8.0?package-id=8c3641dd46dd5810",
+      "dependsOn": [
+        "pkg:pypi/click@8.5.1?package-id=d1cf5604eee4af8b",
+        "pkg:pypi/filelock@4.7.0?package-id=866f5d4507c9e012",
+        "pkg:pypi/fsspec@2026.9.0?package-id=b4b686dfb86916f3",
+        "pkg:pypi/hf-xet@1.8.2?package-id=8db44bd515bf6e34",
+        "pkg:pypi/httpx2@2.18.2?package-id=b5548ae77cb444a7",
+        "pkg:pypi/packaging@26.4?package-id=a8dfa2d92ea659ea",
+        "pkg:pypi/pyyaml@6.0.5?package-id=9e64cfacf73c7d3c",
+        "pkg:pypi/tqdm@4.70.2?package-id=021f5415dfdd8bee",
+        "pkg:pypi/typing-extensions@4.16.0?package-id=b12b0a50624fb3d5"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/jinja2@3.1.6?package-id=bda9c59f4557faa3",
+      "dependsOn": [
+        "pkg:pypi/markupsafe@3.0.4?package-id=b7715427f1037b12"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/joblib@1.6.0?package-id=108586bd45231365",
+      "dependsOn": [
+        "pkg:pypi/cloudpickle@3.1.3?package-id=ec9238220bf05d74"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/jsonschema-specifications@2025.9.1?package-id=7eaff680e56512ba",
+      "dependsOn": [
+        "pkg:pypi/referencing@0.37.0?package-id=aaa145fa9cfd263a"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/jsonschema@4.26.0?package-id=71a9cb5d6411a45c",
+      "dependsOn": [
+        "pkg:pypi/attrs@26.1.0?package-id=73cd2253da87d632",
+        "pkg:pypi/jsonschema-specifications@2025.9.1?package-id=7eaff680e56512ba",
+        "pkg:pypi/referencing@0.37.0?package-id=aaa145fa9cfd263a",
+        "pkg:pypi/rpds-py@2026.9.1?package-id=5747c2b8f4f92cb3"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/kokoro-onnx@0.6.1?package-id=7998bfe3241c985c",
+      "dependsOn": [
+        "pkg:pypi/espeakng-loader@0.2.4?package-id=665813cf77c623e6",
+        "pkg:pypi/numpy@2.4.6?package-id=6e93723e6274e1fb",
+        "pkg:pypi/numpy@2.5.5?package-id=13bd343e9d04be86",
+        "pkg:pypi/onnxruntime@1.32.0?package-id=203218ff356ef33f",
+        "pkg:pypi/phonemizer@3.6.0?package-id=c331fb5560d7546f"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/loguru@0.7.3?package-id=409d753957a98162",
+      "dependsOn": [
+        "pkg:pypi/colorama@0.4.6?package-id=0e4f65c6a179c0f1",
+        "pkg:pypi/win32-setctime@1.2.1?package-id=2cb2e54e288c58f3"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/loudness@0.2.0?package-id=e33c371e4c4d07be",
+      "dependsOn": [
+        "pkg:pypi/numpy@2.4.6?package-id=6e93723e6274e1fb",
+        "pkg:pypi/numpy@2.5.5?package-id=13bd343e9d04be86"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/markdown-it-py@4.4.0?package-id=4b2c58396df74f8f",
+      "dependsOn": [
+        "pkg:pypi/mdurl@0.1.2?package-id=2f62ad8fb9c9651d"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/mcp-types@2.4.1?package-id=7f56e380d5b7db7f",
+      "dependsOn": [
+        "pkg:pypi/pydantic@2.14.4?package-id=add42593bfe7c048",
+        "pkg:pypi/typing-extensions@4.16.0?package-id=b12b0a50624fb3d5"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/mcp@2.4.1?package-id=01d805add2fcda67",
+      "dependsOn": [
+        "pkg:pypi/anyio@4.16.0?package-id=01435411f056bbe5",
+        "pkg:pypi/httpx2@2.18.2?package-id=b5548ae77cb444a7",
+        "pkg:pypi/jsonschema@4.26.0?package-id=71a9cb5d6411a45c",
+        "pkg:pypi/mcp-types@2.4.1?package-id=7f56e380d5b7db7f",
+        "pkg:pypi/opentelemetry-api@1.46.2?package-id=660f2d672bb9d347",
+        "pkg:pypi/pydantic@2.14.4?package-id=add42593bfe7c048",
+        "pkg:pypi/pyjwt@2.15.1?package-id=fd2412e1773e4b78",
+        "pkg:pypi/python-dotenv@1.2.4?package-id=2f8f3ea0e2d56137",
+        "pkg:pypi/python-multipart@0.0.37?package-id=c689c2608ddceb90",
+        "pkg:pypi/pywin32@312?package-id=0a65352e115e41fe",
+        "pkg:pypi/sse-starlette@4.0.2?package-id=95f7f448e0870a01",
+        "pkg:pypi/starlette@1.11.2?package-id=c234cf544197801d",
+        "pkg:pypi/typer@0.29.5?package-id=d6244aa615ac784e",
+        "pkg:pypi/typing-extensions@4.16.0?package-id=b12b0a50624fb3d5",
+        "pkg:pypi/typing-inspection@0.4.5?package-id=faafb56434ef3a28",
+        "pkg:pypi/uvicorn@0.58.0?package-id=50b27ac4d998b15a"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/num2words@0.5.14?package-id=9910a00518ac73e8",
+      "dependsOn": [
+        "pkg:pypi/docopt@0.6.2?package-id=ae5b7c6dc1994cb6"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/nvidia-cublas-cu12@12.9.3.13?package-id=7bae560522d4fce6",
+      "dependsOn": [
+        "pkg:pypi/nvidia-cuda-nvrtc-cu12@12.9.86?package-id=280956068d7fffc2"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/nvidia-cudnn-cu12@9.29.0.40?package-id=b069076efc3a1175",
+      "dependsOn": [
+        "pkg:pypi/nvidia-cublas-cu12@12.9.3.13?package-id=7bae560522d4fce6"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/onnxruntime@1.32.0?package-id=203218ff356ef33f",
+      "dependsOn": [
+        "pkg:pypi/flatbuffers@26.12.11?package-id=dad836be1c3ee672",
+        "pkg:pypi/numpy@2.4.6?package-id=6e93723e6274e1fb",
+        "pkg:pypi/numpy@2.5.5?package-id=13bd343e9d04be86",
+        "pkg:pypi/packaging@26.4?package-id=a8dfa2d92ea659ea",
+        "pkg:pypi/protobuf@6.33.6?package-id=0c30a38d8029b45e"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/openai@3.76.1?package-id=4e174fa47f714b29",
+      "dependsOn": [
+        "pkg:pypi/anyio@4.16.0?package-id=01435411f056bbe5",
+        "pkg:pypi/httpx2@2.18.2?package-id=b5548ae77cb444a7",
+        "pkg:pypi/jiter@0.21.0?package-id=46688a3bc9cc38ce",
+        "pkg:pypi/pydantic@2.14.4?package-id=add42593bfe7c048",
+        "pkg:pypi/sniffio@1.3.1?package-id=37f226bdc018ec76",
+        "pkg:pypi/typing-extensions@4.16.0?package-id=b12b0a50624fb3d5"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/opencv-python-headless@4.14.0.94?package-id=a331d42e642539a2",
+      "dependsOn": [
+        "pkg:pypi/numpy@2.4.6?package-id=6e93723e6274e1fb",
+        "pkg:pypi/numpy@2.5.5?package-id=13bd343e9d04be86"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/opentelemetry-api@1.46.2?package-id=660f2d672bb9d347",
+      "dependsOn": [
+        "pkg:pypi/typing-extensions@4.16.0?package-id=b12b0a50624fb3d5"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/opentelemetry-exporter-http-transport@0.67b2?package-id=705a45b55f300816",
+      "dependsOn": [
+        "pkg:pypi/opentelemetry-api@1.46.2?package-id=660f2d672bb9d347",
+        "pkg:pypi/requests@2.34.2?package-id=b3140d093fe32484"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/opentelemetry-exporter-otlp-common@0.67b2?package-id=a1693b8f2cb97aa2",
+      "dependsOn": [
+        "pkg:pypi/opentelemetry-sdk@1.46.2?package-id=0a35b9872e80782a"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/opentelemetry-exporter-otlp-proto-common@1.46.2?package-id=599d78ad120a3854",
+      "dependsOn": [
+        "pkg:pypi/opentelemetry-proto@1.46.2?package-id=cdddd980843cb40a"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/opentelemetry-exporter-otlp-proto-http@1.46.2?package-id=27f19034406b4bb0",
+      "dependsOn": [
+        "pkg:pypi/googleapis-common-protos@1.76.0?package-id=f15461ffc1094c47",
+        "pkg:pypi/opentelemetry-api@1.46.2?package-id=660f2d672bb9d347",
+        "pkg:pypi/opentelemetry-exporter-http-transport@0.67b2?package-id=705a45b55f300816",
+        "pkg:pypi/opentelemetry-exporter-otlp-common@0.67b2?package-id=a1693b8f2cb97aa2",
+        "pkg:pypi/opentelemetry-exporter-otlp-proto-common@1.46.2?package-id=599d78ad120a3854",
+        "pkg:pypi/opentelemetry-proto@1.46.2?package-id=cdddd980843cb40a",
+        "pkg:pypi/opentelemetry-sdk@1.46.2?package-id=0a35b9872e80782a",
+        "pkg:pypi/requests@2.34.2?package-id=b3140d093fe32484",
+        "pkg:pypi/typing-extensions@4.16.0?package-id=b12b0a50624fb3d5"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/opentelemetry-proto@1.46.2?package-id=cdddd980843cb40a",
+      "dependsOn": [
+        "pkg:pypi/protobuf@6.33.6?package-id=0c30a38d8029b45e"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/opentelemetry-sdk@1.46.2?package-id=0a35b9872e80782a",
+      "dependsOn": [
+        "pkg:pypi/opentelemetry-api@1.46.2?package-id=660f2d672bb9d347",
+        "pkg:pypi/opentelemetry-semantic-conventions@0.67b2?package-id=0cb94f38a94826cd",
+        "pkg:pypi/typing-extensions@4.16.0?package-id=b12b0a50624fb3d5"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/opentelemetry-semantic-conventions@0.67b2?package-id=0cb94f38a94826cd",
+      "dependsOn": [
+        "pkg:pypi/opentelemetry-api@1.46.2?package-id=660f2d672bb9d347",
+        "pkg:pypi/typing-extensions@4.16.0?package-id=b12b0a50624fb3d5"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/phonemizer@3.6.0?package-id=c331fb5560d7546f",
+      "dependsOn": [
+        "pkg:pypi/attrs@26.1.0?package-id=73cd2253da87d632",
+        "pkg:pypi/dlinfo@2.0.0?package-id=3c0db0b77f42b1e2",
+        "pkg:pypi/joblib@1.6.0?package-id=108586bd45231365",
+        "pkg:pypi/typing-extensions@4.16.0?package-id=b12b0a50624fb3d5"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/pipecat-ai-prebuilt@1.7.0?package-id=df516d457d7f7836",
+      "dependsOn": [
+        "pkg:pypi/fastapi@0.168.5?package-id=eac9891181749029",
+        "pkg:pypi/starlette@1.11.2?package-id=c234cf544197801d"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/pipecat-ai@1.19.0?package-id=9a91fcca99b28874",
+      "dependsOn": [
+        "pkg:pypi/aiofiles@25.1.0?package-id=740582b2c0c019c8",
+        "pkg:pypi/aiohttp@3.14.5?package-id=0a7c9c46d95edc23",
+        "pkg:pypi/aiortc@1.18.0?package-id=6a4765d70849f8a6",
+        "pkg:pypi/anthropic@1.17.0?package-id=063b3429c2e36e37",
+        "pkg:pypi/docstring-parser@0.18.0?package-id=df2ef0797b5d2ee7",
+        "pkg:pypi/fastapi@0.168.5?package-id=eac9891181749029",
+        "pkg:pypi/faster-whisper@1.2.1?package-id=42aac5d869b73fcf",
+        "pkg:pypi/httpx@0.29.0?package-id=308b68b7730db3c4",
+        "pkg:pypi/kokoro-onnx@0.6.1?package-id=7998bfe3241c985c",
+        "pkg:pypi/loguru@0.7.3?package-id=409d753957a98162",
+        "pkg:pypi/loudness@0.2.0?package-id=e33c371e4c4d07be",
+        "pkg:pypi/markdown@3.11.5?package-id=81b76ef4f0b1f8c0",
+        "pkg:pypi/mcp@2.4.1?package-id=01d805add2fcda67",
+        "pkg:pypi/num2words@0.5.14?package-id=9910a00518ac73e8",
+        "pkg:pypi/numpy@2.4.6?package-id=6e93723e6274e1fb",
+        "pkg:pypi/numpy@2.5.5?package-id=13bd343e9d04be86",
+        "pkg:pypi/onnxruntime@1.32.0?package-id=203218ff356ef33f",
+        "pkg:pypi/openai@3.76.1?package-id=4e174fa47f714b29",
+        "pkg:pypi/opencv-python-headless@4.14.0.94?package-id=a331d42e642539a2",
+        "pkg:pypi/pillow@13.0.0?package-id=6ff12cb45ce37dc4",
+        "pkg:pypi/pipecat-ai-prebuilt@1.7.0?package-id=df516d457d7f7836",
+        "pkg:pypi/pipecat-resampler@0.4.0?package-id=581af30bb4dbb615",
+        "pkg:pypi/protobuf@6.33.6?package-id=0c30a38d8029b45e",
+        "pkg:pypi/pydantic@2.14.4?package-id=add42593bfe7c048",
+        "pkg:pypi/python-dotenv@1.2.4?package-id=2f8f3ea0e2d56137",
+        "pkg:pypi/pyyaml@6.0.5?package-id=9e64cfacf73c7d3c",
+        "pkg:pypi/requests@2.34.2?package-id=b3140d093fe32484",
+        "pkg:pypi/segno@1.6.6?package-id=e2388774da3b2978",
+        "pkg:pypi/sentencex@1.0.38?package-id=7b466675d9e32038",
+        "pkg:pypi/soundfile@0.13.1?package-id=b9523f4beaeed91d",
+        "pkg:pypi/typing-extensions@4.16.0?package-id=b12b0a50624fb3d5",
+        "pkg:pypi/uvicorn@0.58.0?package-id=50b27ac4d998b15a",
+        "pkg:pypi/wait-for2@0.4.1?package-id=9b3c6019bd3ccfcb",
+        "pkg:pypi/websockets@17.4?package-id=02eddbb072c2da13"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/pydantic-core@2.50.5?package-id=1839a039e16da34f",
+      "dependsOn": [
+        "pkg:pypi/typing-extensions@4.16.0?package-id=b12b0a50624fb3d5"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/pydantic-extra-types@2.11.1?package-id=a1ada04fe56bbb04",
+      "dependsOn": [
+        "pkg:pypi/pydantic@2.14.4?package-id=add42593bfe7c048",
+        "pkg:pypi/typing-extensions@4.16.0?package-id=b12b0a50624fb3d5"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/pydantic-settings@2.16.4?package-id=3420d2def3bdd5ac",
+      "dependsOn": [
+        "pkg:pypi/pydantic@2.14.4?package-id=add42593bfe7c048",
+        "pkg:pypi/python-dotenv@1.2.4?package-id=2f8f3ea0e2d56137",
+        "pkg:pypi/typing-extensions@4.16.0?package-id=b12b0a50624fb3d5",
+        "pkg:pypi/typing-inspection@0.4.5?package-id=faafb56434ef3a28"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/pydantic@2.14.4?package-id=add42593bfe7c048",
+      "dependsOn": [
+        "pkg:pypi/annotated-types@0.8.0?package-id=4387ff06e911c93d",
+        "pkg:pypi/email-validator@2.4.0?package-id=94157492e1ba782e",
+        "pkg:pypi/pydantic-core@2.50.5?package-id=1839a039e16da34f",
+        "pkg:pypi/typing-extensions@4.16.0?package-id=b12b0a50624fb3d5",
+        "pkg:pypi/typing-inspection@0.4.5?package-id=faafb56434ef3a28"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/pyee@13.0.1?package-id=f2894d1f307fa652",
+      "dependsOn": [
+        "pkg:pypi/typing-extensions@4.16.0?package-id=b12b0a50624fb3d5"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/pyee@16.1.2?package-id=83dc117e94c2286d",
+      "dependsOn": [
+        "pkg:pypi/typing-extensions@4.16.0?package-id=b12b0a50624fb3d5"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/pyjwt@2.15.1?package-id=fd2412e1773e4b78",
+      "dependsOn": [
+        "pkg:pypi/cryptography@51.0.1?package-id=fd32f29c313a3913"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/pylibsrtp@1.2.0?package-id=4dcf9866ac67171b",
+      "dependsOn": [
+        "pkg:pypi/cffi@2.1.1?package-id=ff22b74bb8d27167"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/pyopenssl@26.5.1?package-id=7a7e5b77a47b08d4",
+      "dependsOn": [
+        "pkg:pypi/cryptography@51.0.1?package-id=fd32f29c313a3913",
+        "pkg:pypi/typing-extensions@4.16.0?package-id=b12b0a50624fb3d5"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/pyright@1.1.414?package-id=2ceb6e7d2152620b",
+      "dependsOn": [
+        "pkg:pypi/nodeenv@1.12.0?package-id=73cfecf92f355fc6",
+        "pkg:pypi/typing-extensions@4.16.0?package-id=b12b0a50624fb3d5"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/referencing@0.37.0?package-id=aaa145fa9cfd263a",
+      "dependsOn": [
+        "pkg:pypi/attrs@26.1.0?package-id=73cd2253da87d632",
+        "pkg:pypi/rpds-py@2026.9.1?package-id=5747c2b8f4f92cb3",
+        "pkg:pypi/typing-extensions@4.16.0?package-id=b12b0a50624fb3d5"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/requests@2.34.2?package-id=b3140d093fe32484",
+      "dependsOn": [
+        "pkg:pypi/certifi@2026.11.20?package-id=247fcdbe3ca1050b",
+        "pkg:pypi/charset-normalizer@3.5.3?package-id=8b55c26a24d162ba",
+        "pkg:pypi/idna@3.22?package-id=ff9fd07c72c7e342",
+        "pkg:pypi/urllib3@2.8.1?package-id=d4e4370284b1eb26"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/rich-toolkit@0.20.6?package-id=832803b8dc719aed",
+      "dependsOn": [
+        "pkg:pypi/click@8.5.1?package-id=d1cf5604eee4af8b",
+        "pkg:pypi/rich@15.0.0?package-id=723013d8a870af5f",
+        "pkg:pypi/typing-extensions@4.16.0?package-id=b12b0a50624fb3d5"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/rich@15.0.0?package-id=723013d8a870af5f",
+      "dependsOn": [
+        "pkg:pypi/markdown-it-py@4.4.0?package-id=4b2c58396df74f8f",
+        "pkg:pypi/pygments@2.21.1?package-id=e39f3369281c2f39"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/sentry-sdk@3.1.0?package-id=12f92403a43006c3",
+      "dependsOn": [
+        "pkg:pypi/certifi@2026.11.20?package-id=247fcdbe3ca1050b",
+        "pkg:pypi/urllib3@2.8.1?package-id=d4e4370284b1eb26"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/soundfile@0.13.1?package-id=b9523f4beaeed91d",
+      "dependsOn": [
+        "pkg:pypi/cffi@2.1.1?package-id=ff22b74bb8d27167",
+        "pkg:pypi/numpy@2.4.6?package-id=6e93723e6274e1fb",
+        "pkg:pypi/numpy@2.5.5?package-id=13bd343e9d04be86"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/sse-starlette@4.0.2?package-id=95f7f448e0870a01",
+      "dependsOn": [
+        "pkg:pypi/anyio@4.16.0?package-id=01435411f056bbe5",
+        "pkg:pypi/starlette@1.11.2?package-id=c234cf544197801d"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/starlette@1.11.2?package-id=c234cf544197801d",
+      "dependsOn": [
+        "pkg:pypi/anyio@4.16.0?package-id=01435411f056bbe5",
+        "pkg:pypi/typing-extensions@4.16.0?package-id=b12b0a50624fb3d5"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/tokenizers@0.23.3?package-id=e1363c3f4a1600ad",
+      "dependsOn": [
+        "pkg:pypi/huggingface-hub@2.8.0?package-id=8c3641dd46dd5810"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/tqdm@4.70.2?package-id=021f5415dfdd8bee",
+      "dependsOn": [
+        "pkg:pypi/colorama@0.4.6?package-id=0e4f65c6a179c0f1"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/typer@0.29.5?package-id=d6244aa615ac784e",
+      "dependsOn": [
+        "pkg:pypi/annotated-doc@0.0.7?package-id=854a897da24f3faf",
+        "pkg:pypi/colorama@0.4.6?package-id=0e4f65c6a179c0f1",
+        "pkg:pypi/pydantic@2.14.4?package-id=add42593bfe7c048",
+        "pkg:pypi/rich@15.0.0?package-id=723013d8a870af5f",
+        "pkg:pypi/shellingham@1.5.4?package-id=ec0288d93bc64e2b"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/typing-inspection@0.4.5?package-id=faafb56434ef3a28",
+      "dependsOn": [
+        "pkg:pypi/typing-extensions@4.16.0?package-id=b12b0a50624fb3d5"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/uvicorn@0.58.0?package-id=50b27ac4d998b15a",
+      "dependsOn": [
+        "pkg:pypi/click@8.5.1?package-id=d1cf5604eee4af8b",
+        "pkg:pypi/h11@0.16.0?package-id=e72a5ad42780c9bb",
+        "pkg:pypi/httptools@0.9.0?package-id=fed9e40d32c5ad9a",
+        "pkg:pypi/python-dotenv@1.2.4?package-id=2f8f3ea0e2d56137",
+        "pkg:pypi/pyyaml@6.0.5?package-id=9e64cfacf73c7d3c",
+        "pkg:pypi/uvloop@0.24.0?package-id=a367302ef4ff0508",
+        "pkg:pypi/watchfiles@1.3.0?package-id=6cac2b7f065ee9e5",
+        "pkg:pypi/websockets@17.4?package-id=02eddbb072c2da13"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/watchfiles@1.3.0?package-id=6cac2b7f065ee9e5",
+      "dependsOn": [
+        "pkg:pypi/anyio@4.16.0?package-id=01435411f056bbe5"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/yarl@1.25.1?package-id=ac8d54ae304683cc",
+      "dependsOn": [
+        "pkg:pypi/idna@3.22?package-id=ff9fd07c72c7e342",
+        "pkg:pypi/multidict@7.3.0?package-id=b3336a10e2ab6a79",
+        "pkg:pypi/propcache@0.5.4?package-id=708f2c7250af4a0f"
+      ]
+    }
+  ]
+}

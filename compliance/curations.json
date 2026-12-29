@@ -1,0 +1,91 @@
+{
+  "$comment": "Corrections to the license data that package registries publish. 'aliases' maps loose names to SPDX. 'concluded' is what a person found in the package itself; it applies to exactly one version, so an upgrade has to be looked at again. See compliance/README.md.",
+  "aliases": {
+    "3-Clause BSD License": "BSD-3-Clause",
+    "Apache 2.0": "Apache-2.0",
+    "BSD 2-Clause License": "BSD-2-Clause",
+    "BSD 3-Clause License": "BSD-3-Clause",
+    "ISC License": "ISC",
+    "MIT License": "MIT",
+    "MIT license": "MIT",
+    "PSF": "PSF-2.0"
+  },
+  "concluded": {
+    "av@18.1.1": {
+      "license": "BSD-3-Clause AND GPL-3.0-or-later",
+      "evidence": "The registry says BSD-3-Clause, which is PyAV's own code. The Linux wheel also holds FFmpeg built with --enable-version3 --enable-libx264 --enable-libx265, and x264 and x265 are GPL-2.0-or-later. See AUDIT.md, finding 3."
+    },
+    "av@19.1.0": {
+      "license": "BSD-3-Clause AND GPL-3.0-or-later",
+      "evidence": "As av 18.1.1; FFmpeg 9.1 from PyAV-Org/pyav-ffmpeg 9.1-2."
+    },
+    "colorama@0.4.6": {
+      "license": "BSD-3-Clause",
+      "evidence": "LICENSE.txt in the wheel. Windows only: never installed in the images."
+    },
+    "ctranslate2@4.9.5": {
+      "license": "MIT AND Apache-2.0 AND LicenseRef-Intel-Simplified AND LicenseRef-NVIDIA-Proprietary",
+      "evidence": "The registry says MIT, which is CTranslate2's own code. libctranslate2 also contains Intel MKL 2025.3, oneDNN 3.5.3 (Apache-2.0) and, in the CUDA build, NVIDIA's static CUDA runtime. See AUDIT.md, finding 2."
+    },
+    "espeakng-loader@0.2.4": {
+      "license": "MIT AND GPL-3.0-or-later",
+      "evidence": "No license in the wheel. The loader's repository has been MIT since 2025-11-01, after this release. The wheel holds libespeak-ng 1.52.0 and its data, GPL-3.0-or-later."
+    },
+    "fastar@0.12.0": {
+      "license": "MIT",
+      "evidence": "LICENSE and License-Expression in the wheel; the registry's record is empty."
+    },
+    "itsdangerous@2.2.0": {
+      "license": "BSD-3-Clause",
+      "evidence": "LICENSE.txt in the wheel."
+    },
+    "jinja2@3.1.6": {
+      "license": "BSD-3-Clause",
+      "evidence": "LICENSE.txt in the wheel."
+    },
+    "kokoro-onnx@0.6.1": {
+      "license": "MIT",
+      "evidence": "LICENSE in the wheel."
+    },
+    "loguru@0.7.3": {
+      "license": "MIT",
+      "evidence": "Classifier, and LICENSE at the 0.7.3 tag; the wheel has no license file."
+    },
+    "markdown-it-py@4.4.0": {
+      "license": "MIT",
+      "evidence": "LICENSE and LICENSE.markdown-it in the wheel."
+    },
+    "mdurl@0.1.2": {
+      "license": "MIT",
+      "evidence": "LICENSE in the wheel."
+    },
+    "nodeenv@1.12.0": {
+      "license": "BSD-3-Clause",
+      "evidence": "LICENSE in the source release. A development tool (pyright's); not in the images."
+    },
+    "num2words@0.5.14": {
+      "license": "LGPL-2.1-or-later",
+      "evidence": "COPYING and the source headers: \"either version 2.1 of the License, or (at your option) any later version\"."
+    },
+    "nvidia-cudnn-cu12@9.29.0.40": {
+      "license": "LicenseRef-NVIDIA-Proprietary",
+      "evidence": "LICENSE in the wheel: License Agreement for NVIDIA Software Development Kits, with the cuDNN supplement."
+    },
+    "opencv-python-headless@4.14.0.94": {
+      "license": "Apache-2.0 AND MIT AND LGPL-2.1-or-later AND OpenSSL AND LicenseRef-Intel-Simplified",
+      "evidence": "LICENSE.txt and LICENSE-3RD-PARTY.txt in the wheel, which holds an LGPL FFmpeg linked to OpenSSL 1.1.1k, and Intel IPP. See AUDIT.md, finding 4."
+    },
+    "segno@1.6.6": {
+      "license": "BSD-3-Clause",
+      "evidence": "LICENSE in the wheel."
+    },
+    "soundfile@0.13.1": {
+      "license": "BSD-3-Clause AND LGPL-2.1-or-later",
+      "evidence": "LICENSE for the Python code; COPYING for the bundled libsndfile 1.2.2, which contains LAME and mpg123 (LGPL)."
+    },
+    "tokenizers@0.23.3": {
+      "license": "Apache-2.0",
+      "evidence": "Classifier, and LICENSE at the v0.23.3 tag; the wheel has no license file."
+    }
+  }
+}

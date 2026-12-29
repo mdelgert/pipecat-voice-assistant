@@ -36,7 +36,7 @@ With options:
 |---|---|
 | `-Port N` | The port (default 7860, or the next free one) |
 | `-Location D:\voice` | Where the Ubuntu disk goes, on the first install |
-| `-Tag 2.1.0` | A version instead of `latest`; it stays on later runs |
+| `-Tag 2.2.0` | A version instead of `latest`; it stays on later runs |
 | `-NoOllama` | Set up no language model; add one in Settings |
 | `-Yes` | Do not ask |
 | `-NoOpen` | Do not open the page |

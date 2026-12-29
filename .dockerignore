@@ -2,6 +2,9 @@
 *
 !env.sh
 !VERSION
+!LICENSE
+!THIRD_PARTY_NOTICES.md
+!compliance
 !scripts
 !server
 !client

@@ -22,7 +22,9 @@ RUN uv sync --frozen --no-dev --python /usr/local/bin/python3 && rm -rf /home/ap
 # The clock every new install starts with (mcp.example.json), so its first use is quick.
 RUN uvx mcp-server-time==2026.12.25 --help >/dev/null
 WORKDIR /app
-COPY --chown=app:app env.sh VERSION ./
+COPY --chown=app:app env.sh VERSION LICENSE THIRD_PARTY_NOTICES.md ./
+# License texts that the packages in this image leave out. See compliance/README.md.
+COPY --chown=app:app compliance/ compliance/
 COPY --chown=app:app scripts/ scripts/
 COPY --chown=app:app server/*.py server/
 COPY --chown=app:app --from=client /client/dist client/dist
