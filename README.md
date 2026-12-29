@@ -182,7 +182,9 @@ offering it, and **Add another model** to reuse its address and key.
 - A proxy at a local address may still send data elsewhere. The LiteLLM preset shows
   the banner for that reason, as do Ollama's `cloud` models. For another local
   proxy, set `"off_machine": true` on its entry in `providers.json`.
-- A remote address must use `https`.
+- An address can be `http` or `https`, on this computer, your network or anywhere, for
+  example `http://192.168.1.20:11434/v1`. **Over `http` to another computer, the key
+  and the chat cross the network unencrypted:** use it only on a network you trust.
 - The model is given the newest 16 turns of a chat, words only.
 
 ## Settings files
@@ -223,8 +225,10 @@ is it in Tokyo?" straight away. To talk to your coding agents, see
 
 To add your own, in **Settings → MCP Servers**, choose
 **Add a server** and give its address: `http://127.0.0.1:port/mcp` for one on this
-computer, `https` for any other. The assistant asks the server what it needs,
-wherever it is:
+computer, or any other `http` or `https` address. **Over `http` to another computer,
+tokens and tool data cross the network unencrypted.** The **Sign in** button (OAuth) needs
+`https` there; no sign-in or a pasted token works over either. The assistant asks the
+server what it needs, wherever it is:
 
 | Status | What to do |
 |---|---|

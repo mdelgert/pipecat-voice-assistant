@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Model services and MCP servers can use `http` addresses** on other computers, such as
+  `http://192.168.1.20:11434/v1`, not only `https`. Over `http`, keys, tokens and chats
+  cross the network unencrypted. An OAuth sign-in to an MCP server there still needs
+  `https`.
+
 ## 2.2.0 (2026-12-29)
 
 - **Licenses:** a full [audit](compliance/AUDIT.md), complete third-party notices and an

@@ -101,8 +101,6 @@ def check_url(url) -> str:
         raise ConfigError("An address entered here can't contain $")
     if parts.username or parts.password or parts.query or parts.fragment:
         raise ConfigError("Put keys in the key field, not in the address")
-    if parts.scheme == "http" and parts.hostname not in LOOPBACK:
-        raise ConfigError("Plain http is only for this computer; use https")
     return url
 
 

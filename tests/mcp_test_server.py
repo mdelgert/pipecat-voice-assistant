@@ -2,6 +2,7 @@
 
   mcp_test_server.py --stdio
   MCP_TEST_TOKEN=... mcp_test_server.py --port N    streamable HTTP, bearer token
+--host-name NAME also answers to that name, as a server on another computer does.
 Every call is appended to $MCP_TEST_LOG, so a test can prove what did not run.
 """
 
@@ -12,6 +13,7 @@ import sys
 
 import uvicorn
 from mcp.server import MCPServer
+from mcp.server.transport_security import TransportSecuritySettings
 from mcp.shared.exceptions import MCPError
 from mcp.types import INVALID_REQUEST, ToolAnnotations
 
@@ -151,6 +153,9 @@ if __name__ == "__main__":
         server.run("stdio")
     else:
         port = int(sys.argv[sys.argv.index("--port") + 1])
-        app, token = deny_forbidden(server.streamable_http_app()), os.environ["MCP_TEST_TOKEN"]
+        name = sys.argv[sys.argv.index("--host-name") + 1] if "--host-name" in sys.argv else None
+        allowed = TransportSecuritySettings(allowed_hosts=[f"{name}:*"]) if name else None
+        app = deny_forbidden(server.streamable_http_app(transport_security=allowed))
+        token = os.environ["MCP_TEST_TOKEN"]
         app = with_token(app, token) if token else app
         uvicorn.run(app, host="127.0.0.1", port=port, log_level="error")  # "": no sign-in

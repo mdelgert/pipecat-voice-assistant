@@ -13,11 +13,12 @@ from mcp.client.oauth import (
     OAuthUnavailableError,
 )
 
-from mcp_config import ConfigError, SignInUnreachable
+from mcp_config import ConfigError, SignInUnreachable, unencrypted
 from settings import config_dir
 
 CALLBACK = "/api/oauth/{issuer_hash}/callback"
 USER = "local"  # there is one user
+NEEDS_HTTPS = "Signing in to this server needs an https address. A token can be used instead"
 
 
 class OAuth:
@@ -38,6 +39,8 @@ class OAuth:
 
     async def start(self, url: str, origin: str, session_id: str, data: dict) -> str:
         """The address to send the user's browser to."""
+        if unencrypted(url):  # the library refuses it too, without saying why
+            raise ConfigError(NEEDS_HTTPS)
         try:
             request = await self._auth(url).start_authorization(
                 session_id=session_id, data=data, redirect_uri=origin + CALLBACK)

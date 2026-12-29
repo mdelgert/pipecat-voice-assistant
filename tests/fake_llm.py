@@ -95,6 +95,12 @@ class Handler(BaseHTTPRequestHandler):
                                 "index": 0, "finish_reason": "stop",
                                 "message": {"role": "assistant", "content": "Hi"}}]})
             return
+        if anthropic and not request.get("stream"):
+            self.send(200, {"id": "m", "type": "message", "role": "assistant",
+                            "model": request["model"], "stop_reason": "end_turn",
+                            "stop_sequence": None, "content": [{"type": "text", "text": "Hi"}],
+                            "usage": {"input_tokens": 1, "output_tokens": 1}})
+            return
         self.send_response(200)
         self.send_header("content-type", "text/event-stream")
         self.end_headers()

@@ -29,7 +29,15 @@ from pipecat.adapters.llm.schemas.direct_function import tool_options
 from pipecat.adapters.llm.schemas.function_schema import FunctionSchema
 from pipecat.services.mcp_service import MCPClient
 
-from mcp_config import ConfigError, Confirmations, Server, SignInUnreachable, clip
+from mcp_config import (
+    ConfigError,
+    Confirmations,
+    Server,
+    SignInUnreachable,
+    clip,
+    unencrypted,
+)
+from oauth import NEEDS_HTTPS
 
 CONNECT_TIMEOUT = 15
 MAX_DESCRIPTION = 700  # long descriptions cost a small model time and context
@@ -198,6 +206,9 @@ async def probe(server: Server, oauth=None) -> dict:
         return _answer("unreachable", "Could not reach the address")
     if found and not found["register"]:
         return _answer("token", "Needs a token: this server does not let apps sign up")
+    if unencrypted(server.url) and (server.oauth or found or "resource_metadata" in challenge):
+        return _answer("refused", "The token was refused") if signed else _answer(
+            "token", NEEDS_HTTPS)
     if server.oauth:
         return _answer("expired", "Sign-in expired or revoked",
                        signin_at=(found or {}).get("signin_at", ""))

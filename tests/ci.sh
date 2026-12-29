@@ -20,10 +20,12 @@ echo "--- MCP, against a test server"
 pipecat=$(awk '/^name = "pipecat-ai"$/{getline; gsub(/version = |"/, ""); print}' server/uv.lock)
 mcp=$(awk '/^name = "mcp"$/{getline; gsub(/version = |"/, ""); print}' server/uv.lock)
 uv run --no-project --with "pipecat-ai==$pipecat" --with "mcp==$mcp" python tests/mcp_integration.py
+echo "--- http and https addresses, by name"
+anthropic=$(awk '/^name = "anthropic"$/{getline; gsub(/version = |"/, ""); print}' server/uv.lock)
+uv run --no-project --with "pipecat-ai[anthropic]==$pipecat" --with "mcp==$mcp" python tests/addresses.py
 echo "--- chats, settings and model services, against fake providers"
 fastapi=$(awk '/^name = "fastapi"$/{getline; gsub(/version = |"/, ""); print}' server/uv.lock)
 argon2=$(awk '/^name = "argon2-cffi"$/{getline; gsub(/version = |"/, ""); print}' server/uv.lock)
-anthropic=$(awk '/^name = "anthropic"$/{getline; gsub(/version = |"/, ""); print}' server/uv.lock)
 uv run --no-project --with "pipecat-ai[anthropic,runner,webrtc]==$pipecat" --with "mcp==$mcp" \
   --with "fastapi==$fastapi" --with httpx --with "argon2-cffi==$argon2" python tests/app_integration.py
 echo "--- client"
