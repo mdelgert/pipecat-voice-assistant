@@ -1,5 +1,9 @@
 # pipecat-voice-assistant
 
+> [!IMPORTANT]
+> **This repository is archived.** The project continues as
+> [personal-assistant](https://github.com/mdelgert/personal-assistant).
+
 <p align="center">
   <img src="docs/images/banner.svg" width="100%" alt="Your own local AI assistant. Talk or type. Self-hosted, private, on your own GPU.">
 </p>
